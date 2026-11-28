@@ -544,6 +544,7 @@ const GlobalSearchBar = ({
               <span className="search_pill_name">{getTermLabel(term)}</span>
               <button
                 className="search_pill_remove"
+                disabled={disabled}
                 onClick={(e) => {
                   e.stopPropagation()
                   removeTerm(i)
