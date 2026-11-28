@@ -400,8 +400,8 @@ class Preview extends Component {
     return ((previewDetails ? previewDetails.length_ms : this.props.currentTrack.duration) / 5 / 1000) | 7
   }
 
-  onCartFilterChange(_, inputValue) {
-    this.setState({ cartFilter: inputValue })
+  onCartFilterChange(cartFilter) {
+    this.setState({ cartFilter })
   }
 
   onClearCartFilter() {
