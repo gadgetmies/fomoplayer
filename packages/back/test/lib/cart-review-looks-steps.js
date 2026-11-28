@@ -1,5 +1,5 @@
 // Browser steps shared by the local and preview "cart review looks" demo tests (desktop and phone): the Review switch
-// is visible on the cart bar while off, the cart bar's controls (Filter box, buttons, review tabs)
+// is a recessed track visible on the cart bar while off, the cart bar's controls (Filter box, buttons, review tabs)
 // stand equally tall with the tabs on the Filter box's background while the Settings tabs keep their own height,
 // decided tracks are dimmed in the All tab (rejected ones also struck through), and the cart popup of a dimmed row
 // covers the whole screen on a phone. Only the seeding differs per environment (see cart-review-seed.js); these steps
@@ -32,21 +32,23 @@ const waitForCounts = (page, counts) =>
     `The review tabs should show the counts ${JSON.stringify(counts)}.`,
   )
 
-// WCAG relative luminance contrast between two computed `rgb(...)` colours.
+// WCAG relative luminance of a computed `rgb(...)` colour, and the contrast between two of them.
+const luminanceOf = (rgb) => {
+  const [r, g, b] = rgb
+    .match(/\d+(\.\d+)?/g)
+    .slice(0, 3)
+    .map((v) => Number(v) / 255)
+    .map((c) => (c <= 0.03928 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4))
+  return 0.2126 * r + 0.7152 * g + 0.0722 * b
+}
+
 const contrastRatio = (a, b) => {
-  const luminance = (rgb) => {
-    const [r, g, bl] = rgb
-      .match(/\d+(\.\d+)?/g)
-      .slice(0, 3)
-      .map((v) => Number(v) / 255)
-      .map((c) => (c <= 0.03928 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4))
-    return 0.2126 * r + 0.7152 * g + 0.0722 * bl
-  }
-  const [hi, lo] = [luminance(a), luminance(b)].sort((x, y) => y - x)
+  const [hi, lo] = [luminanceOf(a), luminanceOf(b)].sort((x, y) => y - x)
   return (hi + 0.05) / (lo + 0.05)
 }
 
-// The switch's track colour and the colour of the surface it sits on (the nearest ancestor with a background).
+// The switch's track fill, the colour of its inset rim (`box-shadow: inset 0 0 0 1px <colour>`) and the colour of the
+// surface it sits on (the nearest ancestor with a background).
 const switchColours = (page) =>
   page.$eval(SWITCH, (input) => {
     const slider = input.parentElement.querySelector('.toggle-button_slider')
@@ -60,7 +62,9 @@ const switchColours = (page) =>
       }
       surface = surface.parentElement
     }
-    return { track: getComputedStyle(slider).backgroundColor, surface: surfaceColour || 'rgb(0, 0, 0)' }
+    const style = getComputedStyle(slider)
+    const rim = style.boxShadow.match(/rgba?\([^)]*\)/)
+    return { track: style.backgroundColor, rim: rim && rim[0], surface: surfaceColour || 'rgb(0, 0, 0)' }
   })
 
 // The rendered height and background of the cart bar's controls: the Filter box, the bar buttons (Find similar while
@@ -130,12 +134,16 @@ module.exports.openCart = async (page, cart) => {
   await pause(page)
 }
 
-// The off-state track must stand out from the cart bar (3:1, the WCAG minimum for a control's outline), or only the
-// handle shows.
+// The off-state switch is a recessed track: a fill darker than the cart bar, outlined by a rim that stands out from the
+// bar (3:1, the WCAG minimum for a control's outline), so it reads as a switch rather than a floating handle.
 module.exports.reviewSwitchVisibleWhileOff = async ({ page }) => {
   expect(await page.isChecked(SWITCH), 'review starts off').to.equal(false)
-  const { track, surface } = await switchColours(page)
-  expect(contrastRatio(track, surface), `switch track ${track} on the cart bar ${surface}`).to.be.at.least(3)
+  const { track, rim, surface } = await switchColours(page)
+  expect(luminanceOf(track), `switch track ${track} darker than the cart bar ${surface}`).to.be.below(
+    luminanceOf(surface),
+  )
+  expect(rim, 'the switch track has a rim').to.be.a('string')
+  expect(contrastRatio(rim, surface), `switch rim ${rim} on the cart bar ${surface}`).to.be.at.least(3)
   await pause(page, 1500)
 }
 
