@@ -73,3 +73,37 @@
   white-space: normal;
   overflow: visible;
 }
+
+/* Every control in the cart bar stands at one height so the bar reads as one row: the Filter box (34px elsewhere),
+   the bar buttons (Find similar, Modify accepted, Modify rejected: 33px from their padding, 37px on phones, where their
+   text grows to 1rem) and the review-state and store tabs (52px from the bar's 32px line height). Phones keep the
+   buttons' taller 37px, which suits touch. The Settings tab rows are not in the cart bar and keep their own height. */
+.cart-bar-group {
+  --cart-bar-control-height: 34px;
+}
+
+@media (max-width: 590px) {
+  .cart-bar-group {
+    --cart-bar-control-height: 37px;
+  }
+}
+
+.cart-bar-group .cart-filter .search_bar_pills,
+.cart-bar-group > .button-push_button,
+.cart-bar-group .popup-anchor > .button-push_button,
+.cart-bar-group .tab-selector {
+  height: var(--cart-bar-control-height);
+  box-sizing: border-box;
+}
+
+/* The tabs sit on the Filter box's background (.search_bar_pills), and each tab fills the row's height, inside its
+   2px padding, instead of adding the bar's line height and its own padding. */
+.cart-bar-group .tab-selector {
+  background-color: #050505;
+}
+
+.cart-bar-group .tab-selector-tab {
+  align-self: stretch;
+  line-height: normal;
+  padding-block: 0;
+}
