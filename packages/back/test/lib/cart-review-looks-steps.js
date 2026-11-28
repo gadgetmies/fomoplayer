@@ -1,7 +1,9 @@
 // Browser steps shared by the local and preview "cart review looks" demo tests (desktop and phone): the Review switch
-// is visible on the cart bar while off, decided tracks are dimmed in the All tab (rejected ones also struck through),
-// and the cart popup of a dimmed row covers the whole screen on a phone. Only the seeding differs per environment
-// (see cart-review-seed.js); these steps do not.
+// is visible on the cart bar while off, the cart bar's controls (Filter box, buttons, review tabs)
+// stand equally tall with the tabs on the Filter box's background while the Settings tabs keep their own height,
+// decided tracks are dimmed in the All tab (rejected ones also struck through), and the cart popup of a dimmed row
+// covers the whole screen on a phone. Only the seeding differs per environment (see cart-review-seed.js); these steps
+// do not.
 
 const { expect } = require('chai')
 const { waitForWithTimeoutMessage } = require('./setup')
@@ -61,6 +63,31 @@ const switchColours = (page) =>
     return { track: getComputedStyle(slider).backgroundColor, surface: surfaceColour || 'rgb(0, 0, 0)' }
   })
 
+// The rendered height and background of the cart bar's controls: the Filter box, the bar buttons (Find similar while
+// not reviewing, Modify accepted and Modify rejected while reviewing) and the review-state and store tabs.
+const cartBarControls = (page) =>
+  page.evaluate(() => {
+    const look = (selector) => {
+      const el = document.querySelector(selector)
+      return el && { height: el.getBoundingClientRect().height, background: getComputedStyle(el).backgroundColor }
+    }
+    return {
+      filter: look('.cart-bar-group .cart-filter .search_bar_pills'),
+      findSimilar: look('[data-testid="cart-find-similar"]'),
+      modifyAccepted: look('[data-testid="cart-review-modify-accepted"]'),
+      modifyRejected: look('[data-testid="cart-review-modify-rejected"]'),
+      reviewTabs: look('[role="radiogroup"][aria-label="Review state"]'),
+      storeTabs: look('[role="radiogroup"][aria-label="Store"]'),
+    }
+  })
+
+const expectSameHeights = (controls, names) => {
+  const heights = Object.fromEntries(names.map((name) => [name, Math.round(controls[name].height)]))
+  names.forEach((name) =>
+    expect(heights[name], `${name} as tall as the Filter box: ${JSON.stringify(heights)}`).to.equal(heights.filter),
+  )
+}
+
 // The opacity of each cell of a row (the Review column apart) and whether its title is struck through.
 const rowLook = (page, key) =>
   rowFor(page, key).evaluate((row) => ({
@@ -109,6 +136,56 @@ module.exports.reviewSwitchVisibleWhileOff = async ({ page }) => {
   expect(await page.isChecked(SWITCH), 'review starts off').to.equal(false)
   const { track, surface } = await switchColours(page)
   expect(contrastRatio(track, surface), `switch track ${track} on the cart bar ${surface}`).to.be.at.least(3)
+  await pause(page, 1500)
+}
+
+// The Filter box and the Find similar button beside it stand equally tall.
+module.exports.filterAndFindSimilarShareOneHeight = async ({ page }) => {
+  expectSameHeights(await cartBarControls(page), ['filter', 'findSimilar'])
+}
+
+// While reviewing, the review tabs stand as tall as the Filter box and the Modify buttons, so the bar reads as one row,
+// and the tabs sit on the Filter box's background.
+module.exports.reviewControlsShareOneHeightAndBackground = async ({ page }) => {
+  const controls = await cartBarControls(page)
+  expectSameHeights(controls, ['filter', 'modifyAccepted', 'modifyRejected', 'reviewTabs', 'storeTabs'])
+  expect(controls.reviewTabs.background, 'review-state tabs on the Filter background').to.equal(
+    controls.filter.background,
+  )
+  expect(controls.storeTabs.background, 'store tabs on the Filter background').to.equal(controls.filter.background)
+  await pause(page)
+}
+
+// The Settings tab rows keep their own, taller tabs (the large select buttons: 1rem of padding above and below the
+// label): the cart bar's control height does not reach them.
+module.exports.settingsTabsKeepTheirHeight = async ({ page }) => {
+  await page.goto('/settings/following')
+  await waitForWithTimeoutMessage(
+    () => page.waitForSelector('.settings-container .select-button--container label', { timeout: 20000 }),
+    'Show the Settings page tabs.',
+  )
+  const tabs = await page.$$eval('.settings-container .select-button--container label', (labels) =>
+    labels
+      .filter((label) => label.offsetParent)
+      .map((label) => {
+        const style = getComputedStyle(label)
+        return {
+          text: label.textContent.trim(),
+          height: label.getBoundingClientRect().height,
+          rowHeight: label.parentElement.getBoundingClientRect().height,
+          paddingTop: style.paddingTop,
+          paddingBottom: style.paddingBottom,
+          fontSize: parseFloat(style.fontSize),
+        }
+      }),
+  )
+  expect(tabs, 'Settings tabs').to.not.be.empty
+  tabs.forEach((tab) => {
+    const label = `Settings tab ${JSON.stringify(tab)}`
+    expect([tab.paddingTop, tab.paddingBottom], label).to.deep.equal(['16px', '16px'])
+    expect(tab.height, label).to.be.at.least(32 + tab.fontSize)
+    expect(tab.rowHeight, label).to.be.above(40)
+  })
   await pause(page, 1500)
 }
 
