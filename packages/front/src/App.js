@@ -319,7 +319,9 @@ class App extends Component {
 
   // Appends the next page of the selected cart (`cartUuid`) to its rows. Resolves to the rows it appended, or null when
   // nothing was loaded: the cart has no more pages, another cart is selected, or the request failed. A call while a
-  // page is loading waits for that page, so a scroll and the player never fetch the same page twice.
+  // page is loading waits for that page, so a scroll and the player never fetch the same page twice. It resolves once
+  // the page is in this.state, so a call made right after it (the player looking further for a track to review)
+  // continues from that page.
   loadMoreCartTracks(cartUuid) {
     const { cartPagination, selectedCartUuid, selectedCart } = this.state
     if (!selectedCart || selectedCartUuid !== cartUuid) return Promise.resolve(null)
@@ -357,7 +359,9 @@ class App extends Component {
         carts[cartIndex] = { ...carts[cartIndex], ...cart, tracks: deduplicateTracks(existingTracks, pageTracks) }
       }
       const updatedSelectedCart = cartIndex !== -1 ? carts[cartIndex] : this.state.selectedCart
-      this.setState({
+      // React applies a state update made outside its event handlers at its next render: until then this.state still
+      // holds the page loading, and a call right after this one would find nothing to load.
+      await this.applyState({
         carts,
         selectedCart: updatedSelectedCart,
         cartReview,
@@ -372,10 +376,15 @@ class App extends Component {
     } catch (e) {
       console.error('Loading more cart tracks failed', e)
       if (this.state.cartPagination) {
-        this.setState({ cartPagination: { ...this.state.cartPagination, loadingMore: false } })
+        await this.applyState({ cartPagination: { ...this.state.cartPagination, loadingMore: false } })
       }
       return null
     }
+  }
+
+  // setState that resolves once the update is in this.state.
+  applyState(update) {
+    return new Promise((resolve) => this.setState(update, resolve))
   }
 
   // One page of a cart, narrowed to the review tab and store tab when the cart is under review.
