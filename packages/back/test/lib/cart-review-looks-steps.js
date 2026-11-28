@@ -32,7 +32,7 @@ const waitForCounts = (page, counts) =>
     `The review tabs should show the counts ${JSON.stringify(counts)}.`,
   )
 
-// WCAG relative luminance of a computed `rgb(...)` colour, and the contrast between two of them.
+// WCAG relative luminance of a computed `rgb(...)` colour.
 const luminanceOf = (rgb) => {
   const [r, g, b] = rgb
     .match(/\d+(\.\d+)?/g)
@@ -40,11 +40,6 @@ const luminanceOf = (rgb) => {
     .map((v) => Number(v) / 255)
     .map((c) => (c <= 0.03928 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4))
   return 0.2126 * r + 0.7152 * g + 0.0722 * b
-}
-
-const contrastRatio = (a, b) => {
-  const [hi, lo] = [luminanceOf(a), luminanceOf(b)].sort((x, y) => y - x)
-  return (hi + 0.05) / (lo + 0.05)
 }
 
 // The switch's track fill, the colour of its inset rim (`box-shadow: inset 0 0 0 1px <colour>`) and the colour of the
@@ -134,16 +129,17 @@ module.exports.openCart = async (page, cart) => {
   await pause(page)
 }
 
-// The off-state switch is a recessed track: a fill darker than the cart bar, outlined by a rim that stands out from the
-// bar (3:1, the WCAG minimum for a control's outline), so it reads as a switch rather than a floating handle.
+// The off-state switch is a recessed track: a fill darker than the cart bar, outlined by a rim in the colour of the
+// range sliders' track border (#555 in App.css, the sliders in the sorting settings), so both controls match.
+const SLIDER_BORDER = 'rgb(85, 85, 85)'
 module.exports.reviewSwitchVisibleWhileOff = async ({ page }) => {
   expect(await page.isChecked(SWITCH), 'review starts off').to.equal(false)
   const { track, rim, surface } = await switchColours(page)
   expect(luminanceOf(track), `switch track ${track} darker than the cart bar ${surface}`).to.be.below(
     luminanceOf(surface),
   )
-  expect(rim, 'the switch track has a rim').to.be.a('string')
-  expect(contrastRatio(rim, surface), `switch rim ${rim} on the cart bar ${surface}`).to.be.at.least(3)
+  expect(rim, 'the switch rim matches the range slider border').to.equal(SLIDER_BORDER)
+  expect(luminanceOf(rim), `switch rim ${rim} lighter than its track ${track}`).to.be.above(luminanceOf(track))
   await pause(page, 1500)
 }
 

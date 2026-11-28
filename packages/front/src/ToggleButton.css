@@ -40,10 +40,9 @@ input:disabled + .toggle-button_slider:before {
 }
 
 /* Off, the switch is a recessed track: a fill darker than the #222 bars and the #333 pages it sits on (the Filter
-   box's #050505), outlined by a #808080 rim that keeps at least 3:1 against #222 (4:1), #333 (3.2:1) and the black of
-   the store popup (5.3:1), so the track never melts into its surface. */
+   box's #050505), outlined by the same #555 border as the range sliders' track, so the two kinds of control match. */
 input:enabled:not(:checked) + .toggle-button_slider {
-  box-shadow: inset 0 0 0 1px #808080;
+  box-shadow: inset 0 0 0 1px #555;
 }
 
 input:enabled:checked + .toggle-button_slider {
