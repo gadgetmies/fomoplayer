@@ -45,11 +45,28 @@ const waitForPort = (port, deadline) =>
 
 // Starts the backend on a free port. Resolves only when the port accepts
 // connections: the backend logs "Listening" right after calling listen(), and
-// a server that dies after that line (for example EADDRINUSE because another
-// process took the reserved port) would otherwise surface as ECONNREFUSED in
+// a server that dies after that line would otherwise surface as ECONNREFUSED in
 // the first request. If the server exits before the test kills it, its exit
-// code and last output are written to stderr so that failure names its cause.
-module.exports.startServer = async ({ env: envOverrides = {} } = {}) => {
+// code, any error lines and its last output are written to stderr so that
+// failure names its cause.
+//
+// The port is reserved by binding and releasing it, so another process can
+// take it before the backend listens: the port comes from the ephemeral range,
+// which outgoing connections (the browser, database clients) also draw from.
+// The backend then exits with EADDRINUSE; start again on a new port.
+const PORT_ATTEMPTS = 3
+module.exports.startServer = async (options = {}) => {
+  for (let attempt = 1; ; attempt++) {
+    try {
+      return await startOnce(options)
+    } catch (err) {
+      if (!err.addressInUse || attempt >= PORT_ATTEMPTS) throw err
+      process.stderr.write(`[test-server] port ${err.port} was taken (EADDRINUSE); retrying on another port\n`)
+    }
+  }
+}
+
+const startOnce = async ({ env: envOverrides = {} } = {}) => {
   const port = await reserveRandomPort()
   const baseUrl = `http://localhost:${port}`
   const deadline = Date.now() + 30000
@@ -72,9 +89,20 @@ module.exports.startServer = async ({ env: envOverrides = {} } = {}) => {
     })
 
     let output = ''
+    // Error lines are kept apart from the output tail: the backend keeps
+    // logging job scheduling after a fatal error, which pushes the error out
+    // of the last 4000 characters.
+    let errors = ''
+    let partialLine = ''
     let settled = false
     const remember = (data) => {
-      output = (output + data.toString()).slice(-4000)
+      const text = data.toString()
+      output = (output + text).slice(-4000)
+      const lines = (partialLine + text).split('\n')
+      partialLine = lines.pop().slice(-100000)
+      for (const line of lines) {
+        if (line.includes('"level":"error"')) errors = (errors + line.slice(0, 1000) + '\n').slice(-4000)
+      }
     }
     const fail = (err) => {
       if (settled) return
@@ -111,9 +139,14 @@ module.exports.startServer = async ({ env: envOverrides = {} } = {}) => {
     server.on('exit', (code, signal) => {
       // A kill by the test (SIGTERM) is the normal end.
       if (signal === 'SIGTERM' || signal === 'SIGKILL') return
-      const message = `Test server on port ${port} exited (code ${code}, signal ${signal}). Last output:\n${output}`
-      if (!settled) fail(new Error(message))
-      else process.stderr.write(`${message}\n`)
+      const errorLines = errors ? `Errors:\n${errors}` : ''
+      const message = `Test server on port ${port} exited (code ${code}, signal ${signal}). ${errorLines}Last output:\n${output}`
+      if (!settled) {
+        const err = new Error(message)
+        err.addressInUse = errors.includes('EADDRINUSE')
+        err.port = port
+        fail(err)
+      } else process.stderr.write(`${message}\n`)
     })
   })
 }
