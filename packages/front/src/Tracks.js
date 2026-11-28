@@ -708,10 +708,6 @@ class Tracks extends Component {
         <th>
           Searching <Spinner />
         </th>
-      ) : this.props.fetchingCartDetails ? (
-        <th>
-          Fetching cart details <Spinner />
-        </th>
       ) : this.props.listState === 'search' ? (
         <th>{tracks.length} results</th>
       ) : null
@@ -755,6 +751,7 @@ class Tracks extends Component {
                         className={'cart-filter'}
                         styles={'large'}
                         genres={this.state.trackListFilterGenres}
+                        disabled={this.props.fetchingCartDetails}
                         onChange={this.handleTrackListFilterChange.bind(this)}
                         onSearch={this.handleTrackListFilterSearch.bind(this)}
                         onClearSearch={this.handleTrackListFilterClear.bind(this)}
@@ -779,7 +776,7 @@ class Tracks extends Component {
                           onShowNotice={this.props.onShowNotice}
                         />
                       )}
-                      {!reviewing && (
+                      {!reviewing && !this.props.fetchingCartDetails && (
                         <span className={'cart-details'}>
                           Tracks in cart: {this.props.selectedCart?.trackCount}
                         </span>
@@ -789,6 +786,7 @@ class Tracks extends Component {
                           type="button"
                           className="button button-push_button button-push_button-small button-push_button-primary"
                           data-testid="cart-find-similar"
+                          disabled={this.props.fetchingCartDetails}
                           title="Find tracks that sound like this cart, group by group"
                           onClick={() => this.props.onFindSimilarToCart(this.props.selectedCart)}
                         >
@@ -811,7 +809,7 @@ class Tracks extends Component {
                 </td>
               </tr>
             )}
-            {reviewing && !listInfo && tracks.length === 0 && (
+            {reviewing && !listInfo && !this.props.fetchingCartDetails && tracks.length === 0 && (
               <tr className="cart-review-empty" data-testid="cart-review-empty">
                 <th>{emptyReviewTabMessage(cartReview.reviewFilter)}</th>
               </tr>
@@ -1038,6 +1036,23 @@ class Tracks extends Component {
                 <div style={{ display: 'flex', position: 'absolute', top: 3 }}>{scrollToCurrentButton}</div>
               </td>
             </tr>
+            {this.props.listState === 'carts' && this.props.fetchingCartDetails && (
+              <tr className="cart-fetching-details" style={{ display: 'flex', width: '100%', background: 'none' }}>
+                <td
+                  style={{
+                    width: '100%',
+                    display: 'flex',
+                    alignItems: 'center',
+                    justifyContent: 'center',
+                    gap: 8,
+                    padding: 16,
+                  }}
+                >
+                  <Spinner />
+                  <span>Fetching cart details...</span>
+                </td>
+              </tr>
+            )}
             {!this.props.fetchingCartDetails &&
               this.renderTracks(
                 this.props.listState === 'carts'
