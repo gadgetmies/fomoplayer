@@ -55,6 +55,17 @@ inconsistent between screens, or following it would cause a bug — **tell the
 user** which convention and why, and what you did instead, rather than
 silently deviating.
 
+# Front-end errors keep the page's state
+
+**An error on the front-end must not cost the user their place.** Show it in the
+error notice below the top bar and keep the app's state. Every page part sits
+in a `RecoverableBoundary` that draws the part again after a render error.
+Report caught failures with `showErrorNotice` (`ErrorNoticeContext.js`), not
+`alert()` or a console log alone. Reload only when the state can no longer be
+trusted, and then offer it (`offerReload: true`) rather than reloading by
+itself. The full rules and the test hooks are in
+[`docs/front-end-errors.md`](docs/front-end-errors.md).
+
 # Configuration policy
 
 **No deployment domains in source code.** Hostnames or URLs that vary by
