@@ -41,6 +41,26 @@ const makeApp = (state = {}) => {
   return app
 }
 
+// React 18 applies a setState made outside its event handlers (here: after a server request) at its next render, not
+// at once: `this.state` keeps the old values until then, and the callback runs once the update is applied.
+const applyStateAtNextRender = (app) => {
+  let queue = []
+  app.setState = (update, callback) => {
+    queue.push({ update, callback })
+    if (queue.length > 1) return
+    setTimeout(() => {
+      const updates = queue
+      queue = []
+      for (const { update } of updates) {
+        const partial = typeof update === 'function' ? update(app.state) : update
+        if (partial) app.state = { ...app.state, ...partial }
+      }
+      updates.forEach(({ callback }) => callback?.())
+    }, 0)
+  }
+  return app
+}
+
 const serverCart = (cart, tracks) => ({ cart: { ...cart, trackCount: tracks.length }, tracks })
 const membershipOf = (tracks, id) => tracks.find((track) => track.id === id).carts.map(({ uuid }) => uuid)
 
@@ -108,11 +128,13 @@ describe('loading more of the cart under review for the player', () => {
     page: { total },
   })
   const reviewedApp = (state = {}) =>
-    makeApp({
-      cartPagination: { offset: 0, count: 2, total: 4, loadingMore: false },
-      cartReview: { ...emptyCartReview, cartUuid: shown.uuid, cartId: shown.id, available: true, enabled: true },
-      ...state,
-    })
+    applyStateAtNextRender(
+      makeApp({
+        cartPagination: { offset: 0, count: 2, total: 4, loadingMore: false },
+        cartReview: { ...emptyCartReview, cartUuid: shown.uuid, cartId: shown.id, available: true, enabled: true },
+        ...state,
+      }),
+    )
 
   it('resolves with the rows of the next page and lists them in the cart', async () => {
     const app = reviewedApp({ listState: 'new' })
@@ -121,6 +143,19 @@ describe('loading more of the cart under review for the player', () => {
     expect(appended.map(({ id }) => id)).toEqual([12])
     expect(app.state.selectedCart.tracks.map(({ id }) => id)).toEqual([10, 11, 12])
     expect(requestJSONwithCredentials.mock.calls[0][0].path).toContain(`/carts/${shown.uuid}?offset=2`)
+  })
+
+  // The player asks for the next page as soon as a page without a track to review has arrived
+  it('loads the page after the one just loaded when asked again at once', async () => {
+    const app = reviewedApp({ cartPagination: { offset: 0, count: 2, total: 6, loadingMore: false } })
+    requestJSONwithCredentials
+      .mockResolvedValueOnce(page([{ id: 12, ...inShown }, { id: 13, ...inShown }], 6))
+      .mockResolvedValueOnce(page([{ id: 14, ...inShown }, { id: 15, ...inShown }], 6))
+    await app.loadMoreCartTracks(shown.uuid)
+    const appended = await app.loadMoreCartTracks(shown.uuid)
+    expect(appended && appended.map(({ id }) => id)).toEqual([14, 15])
+    expect(requestJSONwithCredentials.mock.calls[1][0].path).toContain(`/carts/${shown.uuid}?offset=4`)
+    expect(app.state.selectedCart.tracks.map(({ id }) => id)).toEqual([10, 11, 12, 13, 14, 15])
   })
 
   it('shares a page that is already loading instead of asking for it twice', async () => {

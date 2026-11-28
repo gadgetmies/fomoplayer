@@ -5,6 +5,8 @@
 //   2. POST/PUT/PATCH /api/me/carts   the reviewed cart holding exactly those tracks, newest first in a fixed order,
 //                                     and a second cart holding PB2, for the cart menu of PB2's row
 //   3. PUT .../review                 PB1 and PB3 accepted, PB4 rejected, the rest to review; review switched off
+// The paging cart (seedCartReviewPagingViaApi) holds more than three cart pages (20 rows each), its first two pages all
+// decided, so Next has to load more than one page to find a track to review.
 
 const path = require('path')
 const { beatportTracksTransform } = require('../../../browser-extension/src/js/transforms/beatport')
@@ -17,6 +19,7 @@ const { isrc, store_details, ...concussionWithoutIsrc } = concussion
 const TOKEN = 'fpcartreviewplayback'
 const CART_NAME = 'Cart review playback demo'
 const OTHER_CART_NAME = 'Cart review playback other'
+const PAGING_CART_NAME = 'Cart review paging demo'
 const AUDIO_FIXTURE = path.resolve(__dirname, '../fixtures/sample-waveform-demo.mp3')
 const PREVIEW_URL_PATTERN = new RegExp(`/${TOKEN}/[a-z0-9]+\\.mp3$`)
 
@@ -30,11 +33,20 @@ const DEMO_TRACKS = [
   { key: 'PB6', state: null },
 ]
 
+// The paging cart's rows, newest first: PG01-PG40 (the first two pages of the All tab) decided, PG41-PG65 to review,
+// more than a page of the To review tab.
+const PAGING_DECIDED_COUNT = 40
+const PAGING_TRACKS = Array.from({ length: 65 }, (_, i) => ({
+  key: `PG${String(i + 1).padStart(2, '0')}`,
+  state: i < PAGING_DECIDED_COUNT ? (i % 2 ? 'rejected' : 'accepted') : null,
+}))
+
 const titleOf = (key) => `${TOKEN} ${key}`
 
 // A Beatport track with its own ids, so ingestion does not merge it, and a preview the test serves from a fixture.
-const beatportTrack = (key, index) => {
-  const id = String(990881100 + index)
+// `idBase` keeps the store ids of the demo carts' tracks apart.
+const beatportTrack = (key, index, idBase = 990881100) => {
+  const id = String(idBase + index)
   return {
     ...concussionWithoutIsrc,
     id,
@@ -56,8 +68,8 @@ const beatportTrack = (key, index) => {
     artists: [
       {
         name: `Review Playback Artist ${key}`,
-        id: String(990881500 + index),
-        url: `https://www.beatport.com/artist/review-playback-${key.toLowerCase()}/${990881500 + index}`,
+        id: String(idBase + 400 + index),
+        url: `https://www.beatport.com/artist/review-playback-${key.toLowerCase()}/${idBase + 400 + index}`,
         role: 'author',
       },
     ],
@@ -96,13 +108,9 @@ const serveDemoPreviews = (page) =>
     route.fulfill({ status: 200, path: AUDIO_FIXTURE, headers: { 'content-type': 'audio/mpeg' } }),
   )
 
-module.exports.CART_NAME = CART_NAME
-module.exports.OTHER_CART_NAME = OTHER_CART_NAME
-module.exports.titleOf = titleOf
-
-module.exports.seedCartReviewPlaybackViaApi = async (page) => {
-  await serveDemoPreviews(page)
-  const tracks = DEMO_TRACKS.map(({ key }, index) => beatportTrack(key, index))
+// Seeds the tracks (`[{ key }]`) and answers their track ids by key.
+const seedTracks = async (page, demoTracks, idBase) => {
+  const tracks = demoTracks.map(({ key }, index) => beatportTrack(key, index, idBase))
   const { json } = ensureOk(
     'Seeding the demo tracks',
     await fetchViaBrowser(page, '/api/me/tracks?skipOld=false&return=mapping', {
@@ -111,25 +119,18 @@ module.exports.seedCartReviewPlaybackViaApi = async (page) => {
       headers: { 'x-multi-store-player-store': beatportUrl },
     }),
   )
-  const ids = Object.fromEntries(
-    DEMO_TRACKS.map(({ key }, i) => {
+  return Object.fromEntries(
+    demoTracks.map(({ key }, i) => {
       const trackId = json.mapping[tracks[i].id]
       if (!trackId) throw new Error(`Demo track ${key} not found after seeding`)
       return [key, trackId]
     }),
   )
+}
 
-  const carts = ensureOk('Listing carts', await fetchViaBrowser(page, '/api/me/carts')).json || []
-  const cart = await findOrCreateCart(page, carts, CART_NAME)
-  const otherCart = await findOrCreateCart(page, carts, OTHER_CART_NAME)
-  await setCartTracks(
-    page,
-    cart,
-    DEMO_TRACKS.map(({ key }) => ids[key]),
-  )
-  await setCartTracks(page, otherCart, [ids.PB2])
-
-  for (const { key, state } of DEMO_TRACKS) {
+// Sets the review state of each track (`[{ key, state }]`) and switches the cart's review off.
+const setReviewStates = async (page, cart, demoTracks, ids) => {
+  for (const { key, state } of demoTracks) {
     ensureOk(
       `Setting the review state of ${key}`,
       await fetchViaBrowser(page, `/api/me/carts/${cart.id}/tracks/${ids[key]}/review`, {
@@ -142,5 +143,41 @@ module.exports.seedCartReviewPlaybackViaApi = async (page) => {
     'Switching review off',
     await fetchViaBrowser(page, `/api/me/carts/${cart.id}/review`, { method: 'PUT', body: { enabled: false } }),
   )
+}
+
+module.exports.CART_NAME = CART_NAME
+module.exports.OTHER_CART_NAME = OTHER_CART_NAME
+module.exports.PAGING_CART_NAME = PAGING_CART_NAME
+module.exports.PAGING_TRACKS = PAGING_TRACKS
+module.exports.titleOf = titleOf
+
+module.exports.seedCartReviewPlaybackViaApi = async (page) => {
+  await serveDemoPreviews(page)
+  const ids = await seedTracks(page, DEMO_TRACKS)
+
+  const carts = ensureOk('Listing carts', await fetchViaBrowser(page, '/api/me/carts')).json || []
+  const cart = await findOrCreateCart(page, carts, CART_NAME)
+  const otherCart = await findOrCreateCart(page, carts, OTHER_CART_NAME)
+  await setCartTracks(
+    page,
+    cart,
+    DEMO_TRACKS.map(({ key }) => ids[key]),
+  )
+  await setCartTracks(page, otherCart, [ids.PB2])
+  await setReviewStates(page, cart, DEMO_TRACKS, ids)
   return { cart, otherCart, ids }
+}
+
+// The paging cart: more than three pages of tracks, the first two pages of the All tab all decided.
+module.exports.seedCartReviewPagingViaApi = async (page) => {
+  const ids = await seedTracks(page, PAGING_TRACKS, 990882100)
+  const carts = ensureOk('Listing carts', await fetchViaBrowser(page, '/api/me/carts')).json || []
+  const cart = await findOrCreateCart(page, carts, PAGING_CART_NAME)
+  await setCartTracks(
+    page,
+    cart,
+    PAGING_TRACKS.map(({ key }) => ids[key]),
+  )
+  await setReviewStates(page, cart, PAGING_TRACKS, ids)
+  return { cart, ids }
 }
