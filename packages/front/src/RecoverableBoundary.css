@@ -1,0 +1,10 @@
+/* In place of a part of the page that kept failing: the message and Try again, on the bars' #222. */
+.recoverable-placeholder {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  padding: 16px;
+  background-color: #222;
+  color: white;
+}

@@ -1,6 +1,7 @@
 import Preview from './Preview.js'
 import Tracks from './Tracks.js'
 import React, { Component } from 'react'
+import RecoverableBoundary from './RecoverableBoundary'
 import * as R from 'ramda'
 import { PlayerHelp } from './PlayerHelp'
 import { isSample, isViewingSource, listSource, queueTracks, stepInQueue } from './playQueue'
@@ -287,7 +288,7 @@ class Player extends Component {
   }
 
   setPlaying(playing) {
-    this.preview.current.setPlaying(playing)
+    this.preview.current?.setPlaying(playing)
   }
 
   async toggleCurrentInCart() {
@@ -432,114 +433,118 @@ class Player extends Component {
           active={this.state.helpActive}
           onActiveChanged={(active) => this.setState({ helpActive: active })}
         />
-        <Preview
-          carts={this.props.carts}
-          currentTrack={currentTrack}
-          follows={this.props.follows}
-          inCarts={inCarts}
-          defaultCartId={defaultCart?.id}
-          inDefaultCart={inDefaultCart}
-          inCurrentCart={inCurrentCart}
-          selectedCartId={selectedCartId}
-          listState={this.props.listState}
-          mode={this.props.mode}
-          newTracks={this.props.meta ? this.props.meta.newTracks - this.state.listenedTracks : null}
-          processingCart={this.props.processingCart}
-          processingTrack={this.props.processingTrack}
-          selectedCart={this.props.selectedCart}
-          selectedCartIsPurchased={selectedCartIsPurchased}
-          showHint={this.props.tracks.length === 0}
-          stores={this.props.stores}
-          togglingCurrentInCart={this.state.togglingCurrentInCart}
-          totalTracks={this.props.meta ? this.props.meta.totalTracks : null}
-          isMobile={this.props.isMobile}
-          ref={this.preview}
-          markHeard={this.markHeard.bind(this)}
-          onCartButtonClick={this.props.onHandleCartButtonClick?.bind(this)}
-          onCreateCartClick={this.props.onHandleCreateCartClick?.bind(this)}
-          onFollowClicked={() => this.props.onOpenFollowPopup(currentTrack)}
-          onHelpButtonClicked={() => this.setState({ helpActive: !this.state.helpActive })}
-          onIgnoreClicked={() => this.props.onOpenIgnorePopup(currentTrack)}
-          onMarkAllHeardClicked={this.props.onMarkAllHeardClicked}
-          onMarkPurchasedButtonClick={this.props.onMarkPurchased}
-          onNext={() => this.playNextTrack()}
-          onPlaybackFailed={this.handlePlaybackFailed.bind(this)}
-          onPlaybackStarted={this.handlePlaybackStarted.bind(this)}
-          onPlayPauseToggle={this.handlePlayPauseToggle.bind(this)}
-          onPrevious={() => this.playPreviousTrack()}
-          onToggleCurrentInCart={this.toggleCurrentInCart.bind(this)}
-          onAddEntityToSearch={this.props.onAddEntityToSearch}
-          docked={this.props.docked}
-          playingFrom={this.getPlayingFromToShow()}
-          reviewControls={reviewControls}
-        />
-        <div style={{ display: this.props.docked || this.props.panelOnly ? 'none' : 'contents' }}>
-          <Tracks
-            mode={this.props.mode}
+        <RecoverableBoundary part="player" label="The player">
+          <Preview
             carts={this.props.carts}
-            fetchingCartDetails={this.props.fetchingCartDetails}
-            notifications={this.props.notifications}
-            selectedCart={this.props.selectedCart}
-            selectedCartIsPurchased={selectedCartIsPurchased}
-            tracks={tracks}
-            stores={this.props.stores}
+            currentTrack={currentTrack}
+            follows={this.props.follows}
+            inCarts={inCarts}
+            defaultCartId={defaultCart?.id}
+            inDefaultCart={inDefaultCart}
+            inCurrentCart={inCurrentCart}
+            selectedCartId={selectedCartId}
             listState={this.props.listState}
-            currentTrack={(currentTrack || {}).id}
-            playbackFailedTrackIds={this.state.playbackFailedTrackIds}
+            mode={this.props.mode}
+            newTracks={this.props.meta ? this.props.meta.newTracks - this.state.listenedTracks : null}
             processingCart={this.props.processingCart}
             processingTrack={this.props.processingTrack}
-            follows={this.props.follows}
-            notificationsEnabled={this.props.notificationsEnabled}
-            searchTerms={this.props.searchTerms}
-            cartSearch={this.props.cartSearch}
-            onCartSearchChange={this.props.onCartSearchChange}
-            onCartSearchMiss={this.props.onCartSearchMiss}
-            onSaveCartSearchGroup={this.props.onSaveCartSearchGroup}
-            onFindSimilarToCart={this.props.onFindSimilarToCart}
-            searchInProgress={this.props.searchInProgress}
-            searchError={this.props.searchError}
-            sort={this.props.sort}
-            enabledStores={this.state.enabledStores}
-            enabledStoreSearch={this.state.enabledStoreSearch}
-            loadingMore={this.props.loadingMore}
-            hasMore={this.props.hasMore}
-            onAddToCart={this.props.onAddToCart}
+            selectedCart={this.props.selectedCart}
+            selectedCartIsPurchased={selectedCartIsPurchased}
+            showHint={this.props.tracks.length === 0}
+            stores={this.props.stores}
+            togglingCurrentInCart={this.state.togglingCurrentInCart}
+            totalTracks={this.props.meta ? this.props.meta.totalTracks : null}
+            isMobile={this.props.isMobile}
+            ref={this.preview}
+            markHeard={this.markHeard.bind(this)}
             onCartButtonClick={this.props.onHandleCartButtonClick?.bind(this)}
-            onCreateCart={this.props.onCreateCart}
             onCreateCartClick={this.props.onHandleCreateCartClick?.bind(this)}
-            onFollowClicked={this.props.onOpenFollowPopup?.bind(this)}
-            onIgnoreArtistsByLabels={this.props.onIgnoreArtistsByLabels}
-            onIgnoreClicked={this.props.onOpenIgnorePopup?.bind(this)}
-            onLoadMore={this.props.onLoadMore}
+            onFollowClicked={() => this.props.onOpenFollowPopup(currentTrack)}
+            onHelpButtonClicked={() => this.setState({ helpActive: !this.state.helpActive })}
+            onIgnoreClicked={() => this.props.onOpenIgnorePopup(currentTrack)}
+            onMarkAllHeardClicked={this.props.onMarkAllHeardClicked}
             onMarkPurchasedButtonClick={this.props.onMarkPurchased}
-            onPreviewRequested={(requestedTrack) => {
-              const requestedTrackIndex = this.getTrackIndex(requestedTrack)
-              const trackCount = this.getTracks().length - 1
-              if (requestedTrackIndex === trackCount) this.props.onUpdateTracksClicked()
-              const source = this.getOnScreenSource()
-              this.props.onSetCurrentTrack(requestedTrack, source ? { source, tracks: this.getTracks() } : null)
-            }}
-            onRemoveFromCart={this.props.onRemoveFromCart}
-            onRequestNotificationUpdate={this.props.onRequestNotificationUpdate}
-            onSelectCart={this.props.onSelectCart?.bind(this)}
-            onToggleStoreEnabled={this.toggleStoreEnabled.bind(this)}
-            onToggleStoreSearchEnabled={this.toggleStoreSearchEnabled.bind(this)}
-            onUpdateCarts={this.props.onUpdateCarts}
-            onUpdateTracksClicked={this.props.onUpdateTracksClicked}
-            onMarkHeardButtonClick={this.markHeard.bind(this)}
-            onToggleHeard={this.toggleHeard.bind(this)}
+            onNext={() => this.playNextTrack()}
+            onPlaybackFailed={this.handlePlaybackFailed.bind(this)}
+            onPlaybackStarted={this.handlePlaybackStarted.bind(this)}
+            onPlayPauseToggle={this.handlePlayPauseToggle.bind(this)}
+            onPrevious={() => this.playPreviousTrack()}
+            onToggleCurrentInCart={this.toggleCurrentInCart.bind(this)}
             onAddEntityToSearch={this.props.onAddEntityToSearch}
-            cartReview={this.props.mode === 'app' ? cartReview : undefined}
-            notice={this.props.notice}
-            onSetCartReviewEnabled={this.props.onSetCartReviewEnabled}
-            onSetCartReviewFilter={this.props.onSetCartReviewFilter}
-            onSetCartStoreFocus={this.props.onSetCartStoreFocus}
-            onDecideCartTrack={this.decideCartTrack.bind(this)}
-            onModifyReviewedTracks={this.props.onModifyReviewedTracks}
-            onMarkAcceptedPurchased={this.props.onMarkAcceptedPurchased}
-            onShowNotice={this.props.onShowNotice}
-            onDismissNotice={this.props.onDismissNotice}
+            docked={this.props.docked}
+            playingFrom={this.getPlayingFromToShow()}
+            reviewControls={reviewControls}
           />
+        </RecoverableBoundary>
+        <div style={{ display: this.props.docked || this.props.panelOnly ? 'none' : 'contents' }}>
+          <RecoverableBoundary part="tracks" label="The track list">
+            <Tracks
+              mode={this.props.mode}
+              carts={this.props.carts}
+              fetchingCartDetails={this.props.fetchingCartDetails}
+              notifications={this.props.notifications}
+              selectedCart={this.props.selectedCart}
+              selectedCartIsPurchased={selectedCartIsPurchased}
+              tracks={tracks}
+              stores={this.props.stores}
+              listState={this.props.listState}
+              currentTrack={(currentTrack || {}).id}
+              playbackFailedTrackIds={this.state.playbackFailedTrackIds}
+              processingCart={this.props.processingCart}
+              processingTrack={this.props.processingTrack}
+              follows={this.props.follows}
+              notificationsEnabled={this.props.notificationsEnabled}
+              searchTerms={this.props.searchTerms}
+              cartSearch={this.props.cartSearch}
+              onCartSearchChange={this.props.onCartSearchChange}
+              onCartSearchMiss={this.props.onCartSearchMiss}
+              onSaveCartSearchGroup={this.props.onSaveCartSearchGroup}
+              onFindSimilarToCart={this.props.onFindSimilarToCart}
+              searchInProgress={this.props.searchInProgress}
+              searchError={this.props.searchError}
+              sort={this.props.sort}
+              enabledStores={this.state.enabledStores}
+              enabledStoreSearch={this.state.enabledStoreSearch}
+              loadingMore={this.props.loadingMore}
+              hasMore={this.props.hasMore}
+              onAddToCart={this.props.onAddToCart}
+              onCartButtonClick={this.props.onHandleCartButtonClick?.bind(this)}
+              onCreateCart={this.props.onCreateCart}
+              onCreateCartClick={this.props.onHandleCreateCartClick?.bind(this)}
+              onFollowClicked={this.props.onOpenFollowPopup?.bind(this)}
+              onIgnoreArtistsByLabels={this.props.onIgnoreArtistsByLabels}
+              onIgnoreClicked={this.props.onOpenIgnorePopup?.bind(this)}
+              onLoadMore={this.props.onLoadMore}
+              onMarkPurchasedButtonClick={this.props.onMarkPurchased}
+              onPreviewRequested={(requestedTrack) => {
+                const requestedTrackIndex = this.getTrackIndex(requestedTrack)
+                const trackCount = this.getTracks().length - 1
+                if (requestedTrackIndex === trackCount) this.props.onUpdateTracksClicked()
+                const source = this.getOnScreenSource()
+                this.props.onSetCurrentTrack(requestedTrack, source ? { source, tracks: this.getTracks() } : null)
+              }}
+              onRemoveFromCart={this.props.onRemoveFromCart}
+              onRequestNotificationUpdate={this.props.onRequestNotificationUpdate}
+              onSelectCart={this.props.onSelectCart?.bind(this)}
+              onToggleStoreEnabled={this.toggleStoreEnabled.bind(this)}
+              onToggleStoreSearchEnabled={this.toggleStoreSearchEnabled.bind(this)}
+              onUpdateCarts={this.props.onUpdateCarts}
+              onUpdateTracksClicked={this.props.onUpdateTracksClicked}
+              onMarkHeardButtonClick={this.markHeard.bind(this)}
+              onToggleHeard={this.toggleHeard.bind(this)}
+              onAddEntityToSearch={this.props.onAddEntityToSearch}
+              cartReview={this.props.mode === 'app' ? cartReview : undefined}
+              notice={this.props.notice}
+              onSetCartReviewEnabled={this.props.onSetCartReviewEnabled}
+              onSetCartReviewFilter={this.props.onSetCartReviewFilter}
+              onSetCartStoreFocus={this.props.onSetCartStoreFocus}
+              onDecideCartTrack={this.decideCartTrack.bind(this)}
+              onModifyReviewedTracks={this.props.onModifyReviewedTracks}
+              onMarkAcceptedPurchased={this.props.onMarkAcceptedPurchased}
+              onShowNotice={this.props.onShowNotice}
+              onDismissNotice={this.props.onDismissNotice}
+            />
+          </RecoverableBoundary>
         </div>
       </div>
     )

@@ -1,0 +1,10 @@
+/* The undo notice band in an error colour: a darker shade of the admin views' error red (#d9534f) so white text stays
+   readable. It wraps instead of cutting off, since an error needs to be read in full. */
+.error-notice {
+  background-color: #a33a37;
+  flex: 0 0 auto;
+}
+
+.error-notice .undo-notice-message {
+  white-space: normal;
+}

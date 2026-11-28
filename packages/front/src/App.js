@@ -3,6 +3,10 @@ import * as R from 'ramda'
 import { BrowserRouter as Router, Redirect, Route, withRouter } from 'react-router-dom'
 import { ErrorBoundary } from 'react-error-boundary'
 import { CrashTest, ErrorFallback, reportRenderError } from './ErrorFallback.js'
+import ErrorNotice from './ErrorNotice'
+import ErrorNoticeContext from './ErrorNoticeContext'
+import RecoverableBoundary from './RecoverableBoundary'
+import { describeError, isNoise, mergeNotice } from './frontErrors'
 import Login from './UserLogin.js'
 import Player from './Player.js'
 import './App.css'
@@ -90,8 +94,8 @@ const buildLoginReturnPath = () => {
 }
 
 const deduplicateTracks = (existingTracks, newTracks) => {
-  const existingIds = new Set(existingTracks.map(track => track.id))
-  const uniqueNewTracks = newTracks.filter(track => !existingIds.has(track.id))
+  const existingIds = new Set(existingTracks.map((track) => track.id))
+  const uniqueNewTracks = newTracks.filter((track) => !existingIds.has(track.id))
   return [...existingTracks, ...uniqueNewTracks]
 }
 
@@ -226,12 +230,9 @@ class App extends Component {
     }.bind(this)
 
     const searchQuery = searchParams.get('q') || ''
-    const searchTerms = applyEntityNamesFromUrlParam(
-      parseSearchTerms(searchQuery),
-      searchParams.get('names') || '',
-    )
+    const searchTerms = applyEntityNamesFromUrlParam(parseSearchTerms(searchQuery), searchParams.get('names') || '')
     const isSearchPath = window.location.pathname.match(/^\/search\/?$/)
-    const initialListState = searchTerms.length > 0 && isSearchPath ? 'search' : (listState || 'new')
+    const initialListState = searchTerms.length > 0 && isSearchPath ? 'search' : listState || 'new'
 
     this.state = {
       launchMessage: launchMessages[Math.floor(Math.random() * launchMessages.length)],
@@ -276,6 +277,20 @@ class App extends Component {
       cartReview: emptyCartReview,
       // The one-line notice under the cart bar, with an optional Undo: { id, message, onUndo }.
       notice: null,
+      // The error notice below the top bar: { id, message, count, offerReload } (see frontErrors.js).
+      errorNotice: null,
+    }
+    this.showErrorNotice = this.showErrorNotice.bind(this)
+    this.dismissErrorNotice = this.dismissErrorNotice.bind(this)
+    // Errors thrown outside rendering (handlers, timers, promises nobody caught) only show the notice: the page and its
+    // state stay as they are.
+    this.windowErrorHandler = (event) => {
+      if (isNoise({ error: event.error, message: event.message })) return
+      this.showErrorNotice({ message: describeError(event.error || event.message) })
+    }
+    this.unhandledRejectionHandler = (event) => {
+      if (isNoise({ error: event.reason })) return
+      this.showErrorNotice({ message: describeError(event.reason) })
     }
     // Rows a review decision took out of the selected tab, by track id, so an Undo can put them back in place.
     this.reviewDroppedRows = new Map()
@@ -428,6 +443,8 @@ class App extends Component {
   }
 
   async componentWillUnmount() {
+    window.removeEventListener('error', this.windowErrorHandler)
+    window.removeEventListener('unhandledrejection', this.unhandledRejectionHandler)
     unsubscribe(events.SEARCH, this.searchEventHandler)
     clearInterval(this.unreadCountTimer)
     window.removeEventListener('focus', this.refreshUnreadNotificationCountHandler)
@@ -450,9 +467,10 @@ class App extends Component {
   }
 
   async componentDidMount() {
+    window.addEventListener('error', this.windowErrorHandler)
+    window.addEventListener('unhandledrejection', this.unhandledRejectionHandler)
     subscribe(events.SEARCH, this.searchEventHandler)
     this.syncStateWithLocation()
-
 
     const pathParts = location.pathname.slice(1).split('/')
     const isCartPath = pathParts[0] === 'carts'
@@ -485,10 +503,7 @@ class App extends Component {
 
       const searchParams = new URLSearchParams(window.location.search)
       const searchQuery = searchParams.get('q') || ''
-      const searchTerms = applyEntityNamesFromUrlParam(
-        parseSearchTerms(searchQuery),
-        searchParams.get('names') || '',
-      )
+      const searchTerms = applyEntityNamesFromUrlParam(parseSearchTerms(searchQuery), searchParams.get('names') || '')
       const isSearchPath = window.location.pathname.match(/^\/search\/?$/)
       if (searchTerms.length > 0 && isSearchPath) {
         const filters = {
@@ -533,10 +548,7 @@ class App extends Component {
     let shouldSetState = false
 
     if (isSearchPath && query) {
-      const searchTerms = applyEntityNamesFromUrlParam(
-        parseSearchTerms(query),
-        searchParams.get('names') || '',
-      )
+      const searchTerms = applyEntityNamesFromUrlParam(parseSearchTerms(query), searchParams.get('names') || '')
       const filters = {
         sort: searchParams.get('sort') || '-released',
         limit: searchParams.get('limit') || 100,
@@ -556,7 +568,7 @@ class App extends Component {
       shouldSetState = true
     }
 
-    const nextListState = pathParts[0] === 'tracks' ? (pathParts[1] || 'new') : pathParts[0]
+    const nextListState = pathParts[0] === 'tracks' ? pathParts[1] || 'new' : pathParts[0]
     if (nextListState && nextListState !== this.state.listState && nextListState !== 'search') {
       nextState.listState = nextListState
       shouldSetState = true
@@ -642,9 +654,8 @@ class App extends Component {
 
   applyCartMutation(cartDetails, { trackId, cartId, op }) {
     const trackSlices = this.state.tracksData.tracks
-    const cartUuid = cartDetails && cartDetails.uuid
-      ? cartDetails.uuid
-      : (this.state.carts.find((c) => c.id === cartId) || {}).uuid
+    const cartUuid =
+      cartDetails && cartDetails.uuid ? cartDetails.uuid : (this.state.carts.find((c) => c.id === cartId) || {}).uuid
     const patched = patchTrackCartMembership(
       {
         new: trackSlices.new,
@@ -682,10 +693,10 @@ class App extends Component {
         partialState.selectedCart = merged
         if (this.state.cartPagination) {
           const total =
-            merged.trackCount != null
-              ? merged.trackCount
-              : this.state.cartPagination.total + (op === 'add' ? 1 : -1)
-          const count = merged.tracks ? loadedCartTrackCount(merged.tracks, merged.uuid) : this.state.cartPagination.count
+            merged.trackCount != null ? merged.trackCount : this.state.cartPagination.total + (op === 'add' ? 1 : -1)
+          const count = merged.tracks
+            ? loadedCartTrackCount(merged.tracks, merged.uuid)
+            : this.state.cartPagination.count
           partialState.cartPagination = { ...this.state.cartPagination, total, count }
         }
       }
@@ -702,7 +713,11 @@ class App extends Component {
       )
     }
 
-    if (patched.new !== trackSlices.new || patched.heard !== trackSlices.heard || patched.recentlyAdded !== trackSlices.recentlyAdded) {
+    if (
+      patched.new !== trackSlices.new ||
+      patched.heard !== trackSlices.heard ||
+      patched.recentlyAdded !== trackSlices.recentlyAdded
+    ) {
       partialState.tracksData = {
         ...this.state.tracksData,
         tracks: { new: patched.new, heard: patched.heard, recentlyAdded: patched.recentlyAdded },
@@ -843,7 +858,7 @@ class App extends Component {
     // await this.updateTracks()
 
     let updatedHeardTracks = this.state.heardTracks
-    const updatedTrack = R.assoc('heard', (new Date()).toISOString(), track)
+    const updatedTrack = R.assoc('heard', new Date().toISOString(), track)
     const playedTrackIndex = this.state.heardTracks.findIndex(R.propEq(track.id, 'id'))
     if (playedTrackIndex !== -1) {
       updatedHeardTracks.splice(playedTrackIndex, 1)
@@ -881,8 +896,7 @@ class App extends Component {
     const sameTrack = (t) => String(t.id) === String(track.id)
     const wasInHeard = heardTracks.some(sameTrack)
 
-    const updateHeardInList = (list) =>
-      (list || []).map((t) => (sameTrack(t) ? { ...t, heard: heardAt } : t))
+    const updateHeardInList = (list) => (list || []).map((t) => (sameTrack(t) ? { ...t, heard: heardAt } : t))
 
     let updatedHeardTracks = heardTracks.filter((t) => !sameTrack(t))
     if (heard) {
@@ -1050,7 +1064,7 @@ class App extends Component {
   }
 
   addEntityToSearch(entityType, entityId, entityName, append = false) {
-    const baseSearchTerms = append ? (this.state.searchTerms || []) : []
+    const baseSearchTerms = append ? this.state.searchTerms || [] : []
     const newSearchTerms = addEntityTerm(baseSearchTerms, entityType, entityId, entityName)
     this.setState({ searchTerms: newSearchTerms })
     this.search(newSearchTerms, this.state.searchFilters)
@@ -1073,7 +1087,13 @@ class App extends Component {
     const { trackOffsets } = this.state
     const offset = append ? trackOffsets.search : 0
     if (!append) {
-      this.setState({ listState: 'search', searchInProgress: true, searchError: undefined, searchTerms, trackOffsets: { ...trackOffsets, search: 0 } })
+      this.setState({
+        listState: 'search',
+        searchInProgress: true,
+        searchError: undefined,
+        searchTerms,
+        trackOffsets: { ...trackOffsets, search: 0 },
+      })
     } else {
       this.setState({ loadingMore: true })
     }
@@ -1495,6 +1515,18 @@ class App extends Component {
     await Promise.all([this.selectCart(cartReview.cartUuid), this.updateCarts(), this.updateTracks()])
   }
 
+  showErrorNotice({ message, offerReload = false }) {
+    this.errorNoticeId = (this.errorNoticeId || 0) + 1
+    const id = this.errorNoticeId
+    this.setState(({ errorNotice }) => ({ errorNotice: mergeNotice(errorNotice, { message, offerReload }, id) }))
+  }
+
+  dismissErrorNotice(id) {
+    this.setState(({ errorNotice }) =>
+      errorNotice && (id === undefined || errorNotice.id === id) ? { errorNotice: null } : null,
+    )
+  }
+
   showNotice({ message, onUndo }) {
     this.noticeId = (this.noticeId || 0) + 1
     this.setState({ notice: { id: this.noticeId, message, onUndo } })
@@ -1545,345 +1577,366 @@ class App extends Component {
   }
 
   render() {
+    const errorNotice = <ErrorNotice notice={this.state.errorNotice} onDismiss={this.dismissErrorNotice} />
     const googleLoginPath = `${config.apiURL}/auth/login/google?returnPath=${encodeURIComponent(buildLoginReturnPath())}`
 
     return (
       <ErrorBoundary FallbackComponent={ErrorFallback} onError={reportRenderError}>
         <CrashTest />
-        <Root
-          className={`${this.state.listState === 'search' ? 'search-expanded' : ''} ${
-            this.state.isMobile ? 'mobile' : 'desktop'
-          }`}
-          style={{
-            overflow: 'hidden',
-            display: 'flex',
-            flexDirection: 'column',
-            height: '100%',
-            alignItems: 'stretch',
-          }}
-        >
-          <Router>
-            <LocationWatcher onLocationChange={this.syncStateWithLocation.bind(this)} />
-            {this.state.loading ? (
-              <div className="loading-overlay">
-                <div className="loading-message">{this.state.launchMessage.text}</div>
-                <div className="loading-emoji">{this.state.launchMessage.emoji}</div>
-              </div>
-            ) : !this.state.loggedIn ? (
-              this.state.mode === 'list' ? (
-                <Player
-                  mode="list"
-                  initialPosition={this.state.initialPosition}
-                  onSetCurrentTrack={this.setCurrentTrack.bind(this)}
-                  carts={this.state.carts}
-                  selectedCart={this.state.selectedCart}
-                  tracks={this.state.carts.find(({ uuid }) => uuid === this.state.selectedCartUuid)?.tracks || []}
-                  heardTracks={this.state.heardTracks}
-                  stores={this.state.stores}
-                  currentTrack={this.state.currentTrack}
-                  isMobile={this.state.isMobile}
-                  markHeard={this.markHeard.bind(this)}
-                  style={{ display: 'flex' }}
-                />
-              ) : (
-                <div style={{ background: '#333', width: '100%', height: '100%' }}>
-                  <div style={{ paddingTop: '3rem', maxWidth: '60ch', margin: 'auto' }}>
-                    <h1 style={{ marginTop: 0, textAlign: 'center' }}>
-                      Fomo Player
-                      <br />
-                      <div style={{ fontSize: '50%', fontWeight: 300 }}>
-                        Never miss a beat!
-                      </div>
-                    </h1>
-                    <div style={{ padding: '2rem' }}>
-                      <div style={{ textAlign: 'center' }}>
-                        <Login
-                          onLoginDone={this.onLoginDone.bind(this)}
-                          onLogoutDone={this.onLogoutDone.bind(this)}
-                          googleLoginPath={googleLoginPath}
-                          logoutPath={logoutPath}
-                        />
-                      </div>
-                      <br />
-                      {process.env.NODE_ENV !== 'production' && (
-                        <p style={{ margin: '2rem' }}>
-                          <form
-                            onSubmit={(e) => {
-                              e.preventDefault()
-                              return this.onLoginDone()
-                            }}
-                          >
-                            <label className="text-input">
-                              Username
-                              <input name="username" value={'testuser'} />
-                            </label>
-                            <br />
-                            <label>
-                              Password
-                              <input name="password" value={'testpwd'} />
-                            </label>
-                            <br />
-                            <input
-                              type={'submit'}
-                              value={'Login'}
-                              data-test-id={'form-login-button'}
-                              className="button button-push_button login-button button-push_button-large button-push_button-primary"
-                            />
-                          </form>
+        <ErrorNoticeContext.Provider value={this.showErrorNotice}>
+          <Root
+            className={`${this.state.listState === 'search' ? 'search-expanded' : ''} ${
+              this.state.isMobile ? 'mobile' : 'desktop'
+            }`}
+            style={{
+              overflow: 'hidden',
+              display: 'flex',
+              flexDirection: 'column',
+              height: '100%',
+              alignItems: 'stretch',
+            }}
+          >
+            <Router>
+              <LocationWatcher onLocationChange={this.syncStateWithLocation.bind(this)} />
+              {!(this.state.loggedIn && !this.state.loading) && errorNotice}
+              {this.state.loading ? (
+                <div className="loading-overlay">
+                  <div className="loading-message">{this.state.launchMessage.text}</div>
+                  <div className="loading-emoji">{this.state.launchMessage.emoji}</div>
+                </div>
+              ) : !this.state.loggedIn ? (
+                this.state.mode === 'list' ? (
+                  <Player
+                    mode="list"
+                    initialPosition={this.state.initialPosition}
+                    onSetCurrentTrack={this.setCurrentTrack.bind(this)}
+                    carts={this.state.carts}
+                    selectedCart={this.state.selectedCart}
+                    tracks={this.state.carts.find(({ uuid }) => uuid === this.state.selectedCartUuid)?.tracks || []}
+                    heardTracks={this.state.heardTracks}
+                    stores={this.state.stores}
+                    currentTrack={this.state.currentTrack}
+                    isMobile={this.state.isMobile}
+                    markHeard={this.markHeard.bind(this)}
+                    style={{ display: 'flex' }}
+                  />
+                ) : (
+                  <div style={{ background: '#333', width: '100%', height: '100%' }}>
+                    <div style={{ paddingTop: '3rem', maxWidth: '60ch', margin: 'auto' }}>
+                      <h1 style={{ marginTop: 0, textAlign: 'center' }}>
+                        Fomo Player
+                        <br />
+                        <div style={{ fontSize: '50%', fontWeight: 300 }}>Never miss a beat!</div>
+                      </h1>
+                      <div style={{ padding: '2rem' }}>
+                        <div style={{ textAlign: 'center' }}>
+                          <Login
+                            onLoginDone={this.onLoginDone.bind(this)}
+                            onLogoutDone={this.onLogoutDone.bind(this)}
+                            googleLoginPath={googleLoginPath}
+                            logoutPath={logoutPath}
+                          />
+                        </div>
+                        <br />
+                        {process.env.NODE_ENV !== 'production' && (
+                          <p style={{ margin: '2rem' }}>
+                            <form
+                              onSubmit={(e) => {
+                                e.preventDefault()
+                                return this.onLoginDone()
+                              }}
+                            >
+                              <label className="text-input">
+                                Username
+                                <input name="username" value={'testuser'} />
+                              </label>
+                              <br />
+                              <label>
+                                Password
+                                <input name="password" value={'testpwd'} />
+                              </label>
+                              <br />
+                              <input
+                                type={'submit'}
+                                value={'Login'}
+                                data-test-id={'form-login-button'}
+                                className="button button-push_button login-button button-push_button-large button-push_button-primary"
+                              />
+                            </form>
+                          </p>
+                        )}
+                        <div className="login-separator">Want to know more?</div>
+                        <p>
+                          Fomo Player is a service for keeping up with new releases from your favorite artists and
+                          labels. The service prioritises releases based on your preferences and keeps track of tracks
+                          you have already listened to, thus improving the efficiency of your music discovery.
                         </p>
-                      )}
-                      <div className="login-separator">Want to know more?</div>
-                      <p>
-                        Fomo Player is a service for keeping up with new releases from your favorite artists and labels.
-                        The service prioritises releases based on your preferences and keeps track of tracks you have
-                        already listened to, thus improving the efficiency of your music discovery.
-                      </p>
-                      <p style={{ textAlign: 'center', marginTop: '2rem' }}>
-                        <a
-                          href="https://github.com/gadgetmies/fomoplayer/wiki"
-                          className={'button button-push_button button-push_button-large button-push_button-primary'}
-                          target="_blank"
-                          rel="noopener noreferrer"
-                        >
-                          Find out more on Github <FontAwesomeIcon icon={['fab', 'github']} />
-                        </a>
-                      </p>
+                        <p style={{ textAlign: 'center', marginTop: '2rem' }}>
+                          <a
+                            href="https://github.com/gadgetmies/fomoplayer/wiki"
+                            className={'button button-push_button button-push_button-large button-push_button-primary'}
+                            target="_blank"
+                            rel="noopener noreferrer"
+                          >
+                            Find out more on Github <FontAwesomeIcon icon={['fab', 'github']} />
+                          </a>
+                        </p>
+                      </div>
                     </div>
                   </div>
-                </div>
-              )
-            ) : (
-              <>
-                <Onboarding
-                  newUser={this.state.tracksData.meta.totalTracks === 0}
-                  active={this.state.onboarding}
-                  onOnboardingEnd={() => {
-                    this.setState({ onboarding: false })
-                  }}
-                />
-                {this.state.follows ? (
-                  <FollowPopup
-                    open={this.state.followPopupOpen}
-                    track={this.state.followPopupTrack}
-                    follows={this.state.follows}
-                    onCloseClicked={this.closePopups.bind(this)}
-                    onFollowStoreArtist={this.followStoreArtist.bind(this)}
-                    onFollowStoreLabel={this.followStoreLabel.bind(this)}
-                    onRefreshAndCloseClicked={this.refreshListAndClosePopups.bind(this)}
-                  />
-                ) : null}
-                <IgnorePopup
-                  open={this.state.ignorePopupOpen}
-                  track={this.state.ignorePopupTrack}
-                  onCloseClicked={this.closePopups.bind(this)}
-                  onIgnoreArtistOnLabels={this.ignoreArtistsByLabels.bind(this)}
-                  onIgnoreArtist={this.ignoreArtist.bind(this)}
-                  onIgnoreLabel={this.ignoreLabel.bind(this)}
-                  onIgnoreRelease={this.ignoreRelease.bind(this)}
-                  onRefreshAndCloseClicked={this.refreshListAndClosePopups.bind(this)}
-                />
-                <KeyboardShortcutsPopup
-                  open={this.state.keyboardShortcutsPopupOpen}
-                  mode={this.state.mode}
-                  onCloseClicked={this.closePopups.bind(this)}
-                />
-                <TopBar
-                  unreadNotificationCount={this.state.unreadNotificationCount}
-                  modifyingNotification={this.state.modifyingNotification}
-                  emailVerified={this.state.userSettings.emailVerified}
-                  triggerSearch={this.triggerSearch.bind(this)}
-                  searchInProgress={this.state.searchInProgress}
-                  searchActive={this.state.listState === 'search'}
-                  onSearch={this.search.bind(this)}
-                  onLogoutClicked={this.logout.bind(this)}
-                  handleToggleNotificationClick={this.handleToggleNotificationClick.bind(this)}
-                  listState={this.state.listState}
-                  notifications={this.state.notifications}
-                  searchTerms={this.state.searchTerms}
-                  searchBarResetCount={this.state.searchBarResetCount}
-                  searchFilters={this.state.searchFilters}
-                  userSettings={this.state.userSettings}
-                  isAdmin={this.state.isAdmin}
-                  stores={this.state.stores}
-                  carts={this.state.carts}
-                  onSelectCart={this.selectCart.bind(this)}
-                  onKeyboardShortcutsClicked={this.openKeyboardShortcutsPopup.bind(this)}
-                  onOnboardingButtonClicked={this.onOnboardingButtonClicked.bind(this)}
-                />
+                )
+              ) : (
+                <>
+                  <RecoverableBoundary part="popups" label="A popup">
+                    <Onboarding
+                      newUser={this.state.tracksData.meta.totalTracks === 0}
+                      active={this.state.onboarding}
+                      onOnboardingEnd={() => {
+                        this.setState({ onboarding: false })
+                      }}
+                    />
+                    {this.state.follows ? (
+                      <FollowPopup
+                        open={this.state.followPopupOpen}
+                        track={this.state.followPopupTrack}
+                        follows={this.state.follows}
+                        onCloseClicked={this.closePopups.bind(this)}
+                        onFollowStoreArtist={this.followStoreArtist.bind(this)}
+                        onFollowStoreLabel={this.followStoreLabel.bind(this)}
+                        onRefreshAndCloseClicked={this.refreshListAndClosePopups.bind(this)}
+                      />
+                    ) : null}
+                    <IgnorePopup
+                      open={this.state.ignorePopupOpen}
+                      track={this.state.ignorePopupTrack}
+                      onCloseClicked={this.closePopups.bind(this)}
+                      onIgnoreArtistOnLabels={this.ignoreArtistsByLabels.bind(this)}
+                      onIgnoreArtist={this.ignoreArtist.bind(this)}
+                      onIgnoreLabel={this.ignoreLabel.bind(this)}
+                      onIgnoreRelease={this.ignoreRelease.bind(this)}
+                      onRefreshAndCloseClicked={this.refreshListAndClosePopups.bind(this)}
+                    />
+                    <KeyboardShortcutsPopup
+                      open={this.state.keyboardShortcutsPopupOpen}
+                      mode={this.state.mode}
+                      onCloseClicked={this.closePopups.bind(this)}
+                    />
+                  </RecoverableBoundary>
+                  <RecoverableBoundary part="top-bar" label="The top bar">
+                    <TopBar
+                      unreadNotificationCount={this.state.unreadNotificationCount}
+                      modifyingNotification={this.state.modifyingNotification}
+                      emailVerified={this.state.userSettings.emailVerified}
+                      triggerSearch={this.triggerSearch.bind(this)}
+                      searchInProgress={this.state.searchInProgress}
+                      searchActive={this.state.listState === 'search'}
+                      onSearch={this.search.bind(this)}
+                      onLogoutClicked={this.logout.bind(this)}
+                      handleToggleNotificationClick={this.handleToggleNotificationClick.bind(this)}
+                      listState={this.state.listState}
+                      notifications={this.state.notifications}
+                      searchTerms={this.state.searchTerms}
+                      searchBarResetCount={this.state.searchBarResetCount}
+                      searchFilters={this.state.searchFilters}
+                      userSettings={this.state.userSettings}
+                      isAdmin={this.state.isAdmin}
+                      stores={this.state.stores}
+                      carts={this.state.carts}
+                      onSelectCart={this.selectCart.bind(this)}
+                      onKeyboardShortcutsClicked={this.openKeyboardShortcutsPopup.bind(this)}
+                      onOnboardingButtonClicked={this.onOnboardingButtonClicked.bind(this)}
+                    />
+                  </RecoverableBoundary>
+                  {errorNotice}
 
-                <Route exact path="/">
-                  <Redirect to="/tracks/new" />
-                </Route>
-                <Route exact path="/tracks">
-                  <Redirect to="/tracks/new" />
-                </Route>
-                <Route exact path="/admin">
-                  <Admin />
-                </Route>
-                <Route exact path="/admin/duplicates">
-                  <AdminDuplicates />
-                </Route>
-                <Route exact path="/admin/mislabeled">
-                  <AdminMislabeled />
-                </Route>
-                <Route exact path="/admin/artist-split">
-                  <AdminArtistSplit />
-                </Route>
-                <Route exact path="/admin/jobs">
-                  <AdminJobs />
-                </Route>
-                <Route exact path="/carts">
-                  <Redirect to={`/carts/${this.state.carts[0].uuid}`} />
-                </Route>
-                <Route
-                  path="/:path"
-                  render={(props) => {
-                    const {
-                      location: { pathname },
-                    } = window
-                    // The admin views render via their own routes above; this
-                    // catch-all also matches /admin*, so bail out here to avoid
-                    // rendering the tracks list + player frame over them.
-                    if (pathname.startsWith('/admin')) {
-                      return null
-                    }
-                    const pathParts = pathname.slice(1).split('/')
-                    const settingsVisible = pathname.match(/\/settings\/?/)
-                    const notificationsVisible = pathParts[0] === 'notifications'
-                    const notificationsTab = ['activity', 'samples', 'subscriptions'].includes(pathParts[1])
-                      ? pathParts[1]
-                      : 'activity'
-                    let listState = this.state.listState
-                    const routeListState = pathParts[0] === 'tracks' ? pathParts[1] || 'new' : pathParts[0]
-                    if (routeListState && routeListState !== 'settings' && routeListState !== 'notifications') {
-                      listState = routeListState
-                    }
+                  <Route exact path="/">
+                    <Redirect to="/tracks/new" />
+                  </Route>
+                  <Route exact path="/tracks">
+                    <Redirect to="/tracks/new" />
+                  </Route>
+                  <Route exact path="/admin">
+                    <RecoverableBoundary part="admin" label="The admin view">
+                      <Admin />
+                    </RecoverableBoundary>
+                  </Route>
+                  <Route exact path="/admin/duplicates">
+                    <RecoverableBoundary part="admin" label="The admin view">
+                      <AdminDuplicates />
+                    </RecoverableBoundary>
+                  </Route>
+                  <Route exact path="/admin/mislabeled">
+                    <RecoverableBoundary part="admin" label="The admin view">
+                      <AdminMislabeled />
+                    </RecoverableBoundary>
+                  </Route>
+                  <Route exact path="/admin/artist-split">
+                    <RecoverableBoundary part="admin" label="The admin view">
+                      <AdminArtistSplit />
+                    </RecoverableBoundary>
+                  </Route>
+                  <Route exact path="/admin/jobs">
+                    <RecoverableBoundary part="admin" label="The admin view">
+                      <AdminJobs />
+                    </RecoverableBoundary>
+                  </Route>
+                  <Route exact path="/carts">
+                    <Redirect to={`/carts/${this.state.carts[0].uuid}`} />
+                  </Route>
+                  <Route
+                    path="/:path"
+                    render={(props) => {
+                      const {
+                        location: { pathname },
+                      } = window
+                      // The admin views render via their own routes above; this
+                      // catch-all also matches /admin*, so bail out here to avoid
+                      // rendering the tracks list + player frame over them.
+                      if (pathname.startsWith('/admin')) {
+                        return null
+                      }
+                      const pathParts = pathname.slice(1).split('/')
+                      const settingsVisible = pathname.match(/\/settings\/?/)
+                      const notificationsVisible = pathParts[0] === 'notifications'
+                      const notificationsTab = ['activity', 'samples', 'subscriptions'].includes(pathParts[1])
+                        ? pathParts[1]
+                        : 'activity'
+                      let listState = this.state.listState
+                      const routeListState = pathParts[0] === 'tracks' ? pathParts[1] || 'new' : pathParts[0]
+                      if (routeListState && routeListState !== 'settings' && routeListState !== 'notifications') {
+                        listState = routeListState
+                      }
 
-                    return (
-                      <>
-                        <Settings
-                          carts={this.state.carts}
-                          stores={this.state.stores}
-                          onUpdateCarts={this.updateCarts.bind(this)}
-                          notifications={this.state.notifications}
-                          onRequestNotificationUpdate={this.requestNotificationUpdate.bind(this)}
-                          onSetStarred={this.setStarred.bind(this)}
-                          onMarkHeardClicked={this.markHeard.bind(this)}
-                          onUpdateEmail={this.updateEmail.bind(this)}
-                          onCreateCart={this.createCart.bind(this)}
-                          newTracks={this.state.tracksData.meta.newTracks}
-                          totalTracks={this.state.tracksData.meta.totalTracks}
-                          userSettings={this.state.userSettings}
-                          scoreWeights={this.state.scoreWeights}
-                          tracks={this.state.tracksData.tracks}
-                          follows={this.state.follows}
-                          dockedPlayerVisible={Boolean(settingsVisible && this.state.currentTrack)}
-                          style={{ display: settingsVisible ? 'block' : 'none' }}
-                        />
-                        {notificationsVisible ? (
-                          <NotificationsPage
-                            visible
-                            tab={notificationsTab}
-                            currentTrackId={this.state.currentTrack?.id}
-                            unreadCount={this.state.unreadNotificationCount}
-                            onUnreadChanged={this.refreshUnreadNotificationCount.bind(this)}
-                            onPlay={this.setCurrentTrack.bind(this)}
-                            notifications={this.state.notifications}
-                            stores={this.state.stores}
-                            emailVerified={Boolean(this.state.userSettings?.emailVerified)}
-                            onRequestNotificationUpdate={this.requestNotificationUpdate.bind(this)}
-                            onFollowsChanged={this.updateFollows.bind(this)}
+                      return (
+                        <>
+                          <RecoverableBoundary part="settings" label="The settings">
+                            <Settings
+                              carts={this.state.carts}
+                              stores={this.state.stores}
+                              onUpdateCarts={this.updateCarts.bind(this)}
+                              notifications={this.state.notifications}
+                              onRequestNotificationUpdate={this.requestNotificationUpdate.bind(this)}
+                              onSetStarred={this.setStarred.bind(this)}
+                              onMarkHeardClicked={this.markHeard.bind(this)}
+                              onUpdateEmail={this.updateEmail.bind(this)}
+                              onCreateCart={this.createCart.bind(this)}
+                              newTracks={this.state.tracksData.meta.newTracks}
+                              totalTracks={this.state.tracksData.meta.totalTracks}
+                              userSettings={this.state.userSettings}
+                              scoreWeights={this.state.scoreWeights}
+                              tracks={this.state.tracksData.tracks}
+                              follows={this.state.follows}
+                              dockedPlayerVisible={Boolean(settingsVisible && this.state.currentTrack)}
+                              style={{ display: settingsVisible ? 'block' : 'none' }}
+                            />
+                          </RecoverableBoundary>
+                          {notificationsVisible ? (
+                            <RecoverableBoundary part="notifications" label="The notifications page">
+                              <NotificationsPage
+                                visible
+                                tab={notificationsTab}
+                                currentTrackId={this.state.currentTrack?.id}
+                                unreadCount={this.state.unreadNotificationCount}
+                                onUnreadChanged={this.refreshUnreadNotificationCount.bind(this)}
+                                onPlay={this.setCurrentTrack.bind(this)}
+                                notifications={this.state.notifications}
+                                stores={this.state.stores}
+                                emailVerified={Boolean(this.state.userSettings?.emailVerified)}
+                                onRequestNotificationUpdate={this.requestNotificationUpdate.bind(this)}
+                                onFollowsChanged={this.updateFollows.bind(this)}
+                                carts={this.state.carts}
+                                follows={this.state.follows}
+                                processingCart={this.state.processingCart}
+                                processingTrack={this.state.processingTrack}
+                                onMarkHeard={this.markHeard.bind(this)}
+                                onCartButtonClick={this.handleCartButtonClick.bind(this)}
+                                onCreateCartClick={this.handleCreateCartClick.bind(this)}
+                                onMarkPurchased={this.onMarkPurchased.bind(this)}
+                                onAddEntityToSearch={this.addEntityToSearch.bind(this)}
+                                style={{ order: 2 }}
+                              />
+                            </RecoverableBoundary>
+                          ) : null}
+                          <Player
+                            panelOnly={Boolean(notificationsVisible)}
                             carts={this.state.carts}
+                            fetchingCartDetails={this.state.fetchingCartDetails}
+                            currentTrack={this.state.currentTrack}
+                            playingFrom={this.state.playingFrom}
+                            docked={Boolean(settingsVisible)}
                             follows={this.state.follows}
+                            heardTracks={this.state.heardTracks}
+                            initialPosition={this.state.initialPosition}
+                            isMobile={this.state.isMobile}
+                            listState={settingsVisible ? 'new' : listState}
+                            mode="app"
+                            newTracks={this.state.tracksData.meta.newTracks}
                             processingCart={this.state.processingCart}
                             processingTrack={this.state.processingTrack}
-                            onMarkHeard={this.markHeard.bind(this)}
-                            onCartButtonClick={this.handleCartButtonClick.bind(this)}
-                            onCreateCartClick={this.handleCreateCartClick.bind(this)}
+                            searchTerms={this.state.searchTerms || []}
+                            searchError={this.state.searchError}
+                            searchInProgress={this.state.searchInProgress}
+                            searchResults={this.state.searchResults}
+                            cartSearch={this.state.listState === 'search' ? this.state.cartSearch : null}
+                            onCartSearchChange={this.updateCartSearch.bind(this)}
+                            onCartSearchMiss={this.markCartSearchMiss.bind(this)}
+                            onSaveCartSearchGroup={this.saveCartSearchGroup.bind(this)}
+                            onFindSimilarToCart={this.findSimilarToCart.bind(this)}
+                            selectedCart={this.state.listState === 'carts' ? this.state.selectedCart : undefined}
+                            cartReview={this.state.cartReview}
+                            notice={this.state.notice}
+                            onSetCartReviewEnabled={this.setCartReviewEnabled.bind(this)}
+                            onSetCartReviewFilter={this.setCartReviewFilter.bind(this)}
+                            onSetCartStoreFocus={this.setCartStoreFocus.bind(this)}
+                            onDecideCartTrack={this.decideCartTrack.bind(this)}
+                            onModifyReviewedTracks={this.modifyReviewedTracks.bind(this)}
+                            onMarkAcceptedPurchased={this.markAcceptedPurchased.bind(this)}
+                            onShowNotice={this.showNotice.bind(this)}
+                            onDismissNotice={this.dismissNotice.bind(this)}
+                            stores={this.state.stores}
+                            totalTracks={this.state.tracksData.meta.totalTracks}
+                            tracks={this.state.tracksData.tracks}
+                            markHeard={this.markHeard.bind(this)}
+                            setHeard={this.setHeard.bind(this)}
+                            loadingMore={
+                              listState === 'carts'
+                                ? !!(this.state.cartPagination && this.state.cartPagination.loadingMore)
+                                : this.state.loadingMore
+                            }
+                            hasMore={this.hasMoreTracks()}
+                            onAddToCart={this.addToCart.bind(this)}
+                            onClosePopups={this.closePopups.bind(this)}
+                            onCreateCart={this.createCart.bind(this)}
+                            onHandleCartButtonClick={this.handleCartButtonClick.bind(this)}
+                            onHandleCreateCartClick={this.handleCreateCartClick.bind(this)}
+                            onIgnoreArtist={this.ignoreArtist.bind(this)}
+                            onIgnoreArtistsByLabels={this.ignoreArtistsByLabels.bind(this)}
+                            onIgnoreLabel={this.ignoreLabel.bind(this)}
+                            onIgnoreRelease={this.ignoreRelease.bind(this)}
+                            onLoadMore={this.loadMoreTracks.bind(this)}
+                            onLoadMoreCartTracks={this.loadMoreCartTracks.bind(this)}
                             onMarkPurchased={this.onMarkPurchased.bind(this)}
+                            onOpenFollowPopup={this.openFollowPopup.bind(this)}
+                            onOpenIgnorePopup={this.openIgnorePopup.bind(this)}
+                            onRemoveFromCart={this.removeFromCart.bind(this)}
+                            onRequestNotificationUpdate={this.requestNotificationUpdate.bind(this)}
+                            onSelectCart={this.selectCart.bind(this)}
+                            onSetCurrentTrack={this.setCurrentTrack.bind(this)}
+                            onSetListState={this.setListState.bind(this)}
+                            onUpdateCarts={this.updateCarts.bind(this)}
+                            onUpdateTracksClicked={this.updateTracks.bind(this)}
                             onAddEntityToSearch={this.addEntityToSearch.bind(this)}
-                            style={{ order: 2 }}
+                            style={{ display: !settingsVisible || this.state.currentTrack ? 'flex' : 'none' }}
                           />
-                        ) : null}
-                        <Player
-                          panelOnly={Boolean(notificationsVisible)}
-                          carts={this.state.carts}
-                          fetchingCartDetails={this.state.fetchingCartDetails}
-                          currentTrack={this.state.currentTrack}
-                          playingFrom={this.state.playingFrom}
-                          docked={Boolean(settingsVisible)}
-                          follows={this.state.follows}
-                          heardTracks={this.state.heardTracks}
-                          initialPosition={this.state.initialPosition}
-                          isMobile={this.state.isMobile}
-                          listState={settingsVisible ? 'new' : listState}
-                          mode="app"
-                          newTracks={this.state.tracksData.meta.newTracks}
-                          processingCart={this.state.processingCart}
-                          processingTrack={this.state.processingTrack}
-                          searchTerms={this.state.searchTerms || []}
-                          searchError={this.state.searchError}
-                          searchInProgress={this.state.searchInProgress}
-                          searchResults={this.state.searchResults}
-                          cartSearch={this.state.listState === 'search' ? this.state.cartSearch : null}
-                          onCartSearchChange={this.updateCartSearch.bind(this)}
-                          onCartSearchMiss={this.markCartSearchMiss.bind(this)}
-                          onSaveCartSearchGroup={this.saveCartSearchGroup.bind(this)}
-                          onFindSimilarToCart={this.findSimilarToCart.bind(this)}
-                          selectedCart={this.state.listState === 'carts' ? this.state.selectedCart : undefined}
-                          cartReview={this.state.cartReview}
-                          notice={this.state.notice}
-                          onSetCartReviewEnabled={this.setCartReviewEnabled.bind(this)}
-                          onSetCartReviewFilter={this.setCartReviewFilter.bind(this)}
-                          onSetCartStoreFocus={this.setCartStoreFocus.bind(this)}
-                          onDecideCartTrack={this.decideCartTrack.bind(this)}
-                          onModifyReviewedTracks={this.modifyReviewedTracks.bind(this)}
-                          onMarkAcceptedPurchased={this.markAcceptedPurchased.bind(this)}
-                          onShowNotice={this.showNotice.bind(this)}
-                          onDismissNotice={this.dismissNotice.bind(this)}
-                          stores={this.state.stores}
-                          totalTracks={this.state.tracksData.meta.totalTracks}
-                          tracks={this.state.tracksData.tracks}
-                          markHeard={this.markHeard.bind(this)}
-                          setHeard={this.setHeard.bind(this)}
-                          loadingMore={
-                            listState === 'carts'
-                              ? !!(this.state.cartPagination && this.state.cartPagination.loadingMore)
-                              : this.state.loadingMore
-                          }
-                          hasMore={this.hasMoreTracks()}
-                          onAddToCart={this.addToCart.bind(this)}
-                          onClosePopups={this.closePopups.bind(this)}
-                          onCreateCart={this.createCart.bind(this)}
-                          onHandleCartButtonClick={this.handleCartButtonClick.bind(this)}
-                          onHandleCreateCartClick={this.handleCreateCartClick.bind(this)}
-                          onIgnoreArtist={this.ignoreArtist.bind(this)}
-                          onIgnoreArtistsByLabels={this.ignoreArtistsByLabels.bind(this)}
-                          onIgnoreLabel={this.ignoreLabel.bind(this)}
-                          onIgnoreRelease={this.ignoreRelease.bind(this)}
-                          onLoadMore={this.loadMoreTracks.bind(this)}
-                          onLoadMoreCartTracks={this.loadMoreCartTracks.bind(this)}
-                          onMarkPurchased={this.onMarkPurchased.bind(this)}
-                          onOpenFollowPopup={this.openFollowPopup.bind(this)}
-                          onOpenIgnorePopup={this.openIgnorePopup.bind(this)}
-                          onRemoveFromCart={this.removeFromCart.bind(this)}
-                          onRequestNotificationUpdate={this.requestNotificationUpdate.bind(this)}
-                          onSelectCart={this.selectCart.bind(this)}
-                          onSetCurrentTrack={this.setCurrentTrack.bind(this)}
-                          onSetListState={this.setListState.bind(this)}
-                          onUpdateCarts={this.updateCarts.bind(this)}
-                          onUpdateTracksClicked={this.updateTracks.bind(this)}
-                          onAddEntityToSearch={this.addEntityToSearch.bind(this)}
-                          style={{ display: !settingsVisible || this.state.currentTrack ? 'flex' : 'none' }}
-                        />
-                      </>
-                    )
-                  }}
-                />
-              </>
-            )}
-          </Router>
-        </Root>
+                        </>
+                      )
+                    }}
+                  />
+                </>
+              )}
+            </Router>
+          </Root>
+        </ErrorNoticeContext.Provider>
       </ErrorBoundary>
     )
   }

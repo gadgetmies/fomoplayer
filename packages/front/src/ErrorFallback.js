@@ -19,10 +19,11 @@ export const reportRenderError = (error, { componentStack } = {}) => {
   }).catch(() => {})
 }
 
+// The last resort, for an error outside every restorable part of the page (see RecoverableBoundary).
 export const ErrorFallback = () => (
   <div className="error-fallback" role="alert">
     <h2>Something went wrong</h2>
-    <p>The error has been reported. Reloading the page usually helps.</p>
+    <p>The error has been reported. The page could not keep its state; reloading it starts it again.</p>
     <button
       className="button button-push_button button-push_button-large button-push_button-primary"
       onClick={() => window.location.reload()}
@@ -32,11 +33,21 @@ export const ErrorFallback = () => (
   </div>
 )
 
-// Test hook, like ?sentryTest=1 in index.js: visit any page with ?crashTest=1 to throw during
-// render inside the error boundary.
-export const CrashTest = () => {
-  if (new URLSearchParams(window.location.search).get('crashTest') === '1') {
-    throw new Error('crash-test (front): synthetic render error for error boundary verification')
+// Test hook, like ?sentryTest=1 in index.js. Without `part`: visit any page with ?crashTest=1 to throw during render
+// outside every restorable part. With `part` (inside a RecoverableBoundary, which passes how many times it has
+// restored the part): ?crashTest=<part> makes the part fail until it has been restored once, and
+// ?crashTest=<part>:<n> until it has been restored n times. Counting restores rather than renders keeps it stable
+// when React retries a failed render before the boundary catches it.
+export const CrashTest = ({ part, restores = 0 }) => {
+  const value = new URLSearchParams(window.location.search).get('crashTest')
+  if (!value) return null
+  if (!part) {
+    if (value === '1') throw new Error('crash-test (front): synthetic render error for error boundary verification')
+    return null
+  }
+  const [name, times = '1'] = value.split(':')
+  if (name === part && restores < Number(times)) {
+    throw new Error(`crash-test (front): synthetic render error in ${part}`)
   }
   return null
 }
