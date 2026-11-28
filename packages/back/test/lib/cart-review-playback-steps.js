@@ -3,7 +3,7 @@
 
 const { expect } = require('chai')
 const { waitForWithTimeoutMessage } = require('./setup')
-const { OTHER_CART_NAME, titleOf } = require('./cart-review-playback-seed')
+const { OTHER_CART_NAME, PAGING_TRACKS, titleOf } = require('./cart-review-playback-seed')
 
 const ROW = '.tracks-table tbody tr.track'
 const NEXT_BUTTON = 'button[aria-label^="Next"]:visible >> nth=0'
@@ -144,5 +144,113 @@ module.exports.nextSkipsATrackRemovedFromTheCart = async ({ page }) => {
   await page.click(NEXT_BUTTON)
   await waitForPlaying(page, 'PB6', 'Next should step over PB5, which is no longer in the cart.')
   expect(await rowTitles(page)).to.include(titleOf('PB5'))
+  await pause(page, 1500)
+}
+
+// The track the player plays and whether it is playing, read from the app's audio element: its preview's file name.
+const playerState = (page) =>
+  page.evaluate(() => {
+    const audio = document.querySelector('audio')
+    return { file: audio?.src.split('/').pop() || null, paused: audio ? audio.paused : null }
+  })
+
+const waitForPlayerOn = async (page, key, message) => {
+  try {
+    await page.waitForFunction(
+      (file) => {
+        const audio = document.querySelector('audio')
+        return Boolean(audio && audio.src.endsWith(`/${file}`) && !audio.paused)
+      },
+      `${key.toLowerCase()}.mp3`,
+      { timeout: 15000 },
+    )
+  } catch (e) {
+    const { file, paused } = await playerState(page)
+    throw new Error(`${message} The player has ${file} ${paused ? 'paused' : 'playing'}.`)
+  }
+}
+
+const openPagingCartAndTurnOnReview = async (page, cart) => {
+  await page.goto(`/carts/${cart.uuid}`)
+  await waitForWithTimeoutMessage(
+    () => page.waitForSelector('[data-testid="cart-review-switch"]', { state: 'attached', timeout: 20000 }),
+    'Show the Review switch in the bar of the seeded paging cart.',
+  )
+  await waitForWithTimeoutMessage(
+    () => rowFor(page, 'PG01').waitFor({ state: 'visible', timeout: 10000 }),
+    'List the first track of the paging cart.',
+  )
+  await pause(page)
+  await page.click('label.toggle-button:has([data-testid="cart-review-switch"])')
+  await waitFor(
+    page,
+    () => document.querySelector('#cart-review-tab-all')?.checked,
+    undefined,
+    'Turning review on should open the All tab.',
+  )
+  await pause(page)
+}
+
+const showPagingTab = async (page, tab, firstKey) => {
+  await page.click(`[data-testid="cart-review-tab-${tab}"]`)
+  await waitFor(
+    page,
+    ({ selector, title }) => document.querySelector(`${selector} .title-cell`)?.textContent.trim() === title,
+    { selector: ROW, title: titleOf(firstKey) },
+    `The ${tab} tab should start with ${firstKey}.`,
+  )
+  await pause(page)
+}
+
+// Records the offsets of the cart pages the app requests after the first, until `stop` is called: Next must find the
+// later pages unloaded for the steps to show that Next loads them.
+const recordLaterPageRequests = (page) => {
+  const offsets = []
+  const listener = (request) => {
+    const match = request.url().match(/\/api\/carts\/[^?]+\?offset=(\d+)/)
+    if (match && Number(match[1]) > 0) offsets.push(Number(match[1]))
+  }
+  page.on('request', listener)
+  return { offsets, stop: () => page.off('request', listener) }
+}
+
+const toReviewKeys = PAGING_TRACKS.filter(({ state }) => !state).map(({ key }) => key)
+
+// Opens the paging cart. On its All tab the loaded page (PG01-PG20) and the next one (PG21-PG40) are all decided: Next
+// loads pages until one has a track to review and plays it.
+module.exports.nextOnAllLoadsPagesUntilATrackToReview = async ({ page, pagingCart }) => {
+  await openPagingCartAndTurnOnReview(page, pagingCart)
+  await showPagingTab(page, 'all', 'PG01')
+  const laterPages = recordLaterPageRequests(page)
+  try {
+    await play(page, 'PG01')
+    expect(laterPages.offsets, 'No later page is loaded before Next').to.deep.equal([])
+    await page.click(NEXT_BUTTON)
+    await waitForPlayerOn(page, toReviewKeys[0], `Next on All should load pages until ${toReviewKeys[0]} and play it.`)
+  } finally {
+    laterPages.stop()
+  }
+  await pause(page, 1500)
+}
+
+// To review tab: a page of tracks to review is listed. Next steps to its last row without scrolling the list (scrolling
+// near its end loads the next page), and Next on the last row loads the next page and plays its first track.
+module.exports.nextOnToReviewLoadsTheNextPage = async ({ page }) => {
+  const firstUnloaded = toReviewKeys[20]
+  await showPagingTab(page, 'to-review', toReviewKeys[0])
+  const laterPages = recordLaterPageRequests(page)
+  try {
+    await play(page, toReviewKeys[0])
+    for (const key of toReviewKeys.slice(1, 20)) {
+      await page.click(NEXT_BUTTON)
+      await waitForPlayerOn(page, key, `Next on To review should play ${key}.`)
+    }
+    expect(laterPages.offsets, 'No later page is loaded before Next on the last row').to.deep.equal([])
+    await pause(page, 1500)
+    await page.click(NEXT_BUTTON)
+    await waitForPlayerOn(page, firstUnloaded, `Next on To review should load the next page and play ${firstUnloaded}.`)
+  } finally {
+    laterPages.stop()
+  }
   await pause(page, 1500)
 }
