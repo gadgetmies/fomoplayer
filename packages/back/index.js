@@ -22,7 +22,7 @@ if (process.env.NODE_ENV !== 'production') {
   if (process.env.BEATPORT_API_REDIRECT || process.env.BEATPORT_API_MOCK) {
     require('fomoplayer_shared').interceptors.beatport.init()
   }
-  if (process.env.BANDCAMP_REDIRECT || process.env.BANDCAMP_MOCK) {
+  if (process.env.BANDCAMP_API_REDIRECT || process.env.BANDCAMP_API_MOCK) {
     require('fomoplayer_shared').interceptors.bandcamp.init()
   }
 }
