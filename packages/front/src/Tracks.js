@@ -834,11 +834,6 @@ class Tracks extends Component {
                 </td>
               </tr>
             )}
-            {reviewing && !listInfo && !this.props.fetchingCartDetails && tracks.length === 0 && (
-              <tr className="cart-review-empty" data-testid="cart-review-empty">
-                <th>{emptyReviewTabMessage(cartReview.reviewFilter)}</th>
-              </tr>
-            )}
 
             {this.props.cartSearch ? (
               <>
@@ -1070,6 +1065,11 @@ class Tracks extends Component {
                   <span>Fetching cart details...</span>
                 </>,
               )}
+            {reviewing &&
+              !listInfo &&
+              !this.props.fetchingCartDetails &&
+              tracks.length === 0 &&
+              this.renderListMessage('cart-review-empty', emptyReviewTabMessage(cartReview.reviewFilter))}
             {!this.props.fetchingCartDetails &&
               this.renderTracks(
                 this.props.listState === 'carts'
