@@ -10,8 +10,7 @@ Why: several agents work on this repo at once. Uncommitted edits in the main
 checkout block `git merge` ("your local changes would be overwritten"), get
 mixed into whichever branch happens to be checked out, and end up on no branch
 at all. A worktree per change keeps each change on its own branch, testable on
-its own, and mergeable at any time. (The workflow is adapted from
-`../track-feature-extractor`'s `docs/contributing-workflow.md`.)
+its own, and mergeable at any time.
 
 ## Lifecycle
 
@@ -47,11 +46,11 @@ its own, and mergeable at any time. (The workflow is adapted from
    in the main checkout.
 
 4. **Verify in the worktree.** Run the change's tests (and, for UI changes, the
-   demo tests required by `CLAUDE.md`) from the worktree. Nothing needs to be
+   demo tests required by `AGENTS.md`) from the worktree. Nothing needs to be
    merged to be tried. Hand off to the user with the concrete command that
    exercises the worktree. Which tests to run, and when none are needed
    (documentation-only changes), is set by the `commit-and-test-discipline`
-   skill (see `CLAUDE.md`).
+   skill (see `AGENTS.md`).
 
 5. **Merge back once verified — the user gates it.**
    - In the worktree, bring in the latest `master` and resolve any conflicts
