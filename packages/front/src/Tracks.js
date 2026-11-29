@@ -648,6 +648,26 @@ class Tracks extends Component {
     )
   }
 
+  // A message shown in place of the tracks, inside the track list (below the column headers).
+  renderListMessage(className, content) {
+    return (
+      <tr className={className} data-testid={className} style={{ display: 'flex', width: '100%', background: 'none' }}>
+        <td
+          style={{
+            width: '100%',
+            display: 'flex',
+            alignItems: 'center',
+            justifyContent: 'center',
+            gap: 8,
+            padding: 16,
+          }}
+        >
+          {content}
+        </td>
+      </tr>
+    )
+  }
+
   async refreshTracks() {
     this.setState({ updatingTracks: true })
     try {
@@ -776,8 +796,13 @@ class Tracks extends Component {
                           onShowNotice={this.props.onShowNotice}
                         />
                       )}
-                      {!reviewing && !this.props.fetchingCartDetails && (
-                        <span className={'cart-details'}>
+                      {!reviewing && (
+                        // While a cart loads the count would be the previous cart's: hide it but keep its space, so
+                        // the bar keeps its height.
+                        <span
+                          className={'cart-details'}
+                          style={this.props.fetchingCartDetails ? { visibility: 'hidden' } : undefined}
+                        >
                           Tracks in cart: {this.props.selectedCart?.trackCount}
                         </span>
                       )}
@@ -1036,23 +1061,15 @@ class Tracks extends Component {
                 <div style={{ display: 'flex', position: 'absolute', top: 3 }}>{scrollToCurrentButton}</div>
               </td>
             </tr>
-            {this.props.listState === 'carts' && this.props.fetchingCartDetails && (
-              <tr className="cart-fetching-details" style={{ display: 'flex', width: '100%', background: 'none' }}>
-                <td
-                  style={{
-                    width: '100%',
-                    display: 'flex',
-                    alignItems: 'center',
-                    justifyContent: 'center',
-                    gap: 8,
-                    padding: 16,
-                  }}
-                >
+            {this.props.listState === 'carts' &&
+              this.props.fetchingCartDetails &&
+              this.renderListMessage(
+                'cart-fetching-details',
+                <>
                   <Spinner />
                   <span>Fetching cart details...</span>
-                </td>
-              </tr>
-            )}
+                </>,
+              )}
             {!this.props.fetchingCartDetails &&
               this.renderTracks(
                 this.props.listState === 'carts'

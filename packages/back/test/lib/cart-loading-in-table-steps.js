@@ -12,6 +12,8 @@ const FILTER_INPUT = `${TOP_BAR} .cart-filter input`
 const LOADING_ROW = '.tracks-table tbody .cart-fetching-details'
 const HEADER_INFO_ROW = '.tracks-table-header th'
 
+const topBarHeight = (page) => page.locator(TOP_BAR).evaluate((bar) => Math.round(bar.getBoundingClientRect().height))
+
 // The request that loads a page of a cart's tracks: GET <api>/carts/<uuid>?offset=…
 const isCartPageRequest = (url) => /\/carts\/[^/]+$/.test(url.pathname) && url.searchParams.has('offset')
 
@@ -68,6 +70,7 @@ const switchCartWhileItsTracksAreHeld = async ({ page, defaultCart, otherCart })
   )
   await dismissOnboarding(page)
 
+  const loadedBarHeight = await topBarHeight(page)
   const hold = await holdCartPageRequests(page)
   try {
     const cartsButton = page.locator(CARTS_MENU_BUTTON).filter({ hasText: 'Carts' }).first()
@@ -90,6 +93,7 @@ const switchCartWhileItsTracksAreHeld = async ({ page, defaultCart, otherCart })
     expect(await page.locator(LOADING_ROW).innerText()).to.include('Fetching cart details')
     expect(await page.locator(TOP_BAR).isVisible(), 'the cart top bar stays on screen while loading').to.equal(true)
     expect(await page.isDisabled(FILTER_INPUT), 'the filter is disabled while loading').to.equal(true)
+    expect(await topBarHeight(page), 'the top bar keeps its height while loading').to.equal(loadedBarHeight)
     const headerInfo = await page.locator(HEADER_INFO_ROW).allInnerTexts()
     expect(headerInfo.join(' '), 'the loading message is not in the table header').not.to.include(
       'Fetching cart details',
