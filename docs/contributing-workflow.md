@@ -1,7 +1,7 @@
 # Contributing workflow: every change in a worktree
 
 Agents never modify files in the **main checkout**
-(`~/Documents/Projects/Code/fomoplayer`, the working tree that owns `.git`).
+(the working tree that owns `.git`; `<main>` below).
 Every change — code, docs, OpenSpec artifacts, brainstorming design docs,
 `.claude/` config — is made and committed in its own **git worktree** and reaches
 the main checkout only through a merge once it has been verified.
@@ -20,9 +20,8 @@ its own, and mergeable at any time. (The workflow is adapted from
    branch named like the worktree:
 
    ```bash
-   git -C ~/Documents/Projects/Code/fomoplayer worktree add \
-     ../fomoplayer-<change> -b <change> master
-   cd ../fomoplayer-<change> && yarn install
+   git -C <main> worktree add ../fomoplayer-<change> -b <change> master
+   cd <main>/../fomoplayer-<change> && yarn install
    ```
 
    A worktree needs its own `yarn install`; tests run against symlinked or
@@ -62,7 +61,7 @@ its own, and mergeable at any time. (The workflow is adapted from
      `master` with a clean tree:
 
      ```bash
-     git -C ~/Documents/Projects/Code/fomoplayer merge --no-ff <change>
+     git -C <main> merge --no-ff <change>
      ```
 
      Because the branch already contains `master`, this merge is conflict-free.
