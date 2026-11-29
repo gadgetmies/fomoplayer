@@ -37,6 +37,6 @@
 
 ## 7. Wrap-up
 
-- [ ] 7.1 Update the backlog task symlink: move `backlog/todo/d-007-bandcamp-heard-status-sync` to `backlog/to-be-verified/` once acceptance criteria are met.
-- [x] 7.2 Capture decisions and any rejected approaches in `backlog/tasks/007-bandcamp-heard-status-sync/notes.md` so the trail survives the symlink move.
+- [ ] 7.1 Move issue #240 to "To be verified" on the GitHub Project once acceptance criteria are met.
+- [x] 7.2 Capture decisions and any rejected approaches in `notes.md` (moved here from `backlog/tasks/007-bandcamp-heard-status-sync/` when the in-repo backlog was retired).
 - [ ] 7.3 After user verification, archive the OpenSpec change with `/opsx:archive sync-bandcamp-listens-to-fomo-player`.
