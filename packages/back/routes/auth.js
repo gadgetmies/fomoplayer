@@ -83,6 +83,8 @@ const createAuthRouter = ({
     internalAuthApiAudience,
     extensionAccessTokenTtlSeconds,
     extensionRefreshTokenTtlSeconds,
+    googleClientId,
+    googleClientSecret,
   } = config
   const resolvedAuthApiURL = authApiURL || (frontendURL ? `${frontendURL}/api` : '/api')
   const authRouteBaseUrl = `${resolvedAuthApiURL}/auth`
@@ -105,6 +107,14 @@ const createAuthRouter = ({
     url.searchParams.set('state', state)
     return url.toString()
   }
+
+  // CLI and extension approvals go through Google's account chooser first, so
+  // the user picks the Google account explicitly on Google's own page (which
+  // shows it) without Fomo Player asking for the email address. Backends that
+  // do not sign in with Google themselves (CI, PR previews, the development
+  // password login) cannot show the chooser and go straight to the approval.
+  const canChooseGoogleAccount = Boolean(googleClientId && googleClientSecret)
+  const chooseGoogleAccount = { prompt: 'select_account' }
 
   const loginFailedUrl = `${frontendURL}/?loginFailed=true`
   const isSelfReferentialHandoffUrl = Boolean(
@@ -178,6 +188,7 @@ const createAuthRouter = ({
     delete req.session.cliCodeChallenge
     delete req.session.cliCodeChallengeMethod
     delete req.session.cliState
+    delete req.session.cliAccountChosenFor
   }
 
   router.get('/login/cli', (req, res) => {
@@ -214,6 +225,9 @@ const createAuthRouter = ({
     }
 
     if (req.isAuthenticated()) {
+      if (canChooseGoogleAccount && req.session.cliAccountChosenFor !== codeChallenge) {
+        return res.redirect(`${authRouteBaseUrl}/login/cli/google?callbackPort=${callbackPort}`)
+      }
       return res.status(200).type('html').send(renderCliTemplate('grant'))
     }
 
@@ -239,6 +253,7 @@ const createAuthRouter = ({
         cliCodeChallengeMethod: codeChallengeMethod,
         cliState: state,
       },
+      ...chooseGoogleAccount,
     })(req, res, next)
   })
 
@@ -333,6 +348,7 @@ const createAuthRouter = ({
     delete req.session.extensionCodeChallengeMethod
     delete req.session.extensionState
     delete req.session.extensionRedirectUri
+    delete req.session.extensionAccountChosenFor
   }
 
   const sendExtensionLinkUsed = (res) =>
@@ -376,6 +392,10 @@ const createAuthRouter = ({
     req.session.extensionCodeChallengeMethod = codeChallengeMethod
     req.session.extensionState = state
     req.session.extensionRedirectUri = requestedRedirectUri
+
+    if (req.isAuthenticated() && canChooseGoogleAccount && req.session.extensionAccountChosenFor !== codeChallenge) {
+      return res.redirect(`${authRouteBaseUrl}/login/extension/google`)
+    }
 
     if (req.isAuthenticated()) {
       return res.status(200).type('html').send(extensionPageShell('Grant Extension Access',
@@ -430,6 +450,7 @@ const createAuthRouter = ({
         extensionState,
         extensionRedirectUri,
       },
+      ...chooseGoogleAccount,
     })(req, res, next)
   })
 
@@ -636,6 +657,7 @@ const createAuthRouter = ({
           req.session.cliCodeChallenge = cliCodeChallenge
           req.session.cliCodeChallengeMethod = cliCodeChallengeMethod
           req.session.cliState = cliState
+          req.session.cliAccountChosenFor = cliCodeChallenge
           return res.redirect(`${authRouteBaseUrl}/login/cli?callbackPort=${port}`)
         })
       }
@@ -664,6 +686,7 @@ const createAuthRouter = ({
           req.session.extensionCodeChallengeMethod = extensionCodeChallengeMethod
           req.session.extensionState = extensionState
           req.session.extensionRedirectUri = extensionRedirectUri
+          req.session.extensionAccountChosenFor = extensionCodeChallenge
           return res.redirect(`${authRouteBaseUrl}/login/extension`)
         })
       }
