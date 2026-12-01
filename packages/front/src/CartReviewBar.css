@@ -43,13 +43,6 @@
   display: none;
 }
 
-.cart-review-empty {
-  display: block;
-  border-bottom: 1px solid black;
-  padding: 8px;
-  background: #222;
-}
-
 @media (max-width: 590px) {
   .cart-review-label_long {
     display: none;

@@ -49,7 +49,7 @@ const SearchBarBase = ({
       <span className="search-input-icon">
         {loading ? (
           <Spinner />
-        ) : hasContent ? (
+        ) : hasContent && !disabled ? (
           <FontAwesomeIcon
             onClick={(e) => {
               e.stopPropagation()
