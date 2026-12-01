@@ -20,7 +20,7 @@ Use these variables to make dynamic PR preview domains work without per-PR code 
 `build.watchPatterns` in `railway.json` limits which changed files start a
 Railway build of the app service, in production and in PR previews. Changes
 only under `analyser/` (deployed by its own `embedding` service, which watches
-`/analyser/**`), `openspec/`, `docs/`, `backlog/`, `scripts/`, `.github/`,
+`/analyser/**`), `openspec/`, `docs/`, `scripts/`, `.github/`,
 `.claude/`, `.agents/`, `packages/cli/` or root-level `*.md` files are skipped.
 Everything else deploys, including `packages/back/test/` (the cart-sync job
 requires `test/lib/tracks.js`) and `packages/browser-extension/` (the backend

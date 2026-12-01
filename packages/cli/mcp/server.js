@@ -6,7 +6,15 @@ const { CallToolRequestSchema, ListToolsRequestSchema } = require('@modelcontext
 const { FomoPlayerClient } = require('../src/client')
 const { defineTools } = require('./tools')
 
-const client = new FomoPlayerClient()
+// A missing URL or key must not stop the server: report it from every tool call
+// instead, so the agent can tell the user what to set.
+let client = null
+let startupError = null
+try {
+  client = new FomoPlayerClient()
+} catch (err) {
+  startupError = err
+}
 const tools = defineTools(client)
 const server = new Server({ name: 'fomoplayer', version: '1.0.0' }, { capabilities: { tools: {} } })
 
@@ -16,6 +24,7 @@ server.setRequestHandler(ListToolsRequestSchema, async () => ({
 server.setRequestHandler(CallToolRequestSchema, async ({ params: { name, arguments: args } }) => {
   const tool = tools.find((t) => t.name === name)
   if (!tool) throw new Error(`Unknown tool: ${name}`)
+  if (startupError) return { content: [{ type: 'text', text: `Error: ${startupError.message}` }], isError: true }
   try {
     return { content: [{ type: 'text', text: JSON.stringify(await tool.handler(args ?? {}), null, 2) }] }
   } catch (err) {
