@@ -18,9 +18,10 @@ let cli = yargs(hideBin(process.argv))
     command: 'login',
     describe: 'Log in to fomoplayer',
     handler: async () => {
-      const { key } = await login(getApiUrl(), (url) => open(url))
-      setApiKey(key)
-      console.log('Logged in successfully.')
+      const apiUrl = getApiUrl()
+      const { key } = await login(apiUrl, (url) => open(url))
+      setApiKey(key, apiUrl)
+      console.log(`Logged in to ${apiUrl}.`)
     },
   })
   .command({
