@@ -473,10 +473,10 @@ module.exports.upsertPreviewFingerprints = async (previewId, fingerprints) => {
           store__track_preview_fingerprint_frequency_bin
         )
         SELECT
-          rec.preview_id::BIGINT,
+          rec.preview_id::INTEGER,
           rec.hash::BIGINT,
-          rec.position::FLOAT,
-          CASE WHEN rec.f1 IS NULL OR rec.f1 = 'null' THEN NULL ELSE rec.f1::INTEGER END
+          rec.position::REAL,
+          CASE WHEN rec.f1 IS NULL OR rec.f1 = 'null' THEN NULL ELSE rec.f1::SMALLINT END
         FROM json_to_recordset(${JSON.stringify(fingerprintValues)}::json) AS rec (preview_id TEXT, hash TEXT, position TEXT, f1 TEXT)
         `,
       )
@@ -554,10 +554,10 @@ module.exports.upsertAudioSampleFingerprints = async (sampleId, fingerprints) =>
           user_notification_audio_sample_fingerprint_frequency_bin
         )
         SELECT
-          rec.sample_id::BIGINT,
+          rec.sample_id::INTEGER,
           rec.hash::BIGINT,
-          rec.position::FLOAT,
-          CASE WHEN rec.f1 IS NULL OR rec.f1 = 'null' THEN NULL ELSE rec.f1::INTEGER END
+          rec.position::REAL,
+          CASE WHEN rec.f1 IS NULL OR rec.f1 = 'null' THEN NULL ELSE rec.f1::SMALLINT END
         FROM json_to_recordset(${JSON.stringify(fingerprintValues)}::json) AS rec (sample_id TEXT, hash TEXT, position TEXT, f1 TEXT)
         `,
       )
