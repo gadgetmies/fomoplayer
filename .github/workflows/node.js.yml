@@ -60,8 +60,13 @@ jobs:
       - name: Test Railway watch-path matching
         run: node --test .github/scripts/railway-watched-paths.test.js
 
+      # The job runs in a container as a different user than the one that owns
+      # the checkout, so git refuses the repository ("dubious ownership")
+      # unless it is marked safe.
       - name: Check no tracked file names a path on one machine
-        run: node --test .github/scripts/no-machine-paths.test.js
+        run: |
+          git config --global --add safe.directory "$GITHUB_WORKSPACE"
+          node --test .github/scripts/no-machine-paths.test.js
 
       - name: Setup database
         run: psql -h postgres -U postgres -c 'CREATE DATABASE "multi-store-player-test";'
