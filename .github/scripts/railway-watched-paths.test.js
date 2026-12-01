@@ -22,7 +22,7 @@ test('the last matching pattern decides', () => {
 
 test('a leading slash anchors the pattern to the repository root', () => {
   const patterns = compile(['**', '!/scripts/**'])
-  assert.strictEqual(isWatched('scripts/backlog-sync/index.js', patterns), false)
+  assert.strictEqual(isWatched('scripts/some-script.js', patterns), false)
   assert.strictEqual(isWatched('packages/back/scripts/wait-for-db.js', patterns), true)
 })
 
@@ -43,8 +43,7 @@ test("the repository's railway.json skips analyser, OpenSpec and tooling changes
     'analyser/main.py',
     'openspec/changes/some-change/tasks.md',
     'docs/contributing-workflow.md',
-    'backlog/tasks/task-1.md',
-    'scripts/backlog-sync/index.js',
+    'scripts/some-script.js',
     '.github/workflows/node.js.yml',
     '.claude/settings.json',
     '.agents/pipeline.yml',
