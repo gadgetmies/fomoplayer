@@ -73,7 +73,7 @@ Concretely, the diff is:
 - [ ] **Step 3: Verify the file compiles**
 
 ```bash
-cd /Users/gadgetmies/Documents/Projects/Code/multi_store_player/.worktrees/cli-agent-skill/packages/front
+cd packages/front   # from the repository root
 npx react-scripts build 2>&1 | tail -20
 ```
 
