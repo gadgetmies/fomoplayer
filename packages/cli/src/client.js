@@ -13,10 +13,16 @@ const definedParams = (params) => Object.fromEntries(Object.entries(params).filt
 class FomoPlayerClient {
   constructor({ apiUrl, apiKey } = {}) {
     this.apiUrl = apiUrl ?? getApiUrl()
-    this.apiKey = apiKey ?? getApiKey()
+    this.apiKey = apiKey ?? getApiKey(this.apiUrl)
   }
 
   async request(method, path, body) {
+    if (!this.apiKey) {
+      throw new Error(
+        `Not logged in to ${this.apiUrl}. Run \`FOMOPLAYER_API_URL=${this.apiUrl} fomoplayer login\` ` +
+          '(or `node packages/cli/src/index.js login` from the repository), or set FOMOPLAYER_API_KEY.',
+      )
+    }
     const url = `${this.apiUrl}${path}`
     const headers = {
       Authorization: `Bearer ${this.apiKey}`,

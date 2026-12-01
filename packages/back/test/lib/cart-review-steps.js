@@ -215,6 +215,20 @@ module.exports.markAcceptedPurchased = async ({ page }) => {
     'A notice should say the two accepted tracks were marked purchased.',
   )
   await waitForCounts(page, { accepted: 0, all: 5 })
+  // The emptied Accepted tab says so in the track list, below the column headers.
+  await waitFor(
+    page,
+    () =>
+      document
+        .querySelector('.tracks-table tbody [data-testid="cart-review-empty"]')
+        ?.textContent.includes('No tracks here.'),
+    undefined,
+    'The empty Accepted tab should say "No tracks here." in the track list.',
+  )
+  expect(
+    await page.$('.tracks-table-header [data-testid="cart-review-empty"]'),
+    'the empty-tab message is not above the column headers',
+  ).to.equal(null)
   await pause(page, 1500)
 }
 

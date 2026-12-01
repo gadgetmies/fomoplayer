@@ -154,7 +154,22 @@
   align-items: center;
 }
 
-.search_pill_remove:hover {
+.search_pill_remove:hover:not(:disabled) {
+  opacity: 1;
+}
+
+.search_pill_remove:disabled {
+  cursor: default;
+}
+
+/* A pill bar whose input is disabled fades as a whole, as a disabled .text-input does; the input itself is not faded
+   a second time. */
+.search_bar_pills:has(input:disabled) {
+  opacity: 0.5;
+  cursor: default;
+}
+
+.search_bar_pills .text-input:disabled {
   opacity: 1;
 }
 

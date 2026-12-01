@@ -60,6 +60,9 @@ jobs:
       - name: Test Railway watch-path matching
         run: node --test .github/scripts/railway-watched-paths.test.js
 
+      - name: Check no tracked file names a path on one machine
+        run: node --test .github/scripts/no-machine-paths.test.js
+
       - name: Setup database
         run: psql -h postgres -U postgres -c 'CREATE DATABASE "multi-store-player-test";'
         env:
