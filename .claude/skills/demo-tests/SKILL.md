@@ -50,9 +50,10 @@ test/browser/<feature>-preview.js
 ````
 
 A third, optional block, ` ```demo-test-before `, also records the flow on the
-UI as it was before the PR (see "Optional: a before video of the old UI"). Open
-the PR early so the videos are recorded while you work (see "Open the PR early
-so the videos are recorded early").
+UI as it was before the PR: read [`before-video.md`](before-video.md) when the
+reviewer would benefit from seeing the old UI. Open the PR early so the videos
+are recorded while you work (see "Open the PR early so the videos are recorded
+early").
 
 ## Golden rule: maximize shared code, isolate only the seeding
 
@@ -83,7 +84,7 @@ differ only in `seedRadiatorPresets/runRadiatorJobs` `ViaDb` vs `ViaApi`; all
 steps live in `test/lib/admin-radiator-steps.js` and all seeding in
 `test/lib/radiator-mock.js`. Copy that shape.
 
-### State-setup policy (what the user asked for)
+### State-setup policy
 
 - **demo-preview: initialise state through the UI.** Drive the actual
   user-facing flow with clicks/typing where one exists. Where there is no UI for
@@ -109,8 +110,8 @@ same code seeds both), and it produces a recording that doubles as a genuine
 feature under test just needs some tracks to exist.
 
 Use the dedicated `seedTracks({ userIds })` helper only when you need a fixed,
-deterministic fixture set and the follow flow would be too slow or flaky for the
-assertion; use direct DB seeding only as the local-only last resort described
+deterministic fixture set and the follow flow would be too slow, or would
+return a varying set of tracks, for the assertion; use direct DB seeding only as the local-only last resort described
 above.
 
 ### Re-run safety on the preview (idempotent seeding + tolerant assertions)
@@ -186,74 +187,14 @@ test({
 The `-local.js` file is the same, except it may swap `seedViaUi` for a
 `seedViaDb` fallback if (and only if) UI/API seeding isn't feasible there.
 
-## Optional: a before video of the old UI
-
-A before video is optional — add it when the old UI had a way to do the same
-thing and seeing both helps the reviewer. A demo test never has to define one.
-Ask for it with a third block in the PR body, naming the test to record before
-the change:
-
-````
-```demo-test-before
-test/browser/<feature>-local.js
-```
-````
-
-The local demo workflow then records, in parallel:
-
-- **after** — the ` ```demo-test ` file on the merge commit GitHub checks out
-  for the PR (master + the PR);
-- **before** — the ` ```demo-test-before ` file from that merge commit, with
-  every other file switched to the merge commit's first parent (the `master`
-  commit the PR merges onto), and `DEMO_PHASE=before`. The two videos differ
-  only by the PR's changes.
-
-Without the block no before job runs.
-
-### Writing the before cases
-
-The simplest before test is the `-local.js` file itself, written with
-`demoTest` from `test/lib/demo-test.js` instead of `test`:
-
-```js
-const { demoTest } = require('../lib/demo-test')
-const { gotoFeature, cases, casesBeforeChange } = require('../lib/<feature>-steps')
-
-demoTest({
-  teardown: teardownSharedContext,
-  setup: async () => { /* shared seeding + navigation */ },
-  cases,              // the ordinary test cases: the flow on the new UI
-  casesBeforeChange,  // optional: the same flow on the old UI
-})
-```
-
-Both are plain cascade-test case objects (`{ 'case name': async ({ page }) =>
-{ ... } }`), not setup hooks. `casesBeforeChange` replaces `cases` in exactly
-one run, the before recording; every other run — `ci:test:browser:demo`, local
-runs, the demo-test and demo-preview recordings — runs `cases`. Keep both sets
-next to each other in the shared steps file. The `-preview.js` file passes only
-`cases`: the preview workflow has no before recording, because there is no
-deployed before app.
-
-The before run uses the PR's `test/` directory with the **old** app,
-dependencies and migrations, so `setup` and `casesBeforeChange` may only use
-what existed before the PR: no new table, endpoint, package or selector. If the
-PR changes something `setup` relies on, branch on `isBeforeChange` (exported
-from `demo-test.js`). If the block names a `demoTest` file without
-`casesBeforeChange`, the before job fails with a message saying so. The block
-may also name a separate plain test file.
-
-The admin tab bar pair (`admin-tab-bar-local.js` / `-preview.js`, steps in
-`test/lib/admin-tab-bar-steps.js`) is the example.
-
 ## Open the PR early so the videos are recorded early
 
 Open a draft PR as soon as the spec is committed, with the demo blocks in its
 body, rather than at the end. Each push re-runs the demo workflows, so the
 videos follow the work:
 
-- The **before** video can be recorded first: it only needs
-  `casesBeforeChange`, which run against code that already exists. Recording it
+- The **before** video (see `before-video.md`) can be recorded first: it only
+  needs `casesBeforeChange`, which run against code that already exists. Recording it
   while the spec is fresh shows exactly what the change starts from.
 - The **after** video fails until the feature exists, then tracks each push
   and shows how the implementation is going.
@@ -310,9 +251,6 @@ cd packages/back
 VIDEO_DIR="$PWD/demo-output" PW_SLOWMO=600 \
   yarn ci:demo test/browser --regex '<feature>-local\.js$'
 
-# Record the before video: in a checkout of master with this branch's
-# packages/back/test copied in (and the front-end rebuilt there), add
-# DEMO_PHASE=before to the command above.
 ```
 
 Confirm a non-empty `.webm` lands in `demo-output/` — a zero-byte file means the
@@ -326,11 +264,12 @@ context never closed (use `teardownSharedContext` as the suite `teardown`).
       `seedViaDb` only as a justified local fallback.
 - [ ] Both pass under `ci:test:browser:demo` and record a non-empty `.webm`.
 - [ ] Optional: for a before video, `casesBeforeChange` (via `demoTest`) that
-      pass against `master`, and a ` ```demo-test-before ` block naming the file.
+      pass against `master`, and a ` ```demo-test-before ` block naming the
+      file (see `before-video.md`).
 - [ ] The PR is open (as a draft if need be) so the videos are being recorded.
 - [ ] Both files are named `<feature>-local.js` / `<feature>-preview.js` — the
       suffix is what keeps them out of the default PR job.
 - [ ] PR body contains both ` ```demo-test ` and ` ```demo-preview ` blocks
       naming the committed paths.
-- [ ] No deployment hostnames hard-coded (see CLAUDE.md) — the harness supplies
+- [ ] No deployment hostnames hard-coded (see `AGENTS.md`) — the harness supplies
       `PREVIEW_URL`; tests may use `fomoplayer.com` only as a fixture string.

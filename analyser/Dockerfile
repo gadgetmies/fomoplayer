@@ -15,9 +15,11 @@ RUN pip install --no-cache-dir -r requirements-service.txt
 
 COPY audio_decode.py embedding.py embedding_service.py ./
 # The model (CC BY-NC-SA 4.0, see models/README.md) is downloaded at build time,
-# checked against the sha256 pinned in the track-embedding package.
+# checked against the sha256 pinned in the track-embedding package. The
+# download is saved owner-only (0600) as root; the service runs as `embedding`.
 COPY models/README.md models/
-RUN python -c "import embedding; embedding.ensure_models()"
+RUN python -c "import embedding; embedding.ensure_models()" \
+ && chmod a+r models/*
 
 ENV PYTHONUNBUFFERED=1
 RUN useradd --system --no-create-home embedding
