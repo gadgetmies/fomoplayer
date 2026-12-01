@@ -48,6 +48,17 @@ the test run.
   state, and put both fenced blocks in the PR body. Follow the `demo-tests`
   skill (`.claude/skills/demo-tests/SKILL.md`).
 
+## Front-end errors keep the page's state
+
+An error on the front-end must not cost the user their place. Show it in the
+error notice below the top bar and keep the app's state: every page part sits
+in a `RecoverableBoundary` that draws the part again after a render error.
+Report caught failures with `showErrorNotice` (`ErrorNoticeContext.js`), not
+`alert()` or a console log alone. Reload only when the state can no longer be
+trusted, and then offer it (`offerReload: true`) instead of reloading by
+itself. For the full rules and the test hooks, read
+[`docs/front-end-errors.md`](docs/front-end-errors.md).
+
 ## Deployment URLs come from configuration
 
 A hostname or URL that changes between deployments (production, preview,

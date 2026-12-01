@@ -4,6 +4,7 @@ import * as R from 'ramda'
 import { FontAwesomeIcon } from '@fortawesome/react-fontawesome'
 import { NavLink } from 'react-router-dom'
 import React, { useState } from 'react'
+import { cartNameMatches } from './cartNameMatches'
 
 export const CartDropDownButton = ({
   processingTrack,
@@ -45,12 +46,13 @@ export const CartDropDownButton = ({
         return onCartButtonClick(trackId, currentCartId, inCart)
       }}
     >
-      <div>
+      {/* Clicks in the popup stay in it: on a track row they would otherwise play the track. */}
+      <div onClick={(e) => e.stopPropagation()} onDoubleClick={(e) => e.stopPropagation()}>
         <SearchBar
           placeholder={'Search'}
           styles={'large dark'}
           value={cartFilter}
-          onChange={onCartFilterChange}
+          onChange={(e) => onCartFilterChange(e.target.value)}
           onClearSearch={onClearCartFilter}
         />
       </div>
@@ -63,7 +65,7 @@ export const CartDropDownButton = ({
         {carts.length === 0
           ? 'Loading carts...'
           : carts
-              .filter(({ name }) => !cartFilter || name.toLocaleLowerCase().includes(cartFilter.toLowerCase()))
+              .filter(({ name }) => cartNameMatches(name, cartFilter))
               .map(({ id: cartId, name }) => {
                 const isInCart = inCarts.find(R.propEq(cartId, 'id'))
                 return (

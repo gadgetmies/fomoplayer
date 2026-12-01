@@ -4,8 +4,7 @@ import SearchBar from './SearchBar'
 import { FontAwesomeIcon } from '@fortawesome/react-fontawesome'
 import { NavLink } from 'react-router-dom'
 import React, { useState } from 'react'
-
-const matchesFilter = (name, filter) => !filter || name.toLocaleLowerCase().includes(filter.toLowerCase())
+import { cartNameMatches } from './cartNameMatches'
 
 export const CartSelectorDropDownButton = ({
   carts,
@@ -56,7 +55,7 @@ export const CartSelectorDropDownButton = ({
         onClick={(e) => e.stopPropagation()}
         onDoubleClick={(e) => e.stopPropagation()}
       >
-        {matchesFilter('Default cart', cartFilter) && (
+        {cartNameMatches('Default cart', cartFilter) && (
           <button
             className="button button-push_button button-push_button-small button-push_button-primary cart-button"
             onClick={(e) => {
@@ -71,7 +70,7 @@ export const CartSelectorDropDownButton = ({
         )}
         {carts
           .filter(({ isDefault }) => !isDefault)
-          .filter(({ name }) => matchesFilter(name, cartFilter))
+          .filter(({ name }) => cartNameMatches(name, cartFilter))
           .map(({ id: cartId, name }) => {
             const isSelected = String(cartId) === String(selectedCartId)
             return (
