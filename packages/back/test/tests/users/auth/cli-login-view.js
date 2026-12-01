@@ -25,9 +25,12 @@ const baseConfig = {
   maxAccountCount: 100,
 }
 
+// A backend that signs in with Google itself, as production does.
+const googleConfig = { ...baseConfig, googleClientId: 'google-client-id', googleClientSecret: 'google-client-secret' }
+
 const buildAppWithSession = (
   session = {},
-  { usedChallenges = createUsedChallengeStore(), issueCodeFn = () => 'issued-code' } = {},
+  { usedChallenges = createUsedChallengeStore(), issueCodeFn = () => 'issued-code', config = baseConfig } = {},
 ) => {
   const app = express()
   let sessionStore = { ...session }
@@ -60,7 +63,7 @@ const buildAppWithSession = (
     }
     next()
   })
-  app.use('/api/auth', createAuthRouter({ config: baseConfig, usedChallenges, issueCodeFn }))
+  app.use('/api/auth', createAuthRouter({ config, usedChallenges, issueCodeFn }))
   return { app, getSession: () => sessionStore }
 }
 
@@ -201,6 +204,7 @@ test({
         cliCodeChallengeMethod: 'S256',
         cliState: 'state-123',
       },
+      prompt: 'select_account',
     })
   },
 
@@ -275,5 +279,45 @@ test({
     expect(sessionStore.cliCodeChallengeMethod).to.equal('S256')
     expect(sessionStore.cliState).to.equal('state-from-oidc')
     expect(sessionStore.cliCallbackPort).to.equal(43110)
+  },
+
+  'GET /login/cli sends a signed-in user to the Google account chooser before the approval page': async () => {
+    const { app } = buildAppWithSession({ userId: 42 }, { config: googleConfig })
+    const response = await request(app).get('/api/auth/login/cli').query(cliLinkQuery('choose-first'))
+
+    expect(response.status).to.equal(302)
+    expect(response.headers.location).to.equal('https://fomoplayer.com/api/auth/login/cli/google?callbackPort=43110')
+    expect(response.text).to.not.include('Grant CLI access?')
+  },
+
+  'GET /login/cli shows the approval page once the Google account was chosen for this request': async () => {
+    const { app } = buildAppWithSession({ userId: 42 }, { config: googleConfig })
+    await withPatchedPassportAuthenticate((strategy, handler) => (req, res) =>
+      handler(null, { id: 42 }, {
+        state: {
+          returnToCli: true,
+          cliCallbackPort: '43110',
+          cliCodeChallenge: 'chosen-challenge',
+          cliCodeChallengeMethod: 'S256',
+          cliState: 'cli-state-1',
+        },
+      }),
+    async () => request(app).get('/api/auth/login/google/return').query({ code: 'oidc-code', state: 'opaque-state' }))
+
+    const chosen = await request(app).get('/api/auth/login/cli').query(cliLinkQuery('chosen-challenge'))
+    expect(chosen.status).to.equal(200)
+    expect(chosen.text).to.include('Grant CLI access?')
+
+    const nextLink = await request(app).get('/api/auth/login/cli').query(cliLinkQuery('another-challenge'))
+    expect(nextLink.status).to.equal(302)
+    expect(nextLink.headers.location).to.include('/api/auth/login/cli/google')
+  },
+
+  'GET /login/cli goes straight to the approval page on a backend without Google sign-in': async () => {
+    const { app } = buildAppWithSession({ userId: 42 })
+    const response = await request(app).get('/api/auth/login/cli').query(cliLinkQuery('no-google'))
+
+    expect(response.status).to.equal(200)
+    expect(response.text).to.include('Grant CLI access?')
   },
 })

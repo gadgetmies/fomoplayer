@@ -33,7 +33,7 @@ const baseConfig = (privateKeyPem) => ({
   extensionRefreshTokenTtlSeconds: 60,
 })
 
-const buildAppWithSession = (session = {}) => {
+const buildAppWithSession = (session = {}, { google = false } = {}) => {
   const app = express()
   let sessionStore = { ...session }
   app.use((req, _, next) => {
@@ -65,7 +65,10 @@ const buildAppWithSession = (session = {}) => {
     }
     next()
   })
-  app.use('/api/auth', createAuthRouter({ config: baseConfig(generatePrivateKey()) }))
+  const config = baseConfig(generatePrivateKey())
+  // `google` makes this a backend that signs in with Google itself, as production does.
+  if (google) Object.assign(config, { googleClientId: 'google-client-id', googleClientSecret: 'google-client-secret' })
+  app.use('/api/auth', createAuthRouter({ config }))
   return { app, getSession: () => sessionStore }
 }
 
@@ -106,6 +109,7 @@ test({
         extensionState: 'state-123',
         extensionRedirectUri: ALLOWED_REDIRECT_URI,
       },
+      prompt: 'select_account',
     })
   },
 
@@ -244,5 +248,50 @@ test({
 
     expect(response.status).to.equal(302)
     expect(response.headers.location).to.match(/loginFailed=true/)
+  },
+
+  'GET /login/extension sends a signed-in user to the Google account chooser, then shows the approval page': async () => {
+    const linkQuery = (codeChallenge) => ({
+      extensionId: ALLOWED_EXTENSION_ID,
+      code_challenge: codeChallenge,
+      code_challenge_method: 'S256',
+      state: 'extension-state',
+      redirect_uri: ALLOWED_REDIRECT_URI,
+    })
+    const { app } = buildAppWithSession({ userId: 42 }, { google: true })
+
+    const first = await request(app).get('/api/auth/login/extension').query(linkQuery('choose-first'))
+    expect(first.status).to.equal(302)
+    expect(first.headers.location).to.equal('https://fomoplayer.com/api/auth/login/extension/google')
+
+    await withPatchedPassportAuthenticate((strategy, handler) => (req, res) =>
+      handler(null, { id: 42 }, {
+        state: {
+          returnToExtension: true,
+          extensionId: ALLOWED_EXTENSION_ID,
+          extensionCodeChallenge: 'choose-first',
+          extensionCodeChallengeMethod: 'S256',
+          extensionState: 'extension-state',
+          extensionRedirectUri: ALLOWED_REDIRECT_URI,
+        },
+      }),
+    async () => request(app).get('/api/auth/login/google/return').query({ code: 'oidc-code', state: 'opaque-state' }))
+
+    const afterChoice = await request(app).get('/api/auth/login/extension').query(linkQuery('choose-first'))
+    expect(afterChoice.status).to.equal(200)
+    expect(afterChoice.text).to.include('Grant extension access?')
+  },
+
+  'GET /login/extension goes straight to the approval page on a backend without Google sign-in': async () => {
+    const { app } = buildAppWithSession({ userId: 42 })
+    const response = await request(app).get('/api/auth/login/extension').query({
+      extensionId: ALLOWED_EXTENSION_ID,
+      code_challenge: 'no-google',
+      code_challenge_method: 'S256',
+      state: 'extension-state',
+      redirect_uri: ALLOWED_REDIRECT_URI,
+    })
+    expect(response.status).to.equal(200)
+    expect(response.text).to.include('Grant extension access?')
   },
 })
