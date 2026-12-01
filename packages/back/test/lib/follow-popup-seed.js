@@ -2,12 +2,13 @@
 //
 // The demo starts with the Noisia track from the shared seed already followed,
 // so the popup shows an "Unfollow" button that must flip to "Follow" when
-// clicked. On the preview the follow goes through the real
-// POST /api/me/follows/artists endpoint (the same one the popup uses). Locally
-// that endpoint would call the authenticated Beatport API, which the CI runner
-// cannot reach, so seedFollowViaDb inserts the same watch rows directly and
-// additionally gives the artist a Spotify store row: the popup must hide it,
-// because the follow list it compares against only covers the active stores.
+// clicked. seedFollowViaApi goes through the real POST /api/me/follows/artists
+// endpoint (the same one the popup uses); it looks the artist up in Beatport,
+// which local and CI runs answer from the Beatport mock
+// (fomoplayer_shared/interceptors/beatportInterceptor.js). seedFollowViaDb
+// inserts the same watch rows directly and additionally gives the artist a
+// Spotify store row: the popup must hide it, because the follow list it
+// compares against only covers the active stores.
 
 const sql = require('sql-template-strings')
 const { beatportTracksTransform } = require('../../../browser-extension/src/js/transforms/beatport')
