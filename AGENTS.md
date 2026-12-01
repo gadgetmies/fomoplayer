@@ -1,135 +1,88 @@
-# Version control: every change in a worktree
+# Fomo Player: rules for agents
 
-**Never modify files in the main checkout.** Before the first edit of any change
-— code, docs, OpenSpec artifacts, design docs, `.claude/` config — create a
-worktree on a new branch off `master` named like the worktree
-(`git worktree add ../fomoplayer-<change> -b <change> master`, then
-`yarn install` in it), and record the change in project memory. Generate spec
-files inside the worktree and commit them as the branch's first commit. Commit
-all work in the worktree, verify it there, and merge it back into the main
-checkout (`git merge --no-ff <change>`, after merging `master` into the branch
-in the worktree) only once it has been verified and the user has agreed. Hooks
-in `.claude/hooks/` deny edits and commits in the main checkout. Full lifecycle:
+Every agent session in this repository follows these rules. When a rule points
+to a document, read that document before doing that kind of work.
+
+## Every change in its own worktree
+
+Before the first edit of any change (code, docs, OpenSpec artifacts, design
+docs, `.claude/` config), create a worktree on a new branch off `master` with
+the same name, and record the change in project memory:
+
+```bash
+git worktree add ../fomoplayer-<change> -b <change> master
+cd ../fomoplayer-<change> && yarn install
+```
+
+Write specs there and commit them first, then commit all work and verify it
+there. The main checkout only receives `git merge --no-ff <change>`, run after
+`master` has been merged into the branch and once the user agrees. Hooks in
+`.claude/hooks/` block edits and commits in the main checkout. Agent-pipeline
+runs in the cloud work on `change/<id>` instead (see the last section). For the
+full lifecycle, cleanup and what the hooks block, read
 [`docs/contributing-workflow.md`](docs/contributing-workflow.md).
 
-# Commits & tests — required skill
+## Commits and tests
 
-Any change you make here MUST follow the **`commit-and-test-discipline`**
-skill. It is not vendored in this repo; it lives once in the personal skill
-collection and is installed on demand:
-`npx skills add gadgetmies/agent-skills -s commit-and-test-discipline -g`. The
-`SessionStart` hook (`.claude/hooks/ensure-skill.py`) checks it is installed
-and, if missing, tells you to install it before doing any work. Invoke it
-before committing or running tests. In short: `wip:` checkpoints and
-relevant-subset test runs during the work, then at the merge boundary atomic
-commits (no `wip:` reaches `master`, explicit staging) and the full suite green
-— except for documentation-only changes, which the skill defines. The skill
-lists this repo's test commands.
+Follow the `commit-and-test-discipline` skill before committing or running
+tests. It lists this repo's test commands. It is installed on demand with
+`npx skills add gadgetmies/agent-skills -s commit-and-test-discipline -g`, and
+the `SessionStart` hook says when it is missing. In short: during the work, make
+`wip:` checkpoints and run the relevant tests. At the merge boundary, make
+atomic commits and get the full suite green. Documentation-only changes skip
+the test run.
 
-# UI changes require demo recordings
+## UI changes
 
-**Any change that is visible in the UI must ship with paired demo tests.**
-When a feature touches the front-end, an admin view, or the extension popup,
-follow the `demo-tests` skill (`.claude/skills/demo-tests/SKILL.md`): add a
-`demo-test` (local) and a `demo-preview` browser test under
-`packages/back/test/browser/`, written to share as much code as possible
-(only the state-seeding differs), and add both fenced ` ```demo-test ` /
-` ```demo-preview ` blocks to the PR body so the demo workflows record a
-preview video. demo-preview must seed state via the UI/API only (no DB);
-demo-test reuses that and may fall back to direct DB seeding only when
-necessary.
+- **Reuse what the app already has.** Use the existing components
+  (`GlobalSearchBar`, `MenuNavButton`, the `select-button` tab rows,
+  `button-push_button` buttons, pills) and their states: a control that cannot
+  be used is a real `<button>`/`<input>` with `disabled`, styled by the existing
+  `:disabled` rules. Use the existing spacing, breakpoints and colours
+  (`--top-bar-background-color`, `#131313` behind the player, the
+  `#5996e4 → #b69afd` progress gradient), and match the nearest existing screen.
+  If a convention cannot be followed, tell the user which one, why, and what you
+  did instead.
+- **Ship paired demo tests.** Add a `demo-test` and a `demo-preview` browser
+  test under `packages/back/test/browser/` that differ only in how they set up
+  state, and put both fenced blocks in the PR body. Follow the `demo-tests`
+  skill (`.claude/skills/demo-tests/SKILL.md`).
 
-# Configuration policy
+## Deployment URLs come from configuration
 
-**No deployment domains in source code.** Hostnames or URLs that vary by
-environment (production, preview, staging, self-hosted) must come from
-configuration — environment variables, the `fomoplayer_shared/config` loader,
-or app-time settings stored in the user's profile / extension storage.
+A hostname or URL that changes between deployments (production, preview,
+self-hosted) is read from configuration, never written in source code. For
+where each package reads it, and the exceptions (test fixtures, fixed
+identifiers), read
+[`docs/configuration-policy.md`](docs/configuration-policy.md).
 
-This rule applies to:
-- Backend: read `frontendURL` / `apiURL` from `fomoplayer_shared/config`,
-  not literal strings.
-- Front-end: read URLs through `fomoplayer_shared/config` or the runtime
-  config the build injects via `EnvironmentPlugin` / `DefinePlugin`.
-- Extension: read `DEFAULT_APP_URL` (baked in from `FRONTEND_URL` at build
-  time) or the user-configured `appUrl` from `browser.storage.local`. The
-  build must fail when `FRONTEND_URL` is unset rather than fall back to a
-  literal — silent fallbacks have caused production builds to ship pointing
-  at `localhost`.
-- CLI: read `FOMOPLAYER_API_URL` from the environment.
+## Database column names
 
-Exceptions:
-- **Tests** may use `fomoplayer.com` (or any stable hostname) as a fixture
-  string — they are not deployed.
-- **Identifiers that look like domains but aren't deployment URLs** —
-  e.g. the Firefox gecko extension ID `fomoplayer-extension@fomoplayer.com`,
-  email-style identifiers, OIDC issuer URLs that name a fixed authority —
-  may stay as-is; they need to be stable across environments.
+The code uses `NATURAL JOIN` heavily, so every new table follows two rules:
 
-When introducing a new URL, ask: "would this break if someone deployed Fomo
-Player at a different host?" If yes, route it through configuration.
+1. A column that is not a foreign key starts with the table name:
+   `user_notification_audio_sample_file_size`, not `file_size`.
+2. A foreign-key column has exactly the name of the parent's primary-key
+   column: `user_notification_audio_sample_id`, not `sample_id`.
 
-# Database naming conventions
+Use the `user_notification_audio_sample*` and `store__track*` tables as models.
 
-Two rules apply to every table in this schema. They are load-bearing because
-the codebase uses `NATURAL JOIN` heavily — same column name = same meaning =
-correct join.
+## Bandcamp previews are full tracks
 
-1. **Non-FK columns are prefixed with the table name.** For example
-   `user_notification_audio_sample` has
-   `user_notification_audio_sample_file_size`,
-   `user_notification_audio_sample_object_key`, etc. — never bare
-   `file_size` / `object_key`. The prefix makes columns globally unique
-   across the schema, so a `NATURAL JOIN` only unifies the FK column you
-   intended.
-2. **Foreign-key columns use the exact name of the referenced parent PK
-   column** (not a renamed or prefixed variant). For example a row in
-   `user_notification_audio_sample_match` that references
-   `user_notification_audio_sample(user_notification_audio_sample_id)`
-   stores it in a column called `user_notification_audio_sample_id` —
-   not `parent_sample_id` or `sample_id`. This is what lets
-   `match NATURAL JOIN user_notification_audio_sample` succeed: the
-   shared column name IS the FK relationship.
+On Bandcamp, a "preview" (in transforms, payloads and `tracks.previews`) streams
+the whole track, and its `duration` and `end_ms` equal the track length. Treat
+the preview window as the full track, so no 30-second skip logic. Mark a track
+heard when playback starts, as `onPlay` in `packages/front/src/Preview.js`
+does.
 
-Together these mean `match NATURAL JOIN store__track_preview NATURAL JOIN
-store__track NATURAL JOIN user_notification_audio_sample` composes from
-left to right with no aliases and no `ON` clauses — each step adds the
-parent it FKs to via the rule-2-named column.
+## Time-stretched audio as model input
 
-Canonical examples in the schema: the `user_notification_audio_sample*`
-family (`*_embedding`, `*_fingerprint`, `*_match`) and the
-`store__track*` family. New tables MUST follow these rules so existing
-NATURAL JOIN chains keep composing.
-
-# Bandcamp specifics
-
-**Bandcamp "previews" are full tracks.** Anything labelled `preview` for a
-Bandcamp track in this codebase (transforms, payloads, the `tracks.previews`
-array) actually points at the full streaming MP3 — Bandcamp does not gate
-audio behind a snippet.
-
-Implications:
-- Don't apply preview-window logic (start_ms / end_ms skip windows) on
-  Bandcamp playback as if it were a 30-second clip — you'd be skipping
-  songs mid-listen.
-- For "heard" reporting, match the frontend `Preview.js` behaviour: mark a
-  track heard the moment audio starts playing (`onPlay`), not after some
-  duration threshold. The frontend uses no time threshold and Bandcamp
-  full-track streams should not invent one.
-- `duration` and `end_ms` on previews equal the full track duration, so
-  treat the preview window as the full track on Bandcamp.
-
-# Time-stretched audio as model input
-
-**A time-stretch engine can move an embedding more than the tempo change
-does.** Rubber Band R3 (`rubberband --fine`) at 0.1 % tempo moves a
-Discogs-EffNet embedding by 0.055 cosine distance — about as much as a real
-8 % stretch — while sox WSOLA (`tempo -m`) moves it 0.0004. Before
-time-stretched or pitch-shifted audio feeds embeddings, fingerprints or
-training data, run a near-zero control (ratio 1.001, never 1.0 — wrappers skip
-unity) with the same engine and flags; follow the
-`checking-stretch-engine-artefacts` skill. The measurements are in the Pitfalls
-section of `analyser/research/effnet-perception/README.md`.
+Before time-stretched or pitch-shifted audio feeds embeddings, fingerprints or
+training data, follow the `checking-stretch-engine-artefacts` skill. The engine
+itself can move an embedding more than the tempo change does: Rubber Band R3 at
+0.1 % tempo moves a Discogs-EffNet embedding about as much as a real 8 %
+stretch. The measurements are in the Pitfalls section of
+[`analyser/research/effnet-perception/README.md`](analyser/research/effnet-perception/README.md).
 
 <!-- agent-pipeline:begin -->
 ## Agent pipeline
