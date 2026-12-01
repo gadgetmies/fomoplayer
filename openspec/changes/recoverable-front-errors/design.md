@@ -100,7 +100,7 @@ crash rendering.
 
 ### 8. Guidance
 
-A section in `AGENTS.md` (mirrored in `CLAUDE.md`, as the two files already duplicate each other) states the rule in
+A section in `AGENTS.md` (which `CLAUDE.md` imports) states the rule in
 short, pointing at `docs/front-end-errors.md`, which explains: wrap new page parts in `RecoverableBoundary`; report
 caught failures with the error notice instead of `alert()` or a console log only; never reload to recover unless the
 state can no longer be trusted, and then offer it.

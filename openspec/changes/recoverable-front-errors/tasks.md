@@ -27,7 +27,7 @@
 ## 6. Guidance
 
 - [x] 6.1 `docs/front-end-errors.md` explaining the handling and the reload rule
-- [x] 6.2 Short section in `AGENTS.md` and the same in `CLAUDE.md`, pointing at the doc
+- [x] 6.2 Short section in `AGENTS.md` (which `CLAUDE.md` imports), pointing at the doc
 
 ## 7. Tests and demos
 

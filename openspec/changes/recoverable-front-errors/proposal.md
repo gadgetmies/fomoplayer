@@ -21,7 +21,7 @@ One broken control should not cost the user their place.
   resort for errors outside every restorable part.
 - Errors thrown outside rendering (in click handlers, timers and failed requests nobody caught) also show the notice,
   without changing the page.
-- Agent guidance (`AGENTS.md`, `CLAUDE.md` and a section in `docs/`) states this handling so new front-end code follows
+- Agent guidance (`AGENTS.md`, which `CLAUDE.md` imports, and a section in `docs/`) states this handling so new front-end code follows
   it.
 
 ## Capabilities
@@ -40,6 +40,6 @@ One broken control should not cost the user their place.
   `ErrorFallback.js`, a new region boundary component and error notice component, `CartDropDownButton.js`,
   `Preview.js` (cart filter handler), `index.js` or `App.js` for the window `error` / `unhandledrejection` listeners.
 - Error reporting to Sentry and `/log/error` is unchanged; every caught error is still reported.
-- Agent guidance: `AGENTS.md`, `CLAUDE.md`, `docs/front-end-errors.md`.
+- Agent guidance: `AGENTS.md`, `docs/front-end-errors.md`.
 - Tests: front-end unit tests for the recovery decisions, browser tests and the paired demo tests (`demo-test` /
   `demo-preview`) for the notice, the restored region and the cart popup search.
