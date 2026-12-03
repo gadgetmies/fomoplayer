@@ -32,7 +32,7 @@
 
 ## 5. DJ-set tools
 
-- [ ] 5.1 `scripts/dj-set/tracklist.js` and `lib/local-mirror.js` copy hashes from `LOCAL_FINGERPRINT_DATABASE_URL`; `truth-from-akin.js` reads the local meta count
+- [x] 5.1 `scripts/dj-set/tracklist.js` and `lib/local-mirror.js` copy hashes from `LOCAL_FINGERPRINT_DATABASE_URL`; `truth-from-akin.js` reads the local meta count
 
 ## 6. Verification and switch-over
 

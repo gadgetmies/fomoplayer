@@ -1,15 +1,16 @@
 # DJ set tracklists (offline)
 
 Recognises the tracks in a DJ set recording by matching its Panako
-fingerprints against the preview fingerprints in the database — tempo
-changes of up to ±8 % (keylock or vinyl-style) and tracks overlapping in
-transitions included. Runs from a developer machine; production is only
-read.
+fingerprints against the preview fingerprints in the analyser's local
+fingerprint database — tempo changes of up to ±8 % (keylock or
+vinyl-style) and tracks overlapping in transitions included. Runs on the
+analyser machine; the fingerprint database and production (track names
+only) are only read.
 
 ```
 set audio ──analyser/fingerprint_set.py──▶ set.fps.json
                                                │
-   production (read-only) ──one sequential scan per set──▶ local mirror DB
+local fingerprints (read-only) ──one sequential scan per set──▶ mirror DB
                                                │
                  tracklist.js: 30 s windows (10 s hop) × shared matcher
                      → lib/stitch.js (candidates) → lib/refine.js (plays)
@@ -22,14 +23,14 @@ set audio ──analyser/fingerprint_set.py──▶ set.fps.json
 
 ## Pieces
 
-- **Matcher** — `routes/shared/db/fingerprint-matching.js`, the same code as
-  production sample matching (`findExactMatchForSample`). Stage 1 picks
+- **Matcher** — `routes/shared/db/fingerprint-matching.js`, the matcher
+  whose Python copy (`analyser/sample_matching.py`) matches user samples. Stage 1 picks
   previews by shared hashes, Stage 2 finds the (tempo, offset) with the most
   aligned pairs on a grid of tempo factors.
 - **Local mirror** (`lib/local-mirror.js`) — both stages only read preview
   fingerprint rows whose hash occurs in the set, so those rows are copied
-  into a local Postgres with production's table names and the shared matcher
-  runs there with identical results. Index lookups on production are random
+  into a mirror Postgres with the same table names and the shared matcher
+  runs there with identical results. Index lookups on the fingerprint table are random
   heap reads (~1k rows/s); for more than 5000 hashes the mirror instead
   streams one parallel sequential scan with a hashed `= ANY(...)` filter
   through `psql COPY` (~5 min for a 30 min set). Mirrored hashes are
@@ -67,7 +68,9 @@ createdb -h localhost fomoplayer-dj-set
 cd analyser
 python3 fingerprint_set.py ~/sets/warmup.wav -o /tmp/warmup.fps.json
 
-# 2. tracklist (DATABASE_URL = production; the session is forced read-only)
+# 2. tracklist: fingerprints from the analyser's local fingerprint database
+#    (LOCAL_FINGERPRINT_DATABASE_URL, default port 55451); DATABASE_URL =
+#    production only for track names. Both sessions are forced read-only.
 cd packages/back
 DATABASE_URL="$PROD_DATABASE_URL" node scripts/dj-set/tracklist.js \
   --fingerprints=/tmp/warmup.fps.json --output=/tmp/warmup.tracklist.json

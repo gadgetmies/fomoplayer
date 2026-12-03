@@ -5,27 +5,28 @@
 // database, window by window, with the shared tempo-aware matcher.
 //
 // 1. The preview fingerprint rows sharing a hash with the set are copied
-//    from DATABASE_URL (e.g. production; the session is forced read-only)
-//    into a local mirror database (lib/local-mirror.js). Hashes already
-//    mirrored by earlier runs are not fetched again.
+//    from the analyser's local fingerprint database
+//    (LOCAL_FINGERPRINT_DATABASE_URL, default port 55451; the session is
+//    forced read-only) into a mirror database (lib/local-mirror.js). Hashes
+//    already mirrored by earlier runs are not fetched again.
 // 2. Every window runs the shared matcher against the mirror, which holds
 //    every row the matcher can read for this set, so results equal matching
-//    against production. Every candidate above the peak floor is kept per
+//    against the whole fingerprint database. Every candidate above the peak floor is kept per
 //    window, so tracks that overlap in a transition are both detected;
 //    lib/stitch.js chains the window detections into plays. Window results
 //    are cached on disk, so re-stitching does not match again.
 //
-// Usage:
+// Usage (DATABASE_URL, optional, = production read-only for track names):
 //   createdb -h localhost fomoplayer-dj-set   # once
-//   DATABASE_URL=<production url> node scripts/dj-set/tracklist.js \
+//   node scripts/dj-set/tracklist.js \
 //     --fingerprints=set.fps.json --output=set.tracklist.json
 // Options (defaults in brackets):
 //   --library-store=<dir>         match against a local library's Panako file store
 //                                 (lib/library-store.js: <dir>/panako_db + library.sqlite)
-//                                 instead of DATABASE_URL, which is then not needed
+//                                 instead of the local fingerprint database
 //   --mirror-url=<url>            [postgres://localhost/fomoplayer-dj-set]
 //   --refresh-mirror              forget mirrored rows (and cached window results) and fetch again
-//   --fetch-concurrency=2         parallel production fetches
+//   --fetch-concurrency=2         parallel fingerprint database fetches
 //   --window=30 --hop=10          window length and step in seconds
 //   --threshold=0.008             Stage 1 distinct-hash overlap ratio
 //   --peak-min=3                  Stage 2 peak floor per window
@@ -46,9 +47,7 @@ const { parseArgs } = require('./lib/args')
 
 const args = parseArgs(process.argv.slice(2))
 const libraryStore = args['library-store'] || null
-// Production is only read when no library store is given (the module refuses
-// to load without DATABASE_URL).
-const { pg, assertReadOnly } = libraryStore ? { pg: null, assertReadOnly: async () => {} } : require('./lib/read-only-db')
+const { openLocalFingerprints } = require('./lib/local-fingerprints')
 const { openMirror, resetMirror, mirrorHashes } = require('./lib/local-mirror')
 const { mirrorFromLibrary, libraryTrackNames } = require('./lib/library-store')
 const { stitch } = require('./lib/stitch')
@@ -85,6 +84,13 @@ const cacheKey = (fingerprints, matcherOptions) =>
 const trackNames = async (trackIds) => {
   if (trackIds.length === 0) return new Map()
   if (libraryStore) return libraryTrackNames(libraryStore, trackIds)
+  // Track names live in production: read them (read-only) when DATABASE_URL
+  // is given, otherwise the tracklist names track ids only.
+  if (!process.env.DATABASE_URL_PRIVATE && !process.env.DATABASE_URL) {
+    return new Map(trackIds.map((id) => [Number(id), `track ${id}`]))
+  }
+  const { pg, assertReadOnly } = require('./lib/read-only-db')
+  await assertReadOnly()
   const rows = await pg.queryRowsAsync(sql`
     SELECT t.track_id, t.track_title, t.track_version
          , (SELECT string_agg(artist_name, ', ' ORDER BY artist_name)
@@ -123,7 +129,8 @@ const main = async () => {
   const cacheDir = args['cache-dir'] || path.join(os.homedir(), '.cache', 'fomoplayer-dj-set')
   fs.mkdirSync(cacheDir, { recursive: true })
 
-  await assertReadOnly()
+  // The fingerprint database is only read when no library store is given.
+  const source = libraryStore ? null : await openLocalFingerprints()
   const mirrorUrl = args['mirror-url'] || 'postgres://localhost/fomoplayer-dj-set'
   const mirror = await openMirror(mirrorUrl)
   if (args['refresh-mirror']) {
@@ -144,7 +151,7 @@ const main = async () => {
           ),
       })
     : await mirrorHashes(
-        { source: pg, mirror, sourceUrl: process.env.DATABASE_URL_PRIVATE || process.env.DATABASE_URL, mirrorUrl },
+        { source: source.db, mirror, sourceUrl: source.url, mirrorUrl },
         setHashes,
         {
           concurrency: number(args['fetch-concurrency'], 2),
