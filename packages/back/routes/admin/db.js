@@ -3,9 +3,7 @@ const pg = require('fomoplayer_shared').db.pg
 const logger = require('fomoplayer_shared').logger(__filename)
 const R = require('ramda')
 const BPromise = require('bluebird')
-const config = require('../../config')
 const { STORAGE_ROUTE_PREFIX } = require('../shared/minio')
-const { matchFingerprints } = require('../shared/db/fingerprint-matching')
 const {
   getCachedMislabeled,
   ignoreCachedMislabeled,
@@ -420,6 +418,11 @@ SELECT
   -- bandcamp.resolve_stream_url matches against the release page, same as
   -- queryNextTracksToAnalyse serves the embeddings worker.
   store__track_store_id AS "store_track_id",
+  -- The analyser keeps preview → store track → track in its local fingerprint
+  -- database, for the DJ-set tools' matcher.
+  store__track_id,
+  store__track.track_id,
+  store.store_id,
   `.append(storedAudioUrl()).append(sql` AS "audio_url",
   -- Bandcamp stream URLs expire and aren't stored; the analyser resolves
   -- them from the release page.
@@ -445,63 +448,23 @@ LIMIT ${limit || 100}
   )
 }
 
-module.exports.upsertPreviewFingerprints = async (previewId, fingerprints) => {
-  await BPromise.using(pg.getTransaction(), async (tx) => {
-    await tx.queryAsync(
-      // language=PostgreSQL
-      sql`-- Delete existing fingerprints for this preview
-      DELETE FROM store__track_preview_fingerprint
-      WHERE store__track_preview_id = ${previewId}
-      `,
-    )
-
-    if (fingerprints && fingerprints.length > 0) {
-      const fingerprintValues = fingerprints.map((fp) => ({
-        preview_id: previewId,
-        hash: fp.hash || fp.hash_value || 0,
-        position: fp.position || fp.time || 0.0,
-        f1: fp.f1 || null,
-      }))
-
-      await tx.queryAsync(
-        // language=PostgreSQL
-        sql`-- Insert fingerprints
-        INSERT INTO store__track_preview_fingerprint (
-          store__track_preview_id,
-          store__track_preview_fingerprint_hash,
-          store__track_preview_fingerprint_position,
-          store__track_preview_fingerprint_frequency_bin
-        )
-        SELECT
-          rec.preview_id::BIGINT,
-          rec.hash::BIGINT,
-          rec.position::FLOAT,
-          CASE WHEN rec.f1 IS NULL OR rec.f1 = 'null' THEN NULL ELSE rec.f1::INTEGER END
-        FROM json_to_recordset(${JSON.stringify(fingerprintValues)}::json) AS rec (preview_id TEXT, hash TEXT, position TEXT, f1 TEXT)
-        `,
-      )
-    }
-
-    // The meta row must be written even when extraction produced zero
-    // fingerprints (e.g. a 3-second preview): queryPreviewsWithoutFingerprint
-    // treats previews without a meta row as pending, so skipping it re-queues
-    // the preview on every fetch, forever.
-    const fingerprintCount = fingerprints ? fingerprints.length : 0
-    await tx.queryAsync(
-      // language=PostgreSQL
-      sql`-- Upsert fingerprint metadata
-      INSERT INTO store__track_preview_fingerprint_meta (
-        store__track_preview_id,
-        store__track_preview_fingerprint_count,
-        store__track_preview_fingerprint_extracted_at
-      )
-      VALUES (${previewId}, ${fingerprintCount}, NOW())
-      ON CONFLICT (store__track_preview_id) DO UPDATE
-        SET store__track_preview_fingerprint_count = ${fingerprintCount}
-          , store__track_preview_fingerprint_extracted_at = NOW()
-      `,
-    )
-  })
+// The preview's fingerprints are stored in the analyser's local fingerprint
+// database; production records only that it was fingerprinted, and by which
+// fingerprinter. The row is written even when Panako found nothing (e.g. a
+// 3-second preview): queryPreviewsWithoutFingerprint serves previews without
+// a row, so skipping it would re-queue the preview forever.
+module.exports.recordPreviewFingerprinted = async (previewId, version) => {
+  await pg.queryAsync(
+    // language=PostgreSQL
+    sql`-- recordPreviewFingerprinted
+INSERT INTO store__track_preview_fingerprint_meta
+  (store__track_preview_id, store__track_preview_fingerprint_version, store__track_preview_fingerprint_extracted_at)
+VALUES (${previewId}, ${version}, NOW())
+ON CONFLICT (store__track_preview_id) DO UPDATE
+  SET store__track_preview_fingerprint_version = EXCLUDED.store__track_preview_fingerprint_version
+    , store__track_preview_fingerprint_extracted_at = NOW()
+    `,
+  )
 }
 
 module.exports.queryAudioSamplesWithoutFingerprint = async (limit) => {
@@ -526,58 +489,20 @@ LIMIT ${limit || 100}
   )
 }
 
-module.exports.upsertAudioSampleFingerprints = async (sampleId, fingerprints) => {
-  await BPromise.using(pg.getTransaction(), async (tx) => {
-    await tx.queryAsync(
-      // language=PostgreSQL
-      sql`-- Delete existing fingerprints for this sample
-      DELETE FROM user_notification_audio_sample_fingerprint
-      WHERE user_notification_audio_sample_id = ${sampleId}
-      `,
-    )
-
-    if (fingerprints && fingerprints.length > 0) {
-      const fingerprintValues = fingerprints.map((fp) => ({
-        sample_id: sampleId,
-        hash: fp.hash || fp.hash_value || 0,
-        position: fp.position || fp.time || 0.0,
-        f1: fp.f1 || null,
-      }))
-
-      await tx.queryAsync(
-        // language=PostgreSQL
-        sql`-- Insert fingerprints
-        INSERT INTO user_notification_audio_sample_fingerprint (
-          user_notification_audio_sample_id,
-          user_notification_audio_sample_fingerprint_hash,
-          user_notification_audio_sample_fingerprint_position,
-          user_notification_audio_sample_fingerprint_frequency_bin
-        )
-        SELECT
-          rec.sample_id::BIGINT,
-          rec.hash::BIGINT,
-          rec.position::FLOAT,
-          CASE WHEN rec.f1 IS NULL OR rec.f1 = 'null' THEN NULL ELSE rec.f1::INTEGER END
-        FROM json_to_recordset(${JSON.stringify(fingerprintValues)}::json) AS rec (sample_id TEXT, hash TEXT, position TEXT, f1 TEXT)
-        `,
-      )
-
-      await tx.queryAsync(
-        // language=PostgreSQL
-        sql`-- Upsert fingerprint metadata
-        INSERT INTO user_notification_audio_sample_fingerprint_meta (
-          user_notification_audio_sample_id,
-          user_notification_audio_sample_fingerprint_count,
-          user_notification_audio_sample_fingerprint_extracted_at
-        )
-        VALUES (${sampleId}, ${fingerprints.length}, NOW())
-        ON CONFLICT (user_notification_audio_sample_id) DO UPDATE
-          SET user_notification_audio_sample_fingerprint_count = ${fingerprints.length}
-            , user_notification_audio_sample_fingerprint_extracted_at = NOW()
-        `,
-      )
-    }
-  })
+// As recordPreviewFingerprinted, for a user's audio sample.
+module.exports.recordAudioSampleFingerprinted = async (sampleId, version) => {
+  await pg.queryAsync(
+    // language=PostgreSQL
+    sql`-- recordAudioSampleFingerprinted
+INSERT INTO user_notification_audio_sample_fingerprint_meta
+  (user_notification_audio_sample_id, user_notification_audio_sample_fingerprint_version,
+   user_notification_audio_sample_fingerprint_extracted_at)
+VALUES (${sampleId}, ${version}, NOW())
+ON CONFLICT (user_notification_audio_sample_id) DO UPDATE
+  SET user_notification_audio_sample_fingerprint_version = EXCLUDED.user_notification_audio_sample_fingerprint_version
+    , user_notification_audio_sample_fingerprint_extracted_at = NOW()
+    `,
+  )
 }
 
 module.exports.getSuspectedDuplicates = async (type) => {
@@ -649,233 +574,31 @@ module.exports.ignoreDuplicate = async (type, id1, id2) => {
   `, [id1, id2])
 }
 
-module.exports.queryFingerprintDiagnostics = async (
-  sampleId,
-  previewId,
-  { bucketSeconds = 0.5, maxPerSide = 10000 } = {},
-) => {
-  // Single round-trip: UNION ALL the two fingerprint sides with a discriminator.
-  // Fetch (maxPerSide + 1) rows per side so we can detect truncation cleanly.
-  const fetchLimit = maxPerSide + 1
-  const rows = await pg.queryRowsAsync(
-    // language=PostgreSQL
-    sql`-- queryFingerprintDiagnostics
-(SELECT 'sample' AS side, hash, position, f1
- FROM (
-   SELECT
-     user_notification_audio_sample_fingerprint_hash AS hash,
-     user_notification_audio_sample_fingerprint_position AS position,
-     user_notification_audio_sample_fingerprint_frequency_bin AS f1
-   FROM user_notification_audio_sample_fingerprint
-   WHERE user_notification_audio_sample_id = ${sampleId}
-   LIMIT ${fetchLimit}
- ) s)
-UNION ALL
-(SELECT 'preview' AS side, hash, position, f1
- FROM (
-   SELECT
-     store__track_preview_fingerprint_hash AS hash,
-     store__track_preview_fingerprint_position AS position,
-     store__track_preview_fingerprint_frequency_bin AS f1
-   FROM store__track_preview_fingerprint
-   WHERE store__track_preview_id = ${previewId}
-   LIMIT ${fetchLimit}
- ) p)
-    `,
+// Add a sample's matches, found by the analyser's local matcher
+// (analyser/sample_matching.py). Matches are only ever added: a new pair is
+// inserted with an unread notification event for the sample's owner, a stored
+// pair gets the new score, offset and tempo factor and keeps matched_at and
+// notified_at, so notifySampleMatches emails each pair once. Nothing is
+// deleted. Previews production does not know are skipped. Returns false when
+// the sample does not exist (its user deleted it).
+module.exports.addSampleMatches = async (sampleId, matches, threshold, bucketSeconds) => {
+  const [{ exists }] = await pg.queryRowsAsync(
+    sql`SELECT EXISTS (SELECT 1 FROM user_notification_audio_sample
+                       WHERE user_notification_audio_sample_id = ${sampleId}) AS exists`,
   )
-
-  const rawSample = rows.filter((r) => r.side === 'sample')
-  const rawPreview = rows.filter((r) => r.side === 'preview')
-  const truncated = rawSample.length > maxPerSide || rawPreview.length > maxPerSide
-  const sample = rawSample.slice(0, maxPerSide)
-  const preview = rawPreview.slice(0, maxPerSide)
-
-  // Stringify the BIGINT hash so Set equality is reliable regardless of
-  // node-pg's int parsing config.
-  const hashKey = (r) => String(r.hash)
-  const hashF1Key = (r) => `${String(r.hash)}|${r.f1 === null ? '' : r.f1}`
-
-  const sampleHashSet = new Set(sample.map(hashKey))
-  const previewHashSet = new Set(preview.map(hashKey))
-  const sampleHashF1Set = new Set(sample.map(hashF1Key))
-  const previewHashF1Set = new Set(preview.map(hashF1Key))
-
-  let intersectionHashCount = 0
-  for (const h of sampleHashSet) if (previewHashSet.has(h)) intersectionHashCount++
-  let intersectionHashWithF1Count = 0
-  for (const k of sampleHashF1Set) if (previewHashF1Set.has(k)) intersectionHashWithF1Count++
-
-  const unionSize = sampleHashSet.size + previewHashSet.size - intersectionHashCount
-  const jaccard = unionSize > 0 ? intersectionHashCount / unionSize : 0
-  const containmentAgainstSample =
-    sampleHashSet.size > 0 ? intersectionHashCount / sampleHashSet.size : 0
-  const containmentAgainstPreview =
-    previewHashSet.size > 0 ? intersectionHashCount / previewHashSet.size : 0
-
-  // Δt = position_preview − position_sample, bucketed. Cartesian product
-  // per shared hash is fine because Panako hashes are sparse per file
-  // (typically one position per hash).
-  const sampleByHash = new Map()
-  for (const r of sample) {
-    const k = hashKey(r)
-    if (!sampleByHash.has(k)) sampleByHash.set(k, [])
-    sampleByHash.get(k).push(r.position)
-  }
-  const previewByHash = new Map()
-  for (const r of preview) {
-    const k = hashKey(r)
-    if (!previewByHash.has(k)) previewByHash.set(k, [])
-    previewByHash.get(k).push(r.position)
-  }
-
-  const buckets = new Map()
-  for (const [k, sampPositions] of sampleByHash) {
-    const prevPositions = previewByHash.get(k)
-    if (!prevPositions) continue
-    for (const sp of sampPositions) {
-      for (const pp of prevPositions) {
-        const delta = pp - sp
-        // Round-then-multiply, then trim float noise on the label.
-        const bucketRaw = Math.round(delta / bucketSeconds) * bucketSeconds
-        const bucket = Math.round(bucketRaw * 1e6) / 1e6
-        buckets.set(bucket, (buckets.get(bucket) || 0) + 1)
-      }
-    }
-  }
-  const topOffsetBuckets = [...buckets.entries()]
-    .sort((a, b) => b[1] - a[1])
-    .slice(0, 20)
-    .map(([deltaTSeconds, count]) => ({ deltaTSeconds, count }))
-
-  const currentScorerWouldReturn =
-    sampleHashSet.size > 0 ? intersectionHashCount / sampleHashSet.size : 0
-
-  return {
-    truncated,
-    sampleHashCount: sampleHashSet.size,
-    previewHashCount: previewHashSet.size,
-    intersectionHashCount,
-    intersectionHashWithF1Count,
-    jaccard,
-    containmentAgainstSample,
-    containmentAgainstPreview,
-    topOffsetBuckets,
-    currentScorerWouldReturn,
-  }
-}
-
-module.exports.findExactMatchForSample = async (
-  sampleId,
-  threshold,
-  { log = logger, bucketSeconds, peakBucketMin, maxTempoDeviation } = {},
-) => {
-  // Stage 1 threshold: explicit arg > SAMPLE_MATCH_DEFAULT_THRESHOLD env >
-  // throw. The throw is intentional — silent reliance on the old in-source
-  // 0.5 default is what we're trying to fix.
-  const effectiveThreshold = threshold ?? config.sampleMatchDefaultThreshold
-  if (effectiveThreshold === undefined || effectiveThreshold === null) {
-    throw new Error(
-      'SAMPLE_MATCH_DEFAULT_THRESHOLD must be set in env or an explicit threshold passed to findExactMatchForSample',
-    )
-  }
-  // 0.5 s absorbs the clock drift and block quantisation of acoustic
-  // recordings; 0.05 s splits a true peak across neighbouring buckets
-  // (validated against production pairs, 2026-10-11: serious_sound_rec's
-  // correct-preview peak goes 8 → 29 at 0.5 s while the noise floor stays ≤ 4).
-  const effectiveBucketSeconds = bucketSeconds ?? config.sampleMatchBucketSeconds ?? 0.5
-  // Floor 3 drops the score-1/2 junk rows that otherwise fill the match
-  // table, while keeping the weakest known-genuine pair (mantra_rec ↔
-  // mantra_preview, peak 4 at 0.5 s buckets).
-  const effectivePeakBucketMin = peakBucketMin ?? config.sampleMatchPeakBucketMin ?? 3
-  // ±8 % covers the pitch range DJs use; 0 restores the slope-1 scorer.
-  const effectiveMaxTempoDeviation = maxTempoDeviation ?? config.sampleMatchMaxTempoDeviation ?? 0.08
-
-  const startedAt = Date.now()
-  const { rows, sampleHashCount, tempoFactorCount } = await matchFingerprints(
-    { sampleId },
-    {
-      threshold: effectiveThreshold,
-      bucketSeconds: effectiveBucketSeconds,
-      peakBucketMin: effectivePeakBucketMin,
-      maxTempoDeviation: effectiveMaxTempoDeviation,
-    },
-  )
-
-  // Single summary log per call — the diagnostics-test contract requires
-  // exactly one info log, including for the zero-row case, with the
-  // sample hash count visible. The extra Stage-1 / Stage-2 fields surface
-  // the scoring path to operators.
-  log.info('findExactMatchForSample', {
-    sampleId,
-    threshold: effectiveThreshold,
-    bucketSeconds: effectiveBucketSeconds,
-    peakBucketMin: effectivePeakBucketMin,
-    maxTempoDeviation: effectiveMaxTempoDeviation,
-    tempoFactorCount,
-    durationMs: Date.now() - startedAt,
-    sampleHashCount,
-    candidateRowCount: rows.length,
-    topScore: rows[0]?.match_score ?? null,
-    topPreviewId: rows[0]?.store__track_preview_id ?? null,
-    topMatchingHashes: rows[0]?.matching_hashes ?? null,
-    topStage1Ratio: rows[0]?.stage1_ratio ?? null,
-    topPeakDeltaTSeconds: rows[0]?.peak_delta_t_seconds ?? null,
-    topPeakTempoFactor: rows[0]?.peak_tempo_factor ?? null,
-  })
-
-  return rows
-}
-
-// List every audio sample that has a fingerprint extracted. Used by the
-// analyser's interleaved scoring pass to iterate samples for re-matching
-// after a chunk of new preview fingerprints has landed.
-module.exports.queryAudioSamplesWithFingerprint = async () => {
-  return pg.queryRowsAsync(
-    // language=PostgreSQL
-    sql`-- queryAudioSamplesWithFingerprint
-SELECT
-  user_notification_audio_sample_id AS id,
-  user_notification_audio_sample_filename AS filename,
-  user_notification_audio_sample_fingerprint_count AS fingerprint_count
-FROM user_notification_audio_sample
-  NATURAL JOIN user_notification_audio_sample_fingerprint_meta
-ORDER BY user_notification_audio_sample_id
-    `,
-  )
-}
-
-// Bring the sample's persisted matches in line with the given rows in one
-// transaction: rows no longer in the result set are deleted, existing
-// (sample, preview) pairs are updated in place and new pairs are inserted.
-// Updating in place keeps matched_at and notified_at, so notifySampleMatches
-// only emails about pairs that are genuinely new. Each newly inserted pair also
-// gets an unread notification event for the sample's owner; deleted pairs take
-// their events with them through the foreign key.
-module.exports.persistSampleMatches = async (sampleId, matches, threshold, bucketSeconds) => {
+  if (!exists) return false
   const values = (matches || []).map((m) => ({
     sample_id: sampleId,
-    preview_id: m.store__track_preview_id,
-    score: m.match_score,
-    offset_seconds: m.peak_offset_seconds ?? null,
-    tempo_factor: m.peak_tempo_factor ?? null,
+    preview_id: m.preview_id,
+    score: m.score,
+    offset_seconds: m.offset_seconds ?? null,
+    tempo_factor: m.tempo_factor ?? null,
   }))
-  const previewIds = values.map((v) => String(v.preview_id))
+  if (values.length === 0) return true
 
-  await BPromise.using(pg.getTransaction(), async (tx) => {
-    await tx.queryAsync(
-      // language=PostgreSQL
-      sql`-- persistSampleMatches: remove stale
-DELETE FROM user_notification_audio_sample_match
-WHERE user_notification_audio_sample_id = ${sampleId}
-  AND store__track_preview_id <> ALL (${previewIds}::BIGINT[])
-      `,
-    )
-
-    if (values.length === 0) return
-
-    await tx.queryAsync(
-      // language=PostgreSQL
-      sql`-- persistSampleMatches: upsert
+  await pg.queryAsync(
+    // language=PostgreSQL
+    sql`-- addSampleMatches
 WITH upserted AS (
   INSERT INTO user_notification_audio_sample_match (
     user_notification_audio_sample_id,
@@ -897,6 +620,7 @@ WITH upserted AS (
   FROM json_to_recordset(${JSON.stringify(values)}::json) AS rec (
     sample_id TEXT, preview_id TEXT, score TEXT, offset_seconds TEXT, tempo_factor TEXT
   )
+  WHERE EXISTS (SELECT 1 FROM store__track_preview p WHERE p.store__track_preview_id = rec.preview_id::BIGINT)
   ON CONFLICT (user_notification_audio_sample_id, store__track_preview_id) DO UPDATE
   SET user_notification_audio_sample_match_score          = EXCLUDED.user_notification_audio_sample_match_score,
       user_notification_audio_sample_match_threshold      = EXCLUDED.user_notification_audio_sample_match_threshold,
@@ -916,9 +640,9 @@ FROM upserted
   NATURAL JOIN store__track
 WHERE inserted
 ON CONFLICT DO NOTHING
-      `,
-    )
-  })
+    `,
+  )
+  return true
 }
 
 const MISLABELED_ENTITY_TYPES = ['artist', 'label']

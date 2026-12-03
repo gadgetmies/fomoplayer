@@ -19,7 +19,12 @@ const FIXTURES = [
 ]
 
 const REGRESSION_THRESHOLD = 0.008
-const MATCHER_OPTIONS = { threshold: REGRESSION_THRESHOLD, bucketSeconds: 0.5, peakBucketMin: 3, maxTempoDeviation: 0.08 }
+const MATCHER_OPTIONS = {
+  threshold: REGRESSION_THRESHOLD,
+  bucketSeconds: 0.5,
+  peakBucketMin: 3,
+  maxTempoDeviation: 0.08,
+}
 
 // Every fixture is both a preview and a sample.
 const seedAllFixtures = async () => {
@@ -51,7 +56,11 @@ test({
     setup: seedAllFixtures,
     teardown: ({ local }) => local.close(),
 
-    'mantra_rec returns mantra_full at rank 1 and mantra_preview at rank 2': async ({ match, sampleIds, previewIds }) => {
+    'mantra_rec returns mantra_full at rank 1 and mantra_preview at rank 2': async ({
+      match,
+      sampleIds,
+      previewIds,
+    }) => {
       const rows = await match(sampleIds.mantra_rec)
       assert.ok(rows.length >= 2, `expected at least 2 matches, got ${rows.length}`)
       assert.strictEqual(
@@ -69,7 +78,11 @@ test({
     // full and preview are both correct candidates for the same track; which
     // of the two wins flips with SAMPLE_MATCH_BUCKET_SECONDS (26 vs 29 at
     // 0.5 s, 11 vs 8 at 0.05 s), so only occupancy of the top 2 is binding.
-    'serious_sound_rec returns serious_sound_full and serious_sound_preview as the top 2': async ({ match, sampleIds, previewIds }) => {
+    'serious_sound_rec returns serious_sound_full and serious_sound_preview as the top 2': async ({
+      match,
+      sampleIds,
+      previewIds,
+    }) => {
       const rows = await match(sampleIds.serious_sound_rec)
       assert.ok(rows.length >= 2, `expected at least 2 matches, got ${rows.length}`)
       const ranks = [
@@ -103,7 +116,11 @@ test({
       )
     },
 
-    'cross-group: mantra_rec does not surface any serious_sound_* preview above threshold': async ({ match, sampleIds, previewIds }) => {
+    'cross-group: mantra_rec does not surface any serious_sound_* preview above threshold': async ({
+      match,
+      sampleIds,
+      previewIds,
+    }) => {
       const rows = await match(sampleIds.mantra_rec)
       for (const name of ['serious_sound_full', 'serious_sound_preview', 'serious_sound_rec']) {
         assert.strictEqual(
@@ -114,7 +131,11 @@ test({
       }
     },
 
-    'cross-group: serious_sound_rec does not surface any mantra_* preview above threshold': async ({ match, sampleIds, previewIds }) => {
+    'cross-group: serious_sound_rec does not surface any mantra_* preview above threshold': async ({
+      match,
+      sampleIds,
+      previewIds,
+    }) => {
       const rows = await match(sampleIds.serious_sound_rec)
       for (const name of ['mantra_full', 'mantra_preview', 'mantra_rec']) {
         assert.strictEqual(

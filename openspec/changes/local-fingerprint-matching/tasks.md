@@ -16,11 +16,11 @@
 
 ## 3. Backend
 
-- [ ] 3.1 Migration: fingerprint meta version columns replace the count columns (backfilled with today's version)
-- [ ] 3.2 Record endpoints take `{ id, version }`, reject a body with `fingerprints` (400); preview record still releases stored audio
-- [ ] 3.3 Add-only upload: `addSampleMatches` and `POST /api/admin/exact-match/audio-samples/:sampleId/matches` (404 for an unknown sample, unknown previews skipped)
-- [ ] 3.4 Remove `findExactMatchForSample`, `persistSampleMatches`, `queryFingerprintDiagnostics`, the match/diagnostics/bulk-scoring endpoints, `queryAudioSamplesWithFingerprint`, the `SAMPLE_MATCH_*` backend settings, the fingerprint tables in the user-query allowlist and `scripts/rescore-sample-matches.sql`; delete or rewrite their tests
-- [ ] 3.5 Backend tests for the record endpoints and the add-only upload (no displacement, repeated upload makes no second event, offset/tempo update keeps notified state, 404)
+- [x] 3.1 Migration: fingerprint meta version columns replace the count columns (backfilled with today's version)
+- [x] 3.2 Record endpoints take `{ id, version }`, reject a body with `fingerprints` (400); preview record still releases stored audio
+- [x] 3.3 Add-only upload: `addSampleMatches` and `POST /api/admin/exact-match/audio-samples/:sampleId/matches` (404 for an unknown sample, unknown previews skipped)
+- [x] 3.4 Remove `findExactMatchForSample`, `persistSampleMatches`, `queryFingerprintDiagnostics`, the match/diagnostics/bulk-scoring endpoints, `queryAudioSamplesWithFingerprint`, the `SAMPLE_MATCH_*` backend settings, the fingerprint tables in the user-query allowlist and `scripts/rescore-sample-matches.sql`; delete or rewrite their tests
+- [x] 3.5 Backend tests for the record endpoints and the add-only upload (no displacement, repeated upload makes no second event, offset/tempo update keeps notified state, 404)
 
 ## 4. Analyser workers
 

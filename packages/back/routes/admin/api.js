@@ -18,13 +18,10 @@ const {
   queryNotificationAudioSamplesWithoutEmbedding,
   upsertNotificationAudioSampleEmbedding,
   queryPreviewsWithoutFingerprint,
-  upsertPreviewFingerprints,
+  recordPreviewFingerprinted,
   queryAudioSamplesWithoutFingerprint,
-  upsertAudioSampleFingerprints,
-  findExactMatchForSample,
-  queryAudioSamplesWithFingerprint,
-  persistSampleMatches,
-  queryFingerprintDiagnostics,
+  recordAudioSampleFingerprinted,
+  addSampleMatches,
   getSuspectedDuplicates,
   mergeDuplicate,
   ignoreDuplicate,
@@ -223,43 +220,43 @@ router.get('/exact-match/previews/without-fingerprint', async ({ query: { limit,
   res.send(previews)
 })
 
-// Stores fingerprints the analyser uploads. The request timeout (routes/shared/request-timeout.js) can answer the
-// analyser before a large upload is stored, while the store goes on; the handler then must not answer a second time.
-// It logs a warning when the fingerprints were stored after the timeout, and an error whenever storing fails.
-const storeFingerprintsHandler =
-  ({ idField, label, store, afterStore = async () => {}, log = logger }) =>
-  async (req, res) => {
-    const { [idField]: id, fingerprints } = req.body
+// Records that the analyser fingerprinted a preview or sample, and with which
+// fingerprinter. The fingerprints themselves stay in the analyser's local
+// fingerprint database; a body carrying them comes from an analyser that
+// predates that and is refused, so it fails loudly instead of losing them.
+const recordFingerprintedHandler =
+  ({ idField, label, record, afterRecord = async () => {}, log = logger }) =>
+  async ({ body }, res) => {
+    const { [idField]: id, version, fingerprints } = body || {}
+    if (fingerprints !== undefined) {
+      return res.status(400).send({
+        error: "Fingerprints are stored in the analyser's local fingerprint database; send { id, version } only",
+      })
+    }
+    if (!Number.isInteger(Number(id)) || typeof version !== 'string' || version === '') {
+      return res.status(400).send({ error: `${idField} (integer) and version (string) are required` })
+    }
     try {
-      await store(id, fingerprints)
-      await afterStore(id)
+      await record(id, version)
+      await afterRecord(id)
     } catch (error) {
-      log.error(`Storing ${label} fingerprints failed`, {
+      log.error(`Recording ${label} as fingerprinted failed`, {
         [idField]: id,
-        timedOut: Boolean(req.timedout),
         error: error.message,
         stack: error.stack,
       })
-      if (!req.timedout && !res.headersSent) res.status(500).send({ error: error.message })
-      return
-    }
-    if (req.timedout || res.headersSent) {
-      log.warn(`Stored ${label} fingerprints after the request timed out`, {
-        [idField]: id,
-        fingerprintCount: fingerprints?.length ?? 0,
-      })
-      return
+      return res.status(500).send({ error: error.message })
     }
     res.send({ success: true, [idField]: id })
   }
 
 router.post(
   '/exact-match/previews/fingerprints',
-  storeFingerprintsHandler({
+  recordFingerprintedHandler({
     idField: 'preview_id',
     label: 'preview',
-    store: upsertPreviewFingerprints,
-    afterStore: (previewId) => releasePreviewAudio([previewId]),
+    record: recordPreviewFingerprinted,
+    afterRecord: (previewId) => releasePreviewAudio([previewId]),
   }),
 )
 
@@ -270,118 +267,35 @@ router.get('/exact-match/audio-samples/without-fingerprint', async ({ query: { l
 
 router.post(
   '/exact-match/audio-samples/fingerprints',
-  storeFingerprintsHandler({ idField: 'sample_id', label: 'audio sample', store: upsertAudioSampleFingerprints }),
+  recordFingerprintedHandler({ idField: 'sample_id', label: 'audio sample', record: recordAudioSampleFingerprinted }),
 )
 
-// Factory so the handler can be unit-tested with a stub diagnostics query.
-const fingerprintDiagnosticsHandler = (queryFn, log = logger) =>
-  async ({ query: { sampleId, previewId, bucketSeconds } }, res) => {
-    const sampleIdInt = parseInt(sampleId, 10)
-    const previewIdInt = parseInt(previewId, 10)
-    if (!Number.isInteger(sampleIdInt) || !Number.isInteger(previewIdInt)) {
-      return res.status(400).send({ error: 'sampleId and previewId required as integers' })
-    }
-    const opts = {}
-    if (bucketSeconds !== undefined) {
-      const b = parseFloat(bucketSeconds)
-      if (!Number.isFinite(b) || b <= 0) {
-        return res.status(400).send({ error: 'bucketSeconds must be a positive number' })
-      }
-      opts.bucketSeconds = b
+// Matches found by the analyser's local matcher (analyser/sample_matching.py).
+// Add only: stored matches are never removed (see addSampleMatches).
+const addSampleMatchesHandler =
+  ({ add = addSampleMatches, log = logger } = {}) =>
+  async ({ params: { sampleId }, body }, res) => {
+    const id = parseInt(sampleId, 10)
+    const { matches, threshold, bucket_seconds: bucketSeconds } = body || {}
+    if (
+      !Number.isInteger(id) ||
+      !Array.isArray(matches) ||
+      typeof threshold !== 'number' ||
+      typeof bucketSeconds !== 'number'
+    ) {
+      return res.status(400).send({ error: 'matches (array), threshold and bucket_seconds (numbers) are required' })
     }
     try {
-      const diagnostics = await queryFn(sampleIdInt, previewIdInt, opts)
-      res.send(diagnostics)
+      const found = await add(id, matches, threshold, bucketSeconds)
+      if (!found) return res.status(404).send({ error: `No audio sample ${id}` })
+      res.send({ success: true, sample_id: id, match_count: matches.length })
     } catch (error) {
-      log.error('Error computing fingerprint diagnostics', { error: error.message, stack: error.stack })
+      log.error('Adding sample matches failed', { sampleId: id, error: error.message, stack: error.stack })
       res.status(500).send({ error: error.message })
     }
   }
 
-router.get('/exact-match/diagnostics', fingerprintDiagnosticsHandler(queryFingerprintDiagnostics))
-
-router.get('/exact-match/audio-samples/:sampleId/match', async ({ params: { sampleId }, query: { threshold } }, res) => {
-  try {
-    const matchThreshold = threshold === undefined ? undefined : parseFloat(threshold)
-    const matches = await findExactMatchForSample(parseInt(sampleId, 10), matchThreshold)
-    res.send(matches)
-  } catch (error) {
-    logger.error('Error finding exact match', { error: error.message, stack: error.stack })
-    res.status(500).send({ error: error.message })
-  }
-})
-
-// Score one, many, or all samples with fingerprints, then persist each
-// sample's matches into user_notification_audio_sample_match via
-// persistSampleMatches (upsert per sample, stale rows removed). Iteration is
-// sequential server-side and best-effort: a single sample's failure is
-// caught, logged, and recorded in the response so the rest of the pass
-// still completes.
-const bulkScoreSamplesHandler =
-  ({
-    findExactMatch = findExactMatchForSample,
-    persistMatches = persistSampleMatches,
-    listSamples = queryAudioSamplesWithFingerprint,
-    cfg = config,
-    log = logger,
-  } = {}) =>
-  async ({ body }, res) => {
-    const requestedIds = body?.sample_ids
-    if (Array.isArray(requestedIds) && requestedIds.length === 0) {
-      return res.status(400).send({ error: 'sample_ids must be omitted or non-empty' })
-    }
-
-    const matchThreshold =
-      body?.threshold === undefined ? cfg.sampleMatchDefaultThreshold : parseFloat(body.threshold)
-    const bucketSeconds = cfg.sampleMatchBucketSeconds ?? 0.5
-
-    let sampleIds
-    try {
-      if (Array.isArray(requestedIds)) {
-        sampleIds = requestedIds.map((id) => parseInt(id, 10))
-      } else {
-        const samples = await listSamples()
-        // queryAudioSamplesWithFingerprint returns id as a string (BIGINT via
-        // NATURAL JOIN); normalise to integer so response sample_ids match the
-        // spec ("sample_id": <int>) regardless of how the list was resolved.
-        sampleIds = samples.map((s) => parseInt(s.id, 10))
-      }
-    } catch (error) {
-      log.error('Error resolving sample list for bulk scoring', {
-        error: error.message,
-        stack: error.stack,
-      })
-      return res.status(500).send({ error: error.message })
-    }
-
-    const results = []
-    let okCount = 0
-    let failCount = 0
-    for (const sampleId of sampleIds) {
-      try {
-        const matches = await findExactMatch(sampleId, matchThreshold)
-        await persistMatches(sampleId, matches, matchThreshold, bucketSeconds)
-        okCount += 1
-        results.push({
-          sample_id: sampleId,
-          status: 'ok',
-          match_count: matches.length,
-          top_score: matches.length > 0 ? matches[0].match_score : null,
-        })
-      } catch (error) {
-        failCount += 1
-        log.error('Error scoring sample in bulk endpoint', {
-          sampleId,
-          error: error.message,
-          stack: error.stack,
-        })
-        results.push({ sample_id: sampleId, status: 'error', error: error.message })
-      }
-    }
-    res.send({ ok_count: okCount, fail_count: failCount, results })
-  }
-
-router.post('/exact-match/audio-samples/matches', bulkScoreSamplesHandler())
+router.post('/exact-match/audio-samples/:sampleId/matches', addSampleMatchesHandler())
 
 router.get('/duplicates/:type', async ({ params: { type } }, res) => {
   res.send(await getSuspectedDuplicates(type))
@@ -493,7 +407,6 @@ router.post('/tracks/:trackId/credits/remove', async ({ params: { trackId }, bod
 })
 
 module.exports = router
-module.exports.fingerprintDiagnosticsHandler = fingerprintDiagnosticsHandler
-module.exports.bulkScoreSamplesHandler = bulkScoreSamplesHandler
-module.exports.storeFingerprintsHandler = storeFingerprintsHandler
+module.exports.recordFingerprintedHandler = recordFingerprintedHandler
+module.exports.addSampleMatchesHandler = addSampleMatchesHandler
 module.exports.setJobEnabledHandler = setJobEnabledHandler

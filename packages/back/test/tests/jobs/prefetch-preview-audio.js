@@ -134,8 +134,8 @@ const isMissing = async (previewId) =>
 
 const addFingerprint = (previewId) =>
   pg.queryAsync(
-    sql`INSERT INTO store__track_preview_fingerprint_meta (store__track_preview_id, store__track_preview_fingerprint_count)
-        VALUES (${previewId}, 10)`,
+    sql`INSERT INTO store__track_preview_fingerprint_meta (store__track_preview_id, store__track_preview_fingerprint_version)
+        VALUES (${previewId}, 'test')`,
   )
 const addEmbedding = (previewId) =>
   pg.queryAsync(
