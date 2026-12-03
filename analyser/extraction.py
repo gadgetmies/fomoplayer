@@ -272,6 +272,13 @@ PANAKO_CONFIG_ARGS = (
     'PANAKO_STORAGE=FILE',
 )
 
+# Names the fingerprinter whose hashes are stored: production records it per
+# preview and sample. Change it whenever a setting that changes the hashes
+# changes (the Panako version, PANAKO_CONFIG_ARGS' strategy, or the sample
+# rate and time resolution that blocks_to_seconds assumes); previews then need
+# fingerprinting again, from the stores, for matching to stay comparable.
+FINGERPRINTER_VERSION = 'panako-2.1;STRATEGY=PANAKO;16000/128'
+
 PANAKO_STORE_EXTRA_ARGS = (
     'CHECK_DUPLICATE_FILE_NAMES=FALSE',
 )
