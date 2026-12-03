@@ -117,13 +117,14 @@ machine (the owner's laptop), and production to receive only the results:
   `user_notification_audio_sample_fingerprint_version` (`text`). Existing rows
   get the version string of today's fingerprinter. A row means "fingerprinted
   by that version", including previews where Panako found nothing.
-- **Queue by version.** The analyser sends its fingerprinter version with the
-  queue requests (as it already sends `model` for embeddings); a preview or
-  sample needs fingerprinting when it has no meta row with that version. A
-  version change therefore re-queues everything, which is intended: the local
-  fingerprints must then be rebuilt. The audio-release condition
-  (`analysedCondition` in `routes/admin/preview-audio.js`) keeps checking only
-  that a meta row exists.
+- **The version is a record, not a queue key (builder's call after review).**
+  A preview or sample still needs fingerprinting when it has no meta row, as
+  today; the queues, the audio prefetch and the audio release
+  (`analysedCondition` in `routes/admin/preview-audio.js`) do not look at the
+  version. Preview audio is deleted after analysis, so re-fingerprinting after
+  a fingerprinter change means downloading from the stores again; that stays a
+  manual run (`analyse_all.sh --previews --direct-download` on previews whose
+  version is old), not an automatic re-queue.
 - **Record endpoints.** `POST /api/admin/exact-match/previews/fingerprints` and
   `/audio-samples/fingerprints` take `{ id, version }` and no fingerprints:
   they upsert the meta row and, for previews, release the stored audio as
@@ -170,17 +171,21 @@ machine (the owner's laptop), and production to receive only the results:
   tempo-factor grid (`tempoFactorGrid`), sample statistics, and the same
   two-stage SQL with the same tie-breaks and limits, with settings from the
   analyser's configuration using today's production values as defaults.
-- **Incremental matching.**
-  - *New previews:* the local database keeps a record of which previews have
-    been matched. A matching pass takes the unmatched previews, runs Stage 1
-    restricted to them for every sample, merges the results with the sample's
-    current local match set, keeps the top results by the matcher's order,
-    and uploads the sample's full set when it changed. It runs after every
-    batch of new previews and on demand.
-  - *New sample:* once a sample's fingerprints are stored locally, a full match
-    against all previews runs, and the result is uploaded.
-  - The local database keeps each sample's current match set, so uploads are
-    always complete sets.
+- **Incremental matching gives exactly the full result (builder's call after
+  review).** Stage 1's hash-overlap count is per preview, and Stage 2 scores
+  each candidate on its own, so the local database keeps, per sample, its
+  current Stage 1 candidates (the top 100 by shared hashes, with their counts
+  and Stage 2 results), not only the matches.
+  - *New previews:* the local database records which previews have been
+    matched. A pass runs Stage 1 for every sample restricted to the unmatched
+    previews, merges them into the sample's candidates, keeps the top 100,
+    scores the new ones in Stage 2, and takes the top results as the full
+    matcher would. It runs after every batch of new previews and on demand.
+  - *New sample:* once its fingerprints are stored locally, a full match
+    against all previews fills its candidates.
+  - Ties at the 100-candidate cut are broken by preview id in both matchers
+    (today the order of tied previews is undefined), so incremental and full
+    runs agree. The parity test also checks incremental against full.
 - **Covering index** `(hash) INCLUDE (store__track_preview_id, position)` on
   the local fingerprint table, so full matches of new samples take seconds to
   a few minutes instead of up to 14 minutes.
@@ -216,6 +221,12 @@ factor, offset and Stage 1 ratio.
 4. Then apply the drop migration in production (owner's go-ahead in the
    session; it is not reversible from production data).
 
+## Open with the owner
+
+- Whether a match, once found, may later disappear when ten better matches
+  for the same sample arrive (today's top-10 limit), and so whether the first
+  full match at switch-over may remove any of today's 14 matches.
+
 ## Accepted risk
 
 After the drop, the local database is the only copy of the preview
@@ -234,5 +245,3 @@ then. The owner chose this over a bucket backup.
 - Whether the Python port reads the SQL from a file shared with the
   JavaScript matcher, or holds its own copy checked by the parity test.
 - Whether the covering index replaces the plain hash index.
-- How `analysis_progress.py` and `drain_bandcamp.sh`, which read the meta
-  table in production, treat the version.
