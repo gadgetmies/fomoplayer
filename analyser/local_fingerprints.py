@@ -100,7 +100,7 @@ def _fingerprint_payload(fingerprints):
 
 def store_preview(conn, preview, fingerprints, version):
     """Store one preview's fingerprints, replacing earlier ones, in one
-    transaction. `preview` carries id, store_track_id, track_id, store_id.
+    transaction. `preview` carries id, store__track_id, track_id, store_id.
     The preview is left unmatched, and any candidates it had are dropped, so
     the next pass over new previews matches it afresh."""
     preview_id = preview['id']
@@ -111,7 +111,7 @@ def store_preview(conn, preview, fingerprints, version):
                ON CONFLICT (store__track_preview_id) DO UPDATE
                  SET store__track_id = EXCLUDED.store__track_id, track_id = EXCLUDED.track_id,
                      store_id = EXCLUDED.store_id""",
-            (preview_id, preview['store_track_id'], preview['track_id'], preview['store_id']))
+            (preview_id, preview['store__track_id'], preview['track_id'], preview['store_id']))
         cur.execute('DELETE FROM store__track_preview_fingerprint WHERE store__track_preview_id = %s',
                     (preview_id,))
         cur.execute(

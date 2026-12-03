@@ -14,6 +14,8 @@ import numpy as np
 import pytest
 
 import analysis_fakes
+import local_db_testing
+import local_fingerprints
 from analysis_fakes import Preview, StubBackend
 
 try:
@@ -26,6 +28,7 @@ ANALYSER_DIR = os.path.dirname(os.path.abspath(__file__))
 pytestmark = [
     pytest.mark.skipif(embedding is None, reason='track-embedding is not installed'),
     pytest.mark.skipif(not shutil.which('ffmpeg'), reason='ffmpeg is not installed'),
+    pytest.mark.skipif(local_db_testing.server_url() is None, reason='no Postgres for the local fingerprint database'),
 ]
 
 
@@ -36,7 +39,14 @@ def _mp3(path, seconds, colour='pink'):
 
 
 @pytest.fixture
-def env(tmp_path):
+def local():
+    schema = local_db_testing.LocalSchema()
+    yield schema
+    schema.close()
+
+
+@pytest.fixture
+def env(tmp_path, local):
     fakes = tmp_path / 'fakes'
     fakes.mkdir()
     analysis_fakes.write_fake_panako(str(fakes))
@@ -46,7 +56,7 @@ def env(tmp_path):
     work = tmp_path / 'work'
     work.mkdir()
     return {
-        'tmp': tmp_path, 'uploads': uploads, 'work': work, 'panako_log': tmp_path / 'panako.log',
+        'tmp': tmp_path, 'uploads': uploads, 'work': work, 'panako_log': tmp_path / 'panako.log', 'local': local,
         'vars': dict(os.environ,
                      PATH=f"{fakes}{os.pathsep}{os.environ['PATH']}",
                      PYTHONPATH=os.pathsep.join([str(fakes), ANALYSER_DIR]),
@@ -55,6 +65,7 @@ def env(tmp_path):
                      WAVEFORM_STORAGE_BUCKET_NAME='waveforms', WAVEFORM_STORAGE_BUCKET_ACCESS_KEY='k',
                      WAVEFORM_STORAGE_BUCKET_SECRET_KEY='s', PREVIEW_MAX_DURATION_S='3',
                      ANALYSER_REPORT_INTERVAL_S='1',
+                     LOCAL_FINGERPRINT_DATABASE_URL=local.url_with_schema, SAMPLE_MATCH_DEFAULT_THRESHOLD='0.008',
                      NO_PROXY='127.0.0.1', no_proxy='127.0.0.1'),
     }
 
@@ -66,6 +77,11 @@ def _run(env, backend, *args):
         cwd=str(env['tmp']), capture_output=True, text=True, timeout=300,
         env=dict(env['vars'], FOMOPLAYER_API_URL=backend.api_url))
     return result, result.stdout + result.stderr
+
+
+def local_fingerprints_version():
+    import extraction
+    return extraction.FINGERPRINTER_VERSION
 
 
 def _cosine(a, b):
@@ -91,8 +107,12 @@ def test_each_preview_is_downloaded_once_and_gets_only_the_analyses_it_needs(env
     assert backend.downloads == {4: 1, 3: 1, 2: 1, 1: 1}
 
     # Fingerprints for 4 and 3 only, read up to the 3 s cap (the stand-in
-    # writes ten per second of audio it is given).
-    assert sorted((p['preview_id'], p['count']) for p in backend.posts['fingerprints']) == [(3, 30), (4, 30)]
+    # writes ten per second of audio it is given), stored locally; production
+    # gets only the record with the fingerprinter version.
+    assert sorted(env['local'].query(
+        'SELECT store__track_preview_id, COUNT(*) FROM store__track_preview_fingerprint GROUP BY 1')) == [(3, 30), (4, 30)]
+    assert sorted((p['preview_id'], p['version']) for p in backend.posts['fingerprints']) == [
+        (3, local_fingerprints_version()), (4, local_fingerprints_version())]
 
     analysed = [e for body in backend.posts['analyse'] for e in body]
     assert sorted(e['id'] for e in analysed if 'embeddings' in e) == [3, 4]
@@ -304,3 +324,44 @@ def test_leftovers_of_a_killed_worker_are_deleted_on_start(env):
         backend.close()
     assert result.returncode == 2, output
     assert sorted(os.listdir(work)) == ['notes.txt']
+
+
+def test_new_previews_are_matched_against_the_samples_and_matches_uploaded(env):
+    """A sample stored locally gets its matches uploaded after the worker
+    stores previews holding the same fingerprints."""
+    tmp = env['tmp']
+    audio = _mp3(tmp / 'a.mp3', 4)
+    # The stand-in writes hash 1000 + i at block i * 4 for each tenth of a
+    # second; positions are stored in seconds, as read_tdb_file gives them.
+    import extraction
+    sample = [{'hash': 1000 + i, 'position': extraction.blocks_to_seconds(i * 4), 'f1': i % 128} for i in range(30)]
+    local_fingerprints.store_sample(env['local'].conn, 77, sample, 'test')
+    backend = StubBackend([Preview(i, i, 'Beatport', audio, embedding=True) for i in (2, 1)])
+    try:
+        result, output = _run(env, backend)
+    finally:
+        backend.close()
+    assert result.returncode == 0, output
+    uploads = backend.posts['matches']
+    assert [u['sample_id'] for u in uploads] == [77], output
+    assert sorted(m['preview_id'] for m in uploads[0]['matches']) == [1, 2]
+    assert uploads[0]['threshold'] == 0.008
+    assert env['local'].query(
+        'SELECT COUNT(*) FROM store__track_preview_fingerprint_meta '
+        'WHERE store__track_preview_fingerprint_matched_at IS NULL') == [(0,)]
+
+
+def test_an_unreachable_local_database_stops_the_worker_before_any_download(env):
+    tmp = env['tmp']
+    backend = StubBackend([Preview(1, 1, 'Beatport', _mp3(tmp / 'a.mp3', 2))])
+    try:
+        result = subprocess.run(
+            [sys.executable, os.path.join(ANALYSER_DIR, 'analyse_previews.py'), '--work-dir', str(env['work'])],
+            cwd=str(tmp), capture_output=True, text=True, timeout=120,
+            env=dict(env['vars'], FOMOPLAYER_API_URL=backend.api_url,
+                     LOCAL_FINGERPRINT_DATABASE_URL='postgresql://127.0.0.1:1/none'))
+    finally:
+        backend.close()
+    assert result.returncode == 1
+    assert 'LOCAL_FINGERPRINT_DATABASE_URL' in result.stdout + result.stderr
+    assert backend.downloads == {}

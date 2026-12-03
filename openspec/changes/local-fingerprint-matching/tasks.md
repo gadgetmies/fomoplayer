@@ -24,11 +24,11 @@
 
 ## 4. Analyser workers
 
-- [ ] 4.1 Combined worker: the upload thread becomes a store thread (local store, then record); drop `.upload_lock` use and `--max-queued-uploads`; run a matching pass every `--match-every` stored previews and when the queue empties
-- [ ] 4.2 `panako_processor.py --previews`: store locally and record; `--score-after` runs local matching passes
-- [ ] 4.3 `panako_processor.py --audio-samples`: store the sample locally, record it, fully match it and upload; delete local data of a sample the backend no longer knows
-- [ ] 4.4 Update `analysis_fakes.py` (record endpoints, match uploads) and the analyser tests that covered uploads
-- [ ] 4.5 Delete `run_fingerprint_and_report.py`, `rescore_loop.sh` and their test; point `analyser/eval` parity test at the local matcher; update `analyser/README.md` (local database, setup, start command, matching commands)
+- [x] 4.1 Combined worker: the upload thread becomes a store thread (local store, then record); drop `.upload_lock` use (`--max-queued-uploads` stays as the memory bound on fingerprints waiting to be stored); run a matching pass every `--match-every` stored previews and when the queue empties
+- [x] 4.2 `panako_processor.py --previews`: store locally and record; `--score-after` runs local matching passes
+- [x] 4.3 `panako_processor.py --audio-samples`: store the sample locally, record it, fully match it and upload; delete local data of a sample the backend no longer knows
+- [x] 4.4 Update `analysis_fakes.py` (record endpoints, match uploads) and the analyser tests that covered uploads
+- [x] 4.5 Delete `run_fingerprint_and_report.py`, `rescore_loop.sh` and their test; point `analyser/eval` parity test at the local matcher; update `analyser/README.md` (local database, setup, start command, matching commands)
 
 ## 5. DJ-set tools
 

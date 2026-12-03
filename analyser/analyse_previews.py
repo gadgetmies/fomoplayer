@@ -12,13 +12,18 @@ those analyses at the same time on the one WAV:
 - waveform: one process (matplotlib and the bucket client live there);
 - fingerprints: `--fingerprint-workers` processes, each taking the WAVs that
   are ready, up to `--fingerprint-chunk`, into one Panako run. They return
-  the fingerprints, and one upload thread here sends them to the backend one
-  at a time (uploads are slow: each row is a random read of the backend's
-  hash index), so a preview's WAV and in-flight slot are released when
-  Panako is done, not when its upload is. At most
-  `--max-fingerprint-in-flight` slots go to previews that need a
-  fingerprint; the others go to previews that need only an embedding or a
-  waveform, which then pass those waiting for slow uploads.
+  the fingerprints, and one store thread here writes them to the local
+  fingerprint database (local_fingerprints.py) and then records the preview
+  in production, so a preview's WAV and in-flight slot are released when
+  Panako is done. At most `--max-fingerprint-in-flight` slots go to previews
+  that need a fingerprint; the others go to previews that need only an
+  embedding or a waveform.
+- sample matching: after every `--match-every` stored previews, and when the
+  queue runs dry, the store thread matches the new previews against every
+  user audio sample (sample_matching.py) and uploads new matches.
+
+The local fingerprint database must be running and SAMPLE_MATCH_DEFAULT_THRESHOLD
+set; otherwise the worker stops with a message before downloading anything.
 
 The stages are not run in lockstep: each works through previews at its own
 pace, and a preview's WAV is deleted once every stage that needs it is done.
@@ -28,7 +33,7 @@ workers, while new downloads wait whenever the WAVs on disk exceed
 
 Pausing: while the file named by ANALYSER_PAUSE_FILE exists (analyse_all.sh
 toggles it from tmux), no queue fetch, download or Panako run starts; the
-analyses already running and the queued uploads finish and are reported,
+analyses already running and the queued stores finish and are reported,
 then the worker idles with its models loaded until the file is removed. It
 writes `pausing: N running` or `paused` to `<file>.state` meanwhile.
 
@@ -61,6 +66,8 @@ from concurrent.futures.process import BrokenProcessPool
 import requests
 
 import analysis_stages
+import local_fingerprints
+import sample_matching
 from analysis_reports import post_analysis, post_with_fallback
 from audio_decode import to_wav
 from auth import auth_header, get_api_url, request_error, resolve_url
@@ -109,9 +116,13 @@ def parse_args(argv=None):
                     help="Most previews between download and deletion at once")
     ap.add_argument("--max-fingerprint-in-flight", type=int,
                     help="Most in-flight previews that need a fingerprint (default: half of --max-in-flight), "
-                         "so previews needing only other analyses are not stuck behind slow uploads")
+                         "so previews needing only other analyses are not held up by fingerprinting")
     ap.add_argument("--max-queued-uploads", type=int, default=8,
-                    help="No new Panako run starts while this many previews wait for their fingerprint upload")
+                    help="No new Panako run starts while this many previews wait for their fingerprints "
+                         "to be stored and recorded")
+    ap.add_argument("--match-every", type=int, default=50,
+                    help="Match new previews against the user audio samples after this many are stored "
+                         "(and whenever the queue runs dry)")
     ap.add_argument("--no-waveform", action="store_true",
                     help="Skip waveforms (when the WAVEFORM_STORAGE_* variables are not configured)")
     ap.add_argument("--work-dir", help="Where downloads and WAVs go (default: a temporary directory). "
@@ -180,9 +191,13 @@ class Analyser:
         self.downloads = ThreadPoolExecutor(max_workers=max(1, args.download_workers),
                                             thread_name_prefix='download')
         self.pools = {}
-        # One thread: uploads are serialised machine-wide by .upload_lock anyway.
-        self.uploads = ThreadPoolExecutor(max_workers=1, thread_name_prefix='upload')
-        self.uploading = set()        # ids whose fingerprints are queued for or being uploaded
+        # One thread stores fingerprints locally, records them in production
+        # and runs the matching passes, so they share one database connection.
+        self.uploads = ThreadPoolExecutor(max_workers=1, thread_name_prefix='store')
+        self.uploading = set()        # ids whose fingerprints are queued for or being stored
+        self.match_settings = getattr(args, 'match_settings', None)
+        self.stored_since_match = 0
+        self.matching = False
         self.seq = itertools.count()
         self.pending = deque()        # Items waiting for a download
         self.active = {}              # id -> Item, from download start until its WAV is deleted
@@ -439,19 +454,50 @@ class Analyser:
                 self.retry_later(item)
             else:
                 self.uploading.add(item.id)
-                self.submit('upload', [item], self.uploads, analysis_stages.upload_fingerprints,
-                            item.id, result['fingerprints'])
+                self.submit('upload', [item], self.uploads, analysis_stages.store_fingerprints,
+                            item.preview, result['fingerprints'])
 
     def on_uploaded(self, item, future):
         self.uploading.discard(item.id)
         try:
             future.result()
+        except local_fingerprints.LocalFingerprintsError as e:
+            log(f"Stopping: {e}")
+            self.report()
+            raise SystemExit(1)
         except Exception as e:
             # Stays queued in the backend; tried again after RETRY_AFTER_S.
-            log(f"Uploading fingerprints of preview {item.id} failed: {e}")
+            log(f"Storing fingerprints of preview {item.id} failed: {e}")
             self.retry_later(item)
             return
         self.stats[FINGERPRINT] += 1
+        self.stored_since_match += 1
+
+    def maybe_match(self, force=False):
+        """Start a matching pass on the store thread when enough previews were
+        stored since the last one (or any, with force). Returns True if started."""
+        if self.matching or self.match_settings is None or self.stored_since_match == 0:
+            return False
+        if not force and self.stored_since_match < self.args.match_every:
+            return False
+        self.matching = True
+        self.stored_since_match = 0
+        self.submit('match', [], self.uploads, analysis_stages.match_new_previews, self.match_settings)
+        return True
+
+    def on_matched(self, future):
+        self.matching = False
+        try:
+            matched, uploaded = future.result()
+        except local_fingerprints.LocalFingerprintsError as e:
+            log(f"Stopping: {e}")
+            self.report()
+            raise SystemExit(1)
+        except Exception as e:
+            # The results stay pending locally and are uploaded by the next pass.
+            log(f"Sample matching failed: {e}")
+            return
+        log(f"Matched {matched} new preview(s) against the samples; uploaded matches of {uploaded} sample(s)")
 
     def stage_done(self, item, stage):
         item.pending.discard(stage)
@@ -471,6 +517,9 @@ class Analyser:
                 continue
             if kind == 'upload':
                 self.on_uploaded(items[0], future)
+                continue
+            if kind == 'match':
+                self.on_matched(future)
                 continue
             if kind == EMBEDDING:
                 self.on_embedding(items[0], future)
@@ -508,6 +557,9 @@ class Analyser:
                 self.fetch()
             self.start_downloads()
             self.dispatch_fingerprints()
+            self.maybe_match()
+            if not self.busy() and self.maybe_match(force=True):
+                continue
             if not self.busy():
                 self.report()
                 log(f"Analysed {self.done} preview(s): {self.stats}")
@@ -528,14 +580,14 @@ class Analyser:
             if time.monotonic() - self.last_report >= REPORT_INTERVAL_S:
                 self.report()
                 log(f"Progress: {self.done} preview(s) done, {len(self.active)} in flight, "
-                    f"{len(self.uploading)} awaiting upload, "
+                    f"{len(self.uploading)} awaiting store, "
                     f"{self.decoded_bytes / 1e6:.0f} MB decoded on disk, {self.stats}")
 
     def close(self):
         self.downloads.shutdown(wait=True, cancel_futures=True)
         for pool in self.pools.values():
             pool.shutdown(wait=True, cancel_futures=True)
-        # Queued uploads are dropped: those previews stay queued in the backend.
+        # Queued stores are dropped: those previews stay queued in the backend.
         self.uploads.shutdown(wait=True, cancel_futures=True)
 
 
@@ -554,9 +606,24 @@ def remove_leftovers(work_dir):
     return removed
 
 
+def check_local_matching(args):
+    """Fail before any download when fingerprints could not be stored or
+    matched. Returns an error message or None, and sets args.match_settings."""
+    try:
+        args.match_settings = sample_matching.Settings.from_env()
+        local_fingerprints.connect().close()
+    except (sample_matching.MatchingError, local_fingerprints.LocalFingerprintsError) as e:
+        return str(e)
+    return None
+
+
 def main(argv=None):
     args = parse_args(argv)
     log("Starting")
+    error = check_local_matching(args)
+    if error:
+        log(f"Cannot start: {error}")
+        return 1
     work_dir_context = tempfile.TemporaryDirectory(prefix='analyse_previews_') if not args.work_dir else None
     work_dir = args.work_dir or work_dir_context.name
     os.makedirs(work_dir, exist_ok=True)

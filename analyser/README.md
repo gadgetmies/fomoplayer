@@ -102,6 +102,51 @@ stores as before, e.g. against a local backend without the job. Against
 a backend without the job the workers fall back to downloading from the
 stores on their own, because no `audio_url` is served.
 
+## Local fingerprint database and sample matching
+
+Preview and sample fingerprints live only in a Postgres on this machine,
+not in production. Production keeps one row per preview and per sample
+saying it was fingerprinted and by which fingerprinter
+(`extraction.FINGERPRINTER_VERSION`), and the sample matches the analyser
+uploads. Matching runs here (`sample_matching.py`, a Python copy of the
+backend's `fingerprint-matching.js`, checked against the same golden file
+`packages/back/test/fixtures/sample-matching/matcher-parity.json`).
+
+- **Where:** `LOCAL_FINGERPRINT_DATABASE_URL`, default
+  `postgresql://localhost:55451/fomoplayer_fingerprints` (the cluster in
+  `/Volumes/DJ/fomoplayer-fingerprints/pg`). It does not start by itself;
+  after a reboot:
+
+  ```bash
+  /opt/homebrew/opt/postgresql@17/bin/pg_ctl -D /Volumes/DJ/fomoplayer-fingerprints/pg \
+    -l /Volumes/DJ/fomoplayer-fingerprints/server.log -o "-p 55451" start
+  ```
+
+- **Schema:** `local_fingerprints.sql`. Create or update it with
+  `python local_fingerprints.py --setup` with the analyser paused (on the
+  full database the covering hash index takes hours to build).
+- **Settings** (in `analyser/.env`): `SAMPLE_MATCH_DEFAULT_THRESHOLD` is
+  required (production used `0.008`); `SAMPLE_MATCH_BUCKET_SECONDS` (0.5),
+  `SAMPLE_MATCH_PEAK_BUCKET_MIN` (3) and `SAMPLE_MATCH_MAX_TEMPO_DEVIATION`
+  (0.08) are optional.
+- The workers check the database and the threshold before downloading
+  anything and stop with a message when either is missing. A failed local
+  write also stops them: production never records a preview whose
+  fingerprints are not stored here.
+
+Matching is incremental: new previews are matched against every sample
+(the combined worker does this every `--match-every` stored previews and
+when its queue runs dry), and a new sample against every preview. Each
+sample keeps its best 100 Stage 1 candidates locally, so the incremental
+results equal a full match. Only samples whose matches changed are
+uploaded, and production only adds matches, never removes them.
+
+```bash
+python sample_matching.py --pending          # match new previews, upload changed samples
+python sample_matching.py --sample 14        # fully match one sample and upload it
+python sample_matching.py --all --no-upload  # rematch every sample, upload nothing
+```
+
 ## Running all workers under one tmux session
 
 `analyse_all.sh` is the recommended driver for keeping every analyser
@@ -252,19 +297,18 @@ The analyses run at the same time, each at its own pace, not in lockstep:
   process takes every WAV ready for fingerprinting, up to
   `--fingerprint-chunk` (default 8), into one Panako run, so Java starts
   once per chunk; when fingerprinting falls behind, its chunks fill up.
-  The processes return the fingerprints, and one upload thread in the
-  coordinator sends them to the backend, one preview at a time (under
-  `.upload_lock`, shared with the other workers). Uploads are the slow
-  part: each fingerprint row costs a random read of the backend's 7 GB
-  hash index (2–18 s per preview, measured 2026-11-23), so a preview's WAV
-  and in-flight slot are released when Panako is done, not when its upload
-  is. No new Panako run starts while `--max-queued-uploads` previews
-  (default 8) wait for their upload, and at most
-  `--max-fingerprint-in-flight` slots (default half of `--max-in-flight`)
-  go to previews that need a fingerprint. The other slots go to previews
-  that need only an embedding or a waveform, so those pass the ones
-  waiting for uploads: the run takes about as long as the slower of
-  uploads and embeddings, not their sum.
+  The processes return the fingerprints, and one store thread in the
+  coordinator writes them to the local fingerprint database and then
+  records the preview in production, so a preview's WAV and in-flight
+  slot are released when Panako is done. No new Panako run starts while
+  `--max-queued-uploads` previews (default 8) wait to be stored, and at
+  most `--max-fingerprint-in-flight` slots (default half of
+  `--max-in-flight`) go to previews that need a fingerprint. The other
+  slots go to previews that need only an embedding or a waveform.
+- sample matching: after every `--match-every` stored previews (default
+  50), and when the queue runs dry, the store thread matches the new
+  previews against every sample and uploads the samples whose matches
+  changed (see "Local fingerprint database and sample matching" above).
 
 A WAV is deleted as soon as every analysis that needs it is done. New
 downloads wait while more than `--max-in-flight` previews (default 16)
@@ -278,8 +322,8 @@ fingerprints still read at most `PREVIEW_MAX_DURATION_S` of it (the WAV
 is truncated, which gives the same samples as a capped decode).
 Embeddings, missing previews and waveforms are reported in batches at
 least every 30 s (one request each, resent entry by entry if it fails);
-fingerprints are uploaded per preview as before. A failed download,
-analysis or upload is retried after 10 minutes; a preview that fails to decode,
+fingerprints are stored and recorded per preview. A failed download,
+analysis or record is retried after 10 minutes; a preview that fails to decode,
 or whose waveform fails, three times is reported missing.
 
 | Flag | Effect |
@@ -289,13 +333,14 @@ or whose waveform fails, three times is reported missing.
 | `--download-workers N` | Parallel downloads and decodes (default 4). |
 | `--fingerprint-workers N`, `--fingerprint-chunk N` | See above. |
 | `--max-in-flight N`, `--max-decoded-mb MB` | Disk bound, see above. |
-| `--max-queued-uploads N` | Memory bound on fingerprints waiting for upload, see above (default 8). |
+| `--max-queued-uploads N` | Memory bound on fingerprints waiting to be stored, see above (default 8). |
+| `--match-every N` | Match new previews against the samples after this many are stored (default 50), see above. |
 | `--max-fingerprint-in-flight N` | Slots for previews that need a fingerprint, see above (default half of `--max-in-flight`). |
 | `--no-waveform` | Skip waveforms. |
 | `--work-dir DIR` | Where downloads and WAVs go (default a temporary directory). On start the worker deletes the `preview_*.mp3`, `preview_*.wav` and `waveform_*.png` a killed run left there. `analyse_all.sh` passes `analyser/work/<session>`, so a restarted window does not leave up to `--max-decoded-mb` behind; don't share one folder between two workers. |
 
-It does not handle `--direct-download`, Bandcamp stream lookups, audio
-samples or `--score-after`: use the separate workers for those.
+It does not handle `--direct-download`, Bandcamp stream lookups or audio
+samples: use the separate workers for those.
 
 `bench_preview_workers.py` runs the separate workers and the combined one
 on the same generated previews against a stub backend and prints the
@@ -341,44 +386,21 @@ pass:
 `tmux` is a hard runtime dependency on the analyser host (install via
 `brew install tmux` or `apt install tmux`).
 
-### Interleaved sample scoring during preview fingerprinting
+### Sample matching in the separate fingerprint worker
 
-`panako_processor.py --previews` can be configured to pause after every
-N successfully fingerprinted previews and run sample matching across
-every sample that has fingerprints — useful for smoke-testing that the
-freshly extracted preview corpus is actually matchable against known
-samples. Pass `--score-after N`:
-
-```bash
-# Fingerprint 2000 previews per invocation, score every 1000:
-python panako_processor.py --previews -b 2000 --score-after 1000
-```
-
-The scoring pass issues one
-`POST /admin/exact-match/audio-samples/matches` with no body, which
-tells the server to score every sample with fingerprints. The server
-iterates samples sequentially, calls `findExactMatchForSample` and
-persists each sample's matches into
-`user_notification_audio_sample_match`; the response is a per-sample
-summary the worker prints. A 404 means the endpoint is not deployed
-yet — the worker logs a clear message and skips the scoring pass.
-
-Results are persisted to `user_notification_audio_sample_match`
-server-side; inspect via `fomoplayer query` or the user-facing
-Settings page after a scoring pass.
-
-**Gotcha — counter is per-invocation.** The counter resets on every
-worker invocation (i.e. every batch under `analyse_all.sh`). So with
-`--batch-size 10 --score-after 1000`, scoring never fires (10 < 1000
-per invocation). To use scoring effectively, set
-`--batch-size >= --score-after` or run `panako_processor.py` directly
-with a large batch. From the orchestrator:
+`panako_processor.py --previews --score-after N` runs a local matching
+pass (new previews against every sample, then upload of the samples whose
+matches changed) after every N stored previews of the invocation and at
+the end of the batch. `--score-after 0` leaves the new previews for a
+later pass (`python sample_matching.py --pending`, or the combined
+worker). `panako_processor.py --audio-samples` stores each sample
+locally, records it in production, matches it against every preview and
+uploads its matches.
 
 ```bash
-./analyse_all.sh --previews --batch-size 2000 --score-after 1000
+python panako_processor.py --previews -b 200 --score-after 100
+python panako_processor.py --audio-samples -b 5
 ```
-
-Set `--score-after 0` to disable.
 
 ### Backward compatibility
 
@@ -584,22 +606,17 @@ for machine-readable output, and `--bucket-seconds` / `--peak-multiplier`
 to tune the heuristic.
 
 If `debug_match.py` shows healthy overlap and a clean Δt peak for a
-pair but the backend matcher still doesn't surface the match, hit the
-backend diagnostics endpoint to compare local extraction against what
-the database actually has:
+pair but matching still doesn't surface it, rematch the sample against
+the local fingerprint database without uploading, and read its log line
+(hash count, candidates, best scores):
 
-```
-GET /api/admin/exact-match/diagnostics?sampleId=<id>&previewId=<id>
+```bash
+python sample_matching.py --sample <id> --no-upload
 ```
 
-The response includes the per-side hash counts, intersection sizes,
-Jaccard / containment, the top 20 offset-histogram buckets, and
-`currentScorerWouldReturn` — the score `findExactMatchForSample` would
-emit for this pair at the supplied or default threshold. Disagreement
-between local CLI and backend diagnostics means the upload / storage
-stage corrupted or dropped fingerprints; agreement means the bug is
-in the scoring SQL (compare `currentScorerWouldReturn` to the
-threshold).
+To compare a pair's Stage 2 peak with the eval scorer, run
+`EVAL_PARITY_PAIRS="<sample>:<preview>" python -m pytest
+eval/test_scorer.py::test_parity_on_the_local_fingerprint_database`.
 
 ### Sample-matching fix history (2026-05-24)
 

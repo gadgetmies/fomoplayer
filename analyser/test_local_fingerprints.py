@@ -10,7 +10,7 @@ def fps(n, offset=0):
     return [{'hash': 10**15 + offset + i, 'position': i * 0.008, 'f1': i % 100} for i in range(n)]
 
 
-PREVIEW = {'id': 7, 'store_track_id': 70, 'track_id': 700, 'store_id': 1}
+PREVIEW = {'id': 7, 'store__track_id': 70, 'track_id': 700, 'store_id': 1}
 
 
 @unittest.skipUnless(server_url(), 'no Postgres: set LOCAL_FINGERPRINT_TEST_DATABASE_URL or install postgresql@17')

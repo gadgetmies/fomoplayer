@@ -30,7 +30,7 @@ def load(name):
 
 def preview(name):
     pid = PREVIEW_IDS[name]
-    return {'id': pid, 'store_track_id': pid, 'track_id': pid, 'store_id': 1}
+    return {'id': pid, 'store__track_id': pid, 'track_id': pid, 'store_id': 1}
 
 
 class TempoGridTest(unittest.TestCase):
@@ -112,7 +112,7 @@ class SampleMatchingTest(unittest.TestCase):
         same = [{'hash': h, 'position': 1.0, 'f1': 0} for h in range(1, 11)]
         with mock.patch.object(sample_matching, 'CANDIDATE_LIMIT', 2):
             for pid in (30, 20, 10):  # arrive highest id first, one pass each
-                local_fingerprints.store_preview(self.conn, {'id': pid, 'store_track_id': pid, 'track_id': pid,
+                local_fingerprints.store_preview(self.conn, {'id': pid, 'store__track_id': pid, 'track_id': pid,
                                                              'store_id': 1}, same, 'v')
                 sample_matching.match_new_previews(self.conn, SETTINGS)
             with self.conn.cursor() as cur:

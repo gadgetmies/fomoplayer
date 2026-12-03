@@ -117,7 +117,11 @@ def main():
         uploads = os.path.join(work, 'uploads')
         os.makedirs(uploads)
         items = dataset(work, args.previews, args.tracks)
+        # Fingerprints go to a throwaway local fingerprint database, never the real one.
+        import local_db_testing
+        local = local_db_testing.LocalSchema()
         env = dict(os.environ,
+                   LOCAL_FINGERPRINT_DATABASE_URL=local.url_with_schema, SAMPLE_MATCH_DEFAULT_THRESHOLD='0.008',
                    PATH=f"{fakes}{os.pathsep}{os.environ['PATH']}",
                    PYTHONPATH=os.pathsep.join([fakes, ANALYSER_DIR]),
                    FAKE_MINIO_DIR=uploads, FOMOPLAYER_API_KEY='fp_bench',
@@ -163,6 +167,7 @@ def main():
                 backend.close()
             print(f"{name:>9}: {elapsed:6.1f} s, {sum(backend.downloads.values())} downloads, "
                   f"peak audio on disk {sampler.peak / 1e6:.0f} MB", flush=True)
+        local.close()
     finally:
         shutil.rmtree(work, ignore_errors=True)
 

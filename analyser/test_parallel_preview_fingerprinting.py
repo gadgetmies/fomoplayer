@@ -140,19 +140,13 @@ def test_split_into_chunks_fewer_items_than_workers_has_no_empty_chunks():
 
 
 # ---------------------------------------------------------------------------
-# Regression: promoted helpers are shared, run_fingerprint still imports
+# Regression: helpers moved to extraction are re-exported
 # ---------------------------------------------------------------------------
-
-
-def test_run_fingerprint_and_report_uses_promoted_helpers():
-    import run_fingerprint_and_report as rfr
-    assert rfr._batched_panako_store is extraction._batched_panako_store
-    assert rfr._worker_cache_dir is extraction._worker_cache_dir
 
 
 def test_panako_processor_reexports_moved_names():
     assert pp.fingerprint_preview_subbatch is extraction.fingerprint_preview_subbatch
-    assert pp.upload_preview_fingerprints is extraction.upload_preview_fingerprints
+    assert pp.store_preview_fingerprints is extraction.store_preview_fingerprints
     assert pp._batched_panako_store is extraction._batched_panako_store
     assert pp._worker_cache_dir is extraction._worker_cache_dir
 
@@ -194,17 +188,16 @@ def test_batched_panako_store_distinct_cache_dirs_are_isolated():
 @panako_required
 def test_fingerprint_preview_subbatch_isolates_one_bad_file(monkeypatch):
     """A sub-batch with one un-downloadable preview still fingerprints and
-    uploads the good ones; the bad one is reported with its id."""
+    stores the good ones; the bad one is reported with its id."""
     uploaded = {}
 
-    def fake_upload(preview_id, fingerprints):
-        uploaded[preview_id] = len(fingerprints)
-        return {'ok': True}
+    def fake_store(preview, fingerprints):
+        uploaded[preview['id']] = len(fingerprints)
 
-    # The worker resolves `upload_preview_fingerprints` as an extraction
-    # module global at call time, so patching it here intercepts the upload
-    # without touching the backend.
-    monkeypatch.setattr(extraction, 'upload_preview_fingerprints', fake_upload)
+    # The worker resolves `store_preview_fingerprints` as an extraction
+    # module global at call time, so patching it here intercepts the local
+    # store and the production record.
+    monkeypatch.setattr(extraction, 'store_preview_fingerprints', fake_store)
 
     good1 = DATA_DIR / 'mantra_preview.mp3'
     good2 = DATA_DIR / 'serious_sound_preview.mp3'
@@ -221,6 +214,6 @@ def test_fingerprint_preview_subbatch_isolates_one_bad_file(monkeypatch):
     assert by_id[102]['error'] is not None
     assert by_id[101]['error'] is None and by_id[101]['fp_count'] > 0
     assert by_id[103]['error'] is None and by_id[103]['fp_count'] > 0
-    # Only the good previews were uploaded.
+    # Only the good previews were stored.
     assert set(uploaded) == {101, 103}
     assert uploaded[101] > 0 and uploaded[103] > 0

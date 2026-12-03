@@ -83,6 +83,18 @@ class LocalSchema:
         self.conn = self.connect(check_schema=False)
         local_fingerprints.setup(self.conn, version)
 
+    @property
+    def url_with_schema(self):
+        """A LOCAL_FINGERPRINT_DATABASE_URL for a worker subprocess."""
+        return f"{self.url}{'&' if '?' in self.url else '?'}options=-csearch_path%3D{self.name}"
+
+    def query(self, sql, args=None):
+        with self.conn.cursor() as cur:
+            cur.execute(sql, args)
+            rows = cur.fetchall()
+        self.conn.commit()
+        return rows
+
     def connect(self, check_schema=True):
         return local_fingerprints.connect(self.url, check_schema=check_schema, options=self.options)
 

@@ -5,7 +5,9 @@ separate ones on the same data.
 
 - `StubBackend`: an HTTP server holding previews with stored audio and which
   analyses each has. It serves the combined queue and the three separate
-  queues from that one state, serves the audio, and records reports.
+  queues from that one state, serves the audio, and records reports: the
+  fingerprint records (`{preview_id, version}`; the fingerprints themselves
+  go to the local fingerprint database) and the sample match uploads.
 - `write_fake_panako(dir)`: a `panako` command that writes `.tdb` files with
   ten fingerprints per second of the WAV it is given (so the duration cap is
   visible), optionally burning CPU per file like the real one.
@@ -50,11 +52,11 @@ class StubBackend:
         self.downloading = 0
         self.max_downloading = 0
         self.download_delay = 0
-        # A slow or failing fingerprint upload, like the production INSERT.
+        # A slow or failing fingerprint record in production.
         self.fingerprint_delay = 0
         self.fingerprint_status = 200
         self.events = []  # (time.monotonic(), 'download' | 'upload-start' | 'upload-end', preview_id)
-        self.posts = {'analyse': [], 'waveform': [], 'fingerprints': []}
+        self.posts = {'analyse': [], 'waveform': [], 'fingerprints': [], 'matches': []}
         backend = self
 
         class Handler(BaseHTTPRequestHandler):
@@ -102,6 +104,9 @@ class StubBackend:
                 body = json.loads(self.rfile.read(int(self.headers['Content-Length'])))
                 url = urlparse(self.path)
                 if url.path == '/api/admin/exact-match/previews/fingerprints':
+                    if 'fingerprints' in body or not body.get('version'):
+                        self._send(400, b'{"error": "send {preview_id, version} only"}')
+                        return
                     with backend.lock:
                         backend.events.append((time.monotonic(), 'upload-start', body['preview_id']))
                     time.sleep(backend.fingerprint_delay)
@@ -124,13 +129,14 @@ class StubBackend:
                         for entry in body:
                             backend.previews[entry['id']].has['waveform'] = True
                     elif url.path == '/api/admin/exact-match/previews/fingerprints':
-                        backend.posts['fingerprints'].append(
-                            {'preview_id': body['preview_id'], 'count': len(body['fingerprints'])})
+                        backend.posts['fingerprints'].append(body)
                         backend.previews[body['preview_id']].has['fingerprint'] = True
+                    elif url.path.startswith('/api/admin/exact-match/audio-samples/') and url.path.endswith('/matches'):
+                        backend.posts['matches'].append({'sample_id': int(url.path.split('/')[-2]), **body})
                     else:
                         self._send(404, b'{}')
                         return
-                self._json({'success': True} if 'fingerprints' in url.path else [])
+                self._json({'success': True} if 'exact-match' in url.path else [])
 
         self.server = ThreadingHTTPServer(('127.0.0.1', 0), Handler)
         threading.Thread(target=self.server.serve_forever, daemon=True).start()
@@ -149,14 +155,16 @@ class StubBackend:
 
     def combined_queue(self, limit):
         previews = self._newest(lambda p: any(p.needs(a) for a in p.has), limit)
-        return [{'preview_id': p.id, 'track_id': p.track_id, 'store_name': p.store,
+        return [{'preview_id': p.id, 'store__track_id': p.id, 'track_id': p.track_id, 'store_id': 1,
+                 'store_name': p.store,
                  'preview_start_ms': 0, 'preview_end_ms': 1000, 'audio_url': p.audio_url,
                  'needs_fingerprint': p.needs('fingerprint'), 'needs_embedding': p.needs('embedding'),
                  'needs_waveform': p.needs('waveform')} for p in previews]
 
     def fingerprint_queue(self, limit):
         return [{'preview_id': p.id, 'url': None, 'store_track_id': str(p.id), 'audio_url': p.audio_url,
-                 'release_url': None} for p in self._newest(lambda p: p.needs('fingerprint'), limit)]
+                 'release_url': None, 'store__track_id': p.id, 'track_id': p.track_id, 'store_id': 1}
+                for p in self._newest(lambda p: p.needs('fingerprint'), limit)]
 
     def embedding_queue(self, limit):
         return [{'track_id': p.track_id, 'track_isrc': None,

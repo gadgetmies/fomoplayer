@@ -1,29 +1,23 @@
-"""Unit tests for `analyser/eval/scorer.py` plus a manual parity test
-against the production diagnostics endpoint.
+"""Unit tests for `analyser/eval/scorer.py`, plus parity tests against the
+analyser's matcher (`analyser/sample_matching.py`).
 
 Run unit tests:
 
     cd analyser
     python -m pytest eval/test_scorer.py
 
-Run the parity test (manual, requires backend + fomoplayer CLI):
+Run the parity test on real pairs in the local fingerprint database
+(LOCAL_FINGERPRINT_DATABASE_URL, default port 55451):
 
-    EVAL_PARITY_PAIRS="10:20,11:21" \\
-    FOMOPLAYER_BACKEND_URL=https://backend.example.com \\
-    python -m pytest eval/test_scorer.py::test_parity_against_diagnostics_endpoint
+    EVAL_PARITY_PAIRS="14:123456,15:234567" \\
+    python -m pytest eval/test_scorer.py::test_parity_on_the_local_fingerprint_database
 
-The parity test is skipped when `EVAL_PARITY_PAIRS` is unset, so CI
-runs (which do not set the env var) pick up only the unit tests.
+That test is skipped when `EVAL_PARITY_PAIRS` is unset; the synthetic parity
+test runs whenever a Postgres is available.
 """
 
-import json
-import math
 import os
-import pathlib
-import subprocess
 import sys
-import tempfile
-from unittest import mock
 
 import pytest
 
@@ -278,179 +272,89 @@ def _parse_parity_pairs(raw):
     return pairs
 
 
-def _fomoplayer_query(sql):
-    """Invoke `fomoplayer query <SQL>` and return the parsed rows."""
-    result = subprocess.run(
-        ['fomoplayer', 'query', sql],
-        capture_output=True,
-        text=True,
-        check=False,
-    )
-    if result.returncode != 0:
-        raise RuntimeError(
-            "fomoplayer query failed:\n"
-            f"  command: fomoplayer query {sql!r}\n"
-            f"  stderr: {result.stderr}\n"
-            f"  stdout: {result.stdout}"
-        )
-    return json.loads(result.stdout) if result.stdout.strip() else []
+def _local_fingerprints(cur, table, id_column, item_id):
+    prefix = table
+    cur.execute(f"SELECT {prefix}_hash, {prefix}_position FROM {table} WHERE {id_column} = %s", (item_id,))
+    return [(int(h), float(p)) for h, p in cur.fetchall()]
 
 
-def _fetch_sample_fingerprints(sample_id):
-    rows = _fomoplayer_query(
-        f"SELECT user_notification_audio_sample_fingerprint_hash AS hash, "
-        f"user_notification_audio_sample_fingerprint_position AS position "
-        f"FROM user_notification_audio_sample_fingerprint "
-        f"WHERE user_notification_audio_sample_id = {int(sample_id)}"
-    )
-    return [(int(r['hash']), float(r['position'])) for r in rows]
+def _parity_failures(conn, pairs, bucket_seconds):
+    """Compare the eval scorer with the analyser's matcher
+    (`analyser/sample_matching.py`, the production matcher's Python copy) on
+    (sample, preview) pairs in a local fingerprint database. The eval scorer
+    has no tempo search, so Stage 2 is compared at tempo factor 1."""
+    import sample_matching
+
+    settings = sample_matching.Settings(threshold=0.0, bucket_seconds=bucket_seconds)
+    failures = []
+    with conn.cursor() as cur:
+        for sample_id, preview_id in pairs:
+            sample_fps = _local_fingerprints(cur, 'user_notification_audio_sample_fingerprint',
+                                             'user_notification_audio_sample_id', sample_id)
+            preview_fps = _local_fingerprints(cur, 'store__track_preview_fingerprint',
+                                              'store__track_preview_id', preview_id)
+            # Positions are stored in seconds (see analyser/extraction.py).
+            local_score = stage2_score(sample_fps, preview_fps, bucket_seconds=bucket_seconds,
+                                       seconds_per_block=1.0)
+            matched = sample_matching.stage2(cur, sample_id, [preview_id], [1.0], settings)
+            matcher_score = matched[preview_id][0] if preview_id in matched else 0
+            if local_score != matcher_score:
+                failures.append(f"sample={sample_id} preview={preview_id}: "
+                                f"eval Stage 2={local_score} matcher={matcher_score}")
+            sample_hashes = {h for h, _ in sample_fps}
+            preview_hashes = {h for h, _ in preview_fps}
+            in_stage1 = stage1_filter(sample_hashes, {preview_id: preview_hashes}, 0.0) == [preview_id]
+            if in_stage1 != bool(sample_hashes & preview_hashes):
+                failures.append(f"sample={sample_id} preview={preview_id}: Stage 1 disagrees")
+    conn.commit()
+    return failures
 
 
-def _fetch_preview_fingerprints(preview_id):
-    rows = _fomoplayer_query(
-        f"SELECT store__track_preview_fingerprint_hash AS hash, "
-        f"store__track_preview_fingerprint_position AS position "
-        f"FROM store__track_preview_fingerprint "
-        f"WHERE store__track_preview_id = {int(preview_id)}"
-    )
-    return [(int(r['hash']), float(r['position'])) for r in rows]
+def test_parity_with_the_analyser_matcher_on_synthetic_fingerprints():
+    import random
 
+    import local_db_testing
+    import local_fingerprints
 
-def _diagnostics_token():
-    """API token for the admin diagnostics endpoint.
-
-    `FOMOPLAYER_API_TOKEN` wins. Otherwise fall back to the key the CLI
-    persists via the `conf` package under projectName `fomoplayer` (see
-    `packages/cli/src/config.js`) — the same key `fomoplayer login` writes.
-    There is no `fomoplayer auth token` subcommand; an earlier version of this
-    helper shelled out to one and silently ran unauthenticated when it failed.
-    """
-    env_token = os.environ.get('FOMOPLAYER_API_TOKEN')
-    if env_token:
-        return env_token.strip()
-
-    if sys.platform == 'darwin':
-        conf_path = (
-            pathlib.Path.home()
-            / 'Library'
-            / 'Preferences'
-            / 'fomoplayer-nodejs'
-            / 'config.json'
-        )
-    else:
-        base = os.environ.get('XDG_CONFIG_HOME') or (pathlib.Path.home() / '.config')
-        conf_path = pathlib.Path(base) / 'fomoplayer-nodejs' / 'config.json'
-
+    if local_db_testing.server_url() is None:
+        pytest.skip('no Postgres for the local fingerprint database')
+    rng = random.Random(7)
+    local = local_db_testing.LocalSchema()
     try:
-        with open(conf_path) as f:
-            return json.load(f).get('apiKey') or None
-    except (OSError, ValueError):
-        return None
-
-
-def _fetch_diagnostics(sample_id, preview_id, backend_url):
-    """Return `(stage2_peak, stage1_ratio)` from the prod diagnostics endpoint.
-
-    `currentScorerWouldReturn` is the **Stage 1** ratio
-    (`intersectionHashCount / sampleHashCount`, a float in [0, 1]) — not a
-    Stage 2 count. Comparing it against `stage2_score` (a bucket count) is what
-    an earlier version of this test did via `int(...)`, which floored every
-    non-identical pair to 0 and could never pass. The Stage 2 peak lives in
-    `topOffsetBuckets`, which db.js sorts by count descending.
-    """
-    import urllib.parse
-    import urllib.request
-
-    token = _diagnostics_token()
-    if not token:
-        pytest.skip(
-            "No API token for the diagnostics endpoint. Set FOMOPLAYER_API_TOKEN, "
-            "or run `fomoplayer login` so the CLI persists an apiKey."
-        )
-
-    qs = urllib.parse.urlencode({'sampleId': sample_id, 'previewId': preview_id})
-    url = f"{backend_url.rstrip('/')}/api/admin/exact-match/diagnostics?{qs}"
-    req = urllib.request.Request(url)
-    req.add_header('Authorization', f'Bearer {token}')
-    with urllib.request.urlopen(req) as resp:
-        payload = json.load(resp)
-
-    buckets = payload.get('topOffsetBuckets') or []
-    stage2_peak = int(buckets[0]['count']) if buckets else 0
-
-    sample_hash_count = int(payload.get('sampleHashCount') or 0)
-    intersection = int(payload.get('intersectionHashCount') or 0)
-    stage1_ratio = (intersection / sample_hash_count) if sample_hash_count else 0.0
-    return stage2_peak, stage1_ratio
+        # Positions on a 0.01 s grid and a 0.5 s bucket keep every offset off
+        # the half-bucket boundaries, where Python and SQL round differently.
+        sample = [{'hash': rng.randrange(500), 'position': round(rng.uniform(0, 20), 2) + 0.003, 'f1': 0}
+                  for _ in range(300)]
+        pairs = []
+        for preview_id, shift in ((1, 3.0), (2, 11.0), (3, None)):
+            fps = ([{'hash': f['hash'], 'position': f['position'] + shift, 'f1': 0} for f in sample[:200]]
+                   if shift is not None else [])
+            fps += [{'hash': rng.randrange(500), 'position': round(rng.uniform(0, 30), 2), 'f1': 0}
+                    for _ in range(400)]
+            local_fingerprints.store_preview(local.conn, {'id': preview_id, 'store__track_id': preview_id,
+                                                          'track_id': preview_id, 'store_id': 1}, fps, 'test')
+            pairs.append((10, preview_id))
+        local_fingerprints.store_sample(local.conn, 10, sample, 'test')
+        assert _parity_failures(local.conn, pairs, 0.5) == []
+    finally:
+        local.close()
 
 
 @pytest.mark.skipif(
     'EVAL_PARITY_PAIRS' not in os.environ,
     reason=(
-        "Parity test against the prod diagnostics endpoint. Set "
-        "EVAL_PARITY_PAIRS='sampleId:previewId,sampleId:previewId,...' "
-        "and FOMOPLAYER_BACKEND_URL to run."
+        "Parity test against the real local fingerprint database. Set "
+        "EVAL_PARITY_PAIRS='sampleId:previewId,sampleId:previewId,...' to run."
     ),
 )
-def test_parity_against_diagnostics_endpoint():
+def test_parity_on_the_local_fingerprint_database():
+    import local_fingerprints
+
     pairs = _parse_parity_pairs(os.environ['EVAL_PARITY_PAIRS'])
-    backend_url = os.environ.get('FOMOPLAYER_BACKEND_URL')
-    if not backend_url:
-        pytest.skip(
-            "FOMOPLAYER_BACKEND_URL must be set to the backend whose "
-            "/api/admin/exact-match/diagnostics endpoint will be hit."
-        )
-
-    bucket_seconds = float(os.environ.get('EVAL_PARITY_BUCKET_SECONDS', '0.05'))
-
-    failures = []
-    stage1_failures = []
-    for sample_id, preview_id in pairs:
-        sample_fps = _fetch_sample_fingerprints(sample_id)
-        preview_fps = _fetch_preview_fingerprints(preview_id)
-
-        # DB positions are stored in seconds (see analyser/extraction.py).
-        local_score = stage2_score(
-            sample_fps,
-            preview_fps,
-            bucket_seconds=bucket_seconds,
-            seconds_per_block=1.0,
-        )
-        endpoint_score, endpoint_stage1_ratio = _fetch_diagnostics(
-            sample_id, preview_id, backend_url
-        )
-        if local_score != endpoint_score:
-            failures.append(
-                (sample_id, preview_id, local_score, endpoint_score)
-            )
-
-        # Stage 1 parity too: the Python filter must agree with the ratio the
-        # endpoint reports, or a threshold sweep means something different
-        # locally than it does in production.
-        sample_hash_set = {h for h, _ in sample_fps}
-        preview_hash_set = {h for h, _ in preview_fps}
-        local_stage1_ratio = (
-            len(sample_hash_set & preview_hash_set) / len(sample_hash_set)
-            if sample_hash_set
-            else 0.0
-        )
-        if abs(local_stage1_ratio - endpoint_stage1_ratio) > 1e-9:
-            stage1_failures.append(
-                (sample_id, preview_id, local_stage1_ratio, endpoint_stage1_ratio)
-            )
-
-    assert not failures, (
-        "Python Stage 2 scorer drifted from the prod diagnostics endpoint:\n"
-        + "\n".join(
-            f"  sample={s} preview={p}: local={ls} endpoint={es}"
-            for s, p, ls, es in failures
-        )
-    )
-
-    assert not stage1_failures, (
-        "Python Stage 1 ratio drifted from the prod diagnostics endpoint:\n"
-        + "\n".join(
-            f"  sample={s} preview={p}: local={ls:.6f} endpoint={es:.6f}"
-            for s, p, ls, es in stage1_failures
-        )
-    )
+    bucket_seconds = float(os.environ.get('EVAL_PARITY_BUCKET_SECONDS', '0.5'))
+    conn = local_fingerprints.connect()
+    try:
+        failures = _parity_failures(conn, pairs, bucket_seconds)
+    finally:
+        conn.close()
+    assert not failures, "Eval scorer drifted from the analyser matcher:\n  " + "\n  ".join(failures)
