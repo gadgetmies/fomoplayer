@@ -40,9 +40,10 @@ machine (the owner's laptop), and production to receive only the results:
 ## Non-goals
 
 - No bucket or other backup of the local fingerprints (owner, 2026-12-02).
-- No change to how matches are shown, emailed or stored in production
-  (`user_notification_audio_sample_match`, `persistSampleMatches`,
-  the `notifySampleMatches` job).
+- No change to how matches are shown or emailed (the
+  `user_notification_audio_sample_match` table, the `notifySampleMatches`
+  job). The only change to how they are stored: matches are only ever added
+  (below).
 - No change to the matching algorithm or its settings.
 - The analyser keeps running on one machine; no multi-machine setup.
 
@@ -53,9 +54,10 @@ machine (the owner's laptop), and production to receive only the results:
   and its fingerprints lost.
 - The local database being down or the DJ drive unmounted must stop the
   fingerprint stage with a clear message, not skip previews or mark them done.
-- An incremental upload must not delete a sample's existing matches
-  (`persistSampleMatches` deletes every match missing from the set it is
-  given).
+- A match, once found, is never removed by matching, so the user is never
+  told about the same track twice (owner, 2026-12-03). Deleting a match also
+  deletes its notification event and its `notified_at`, so a match that came
+  back would be emailed again.
 
 ## Constraints and facts
 
@@ -129,9 +131,17 @@ machine (the owner's laptop), and production to receive only the results:
   `/audio-samples/fingerprints` take `{ id, version }` and no fingerprints:
   they upsert the meta row and, for previews, release the stored audio as
   today.
-- **Match upload endpoint.** `POST /api/admin/exact-match/audio-samples/:sampleId/matches`
-  takes the sample's complete match set plus the threshold and bucket size
-  used, and calls `persistSampleMatches`.
+- **Match upload endpoint, add only.** `POST /api/admin/exact-match/audio-samples/:sampleId/matches`
+  takes matches plus the threshold and bucket size used. It inserts new
+  pairs (each with a notification event, as `persistSampleMatches` does) and
+  updates the score, offset and tempo factor of pairs already stored, keeping
+  `matched_at` and `notified_at`. It never deletes. `persistSampleMatches`
+  gets an add-only mode, or the endpoint uses a new function sharing its
+  upsert; the delete step stays only for callers that need replacement, if
+  any remain.
+- **Match limit.** The matcher still returns at most 10 matches per pass, but
+  since nothing is deleted a sample can collect more than 10 over time. The
+  front end already lists all of a sample's stored matches.
 - **Removed:** the fingerprint inserts in `upsertPreviewFingerprints` and
   `upsertAudioSampleFingerprints`, `findExactMatchForSample`, the endpoints
   `GET /exact-match/audio-samples/:sampleId/match`,
@@ -190,8 +200,11 @@ machine (the owner's laptop), and production to receive only the results:
   the local fingerprint table, so full matches of new samples take seconds to
   a few minutes instead of up to 14 minutes.
 - **Command line:** a command to match all samples from scratch (rebuilds the
-  local match sets and uploads them), and one to match one sample; both used
-  for verification and recovery.
+  local candidate sets and uploads the results, adding only), and one to match
+  one sample; both used for verification and recovery.
+- **Switch-over.** The first run matches every sample against all previews.
+  It can only add matches, so today's 14 stay, and the owner may get emails
+  for older tracks found since the October scoring.
 
 ### DJ-set tools (Node)
 
@@ -220,12 +233,6 @@ factor, offset and Stage 1 ratio.
    for new previews reach production and that preview audio is still released.
 4. Then apply the drop migration in production (owner's go-ahead in the
    session; it is not reversible from production data).
-
-## Open with the owner
-
-- Whether a match, once found, may later disappear when ten better matches
-  for the same sample arrive (today's top-10 limit), and so whether the first
-  full match at switch-over may remove any of today's 14 matches.
 
 ## Accepted risk
 
