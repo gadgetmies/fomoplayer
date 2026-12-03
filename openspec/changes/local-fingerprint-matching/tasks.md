@@ -1,18 +1,18 @@
 ## 1. Local fingerprint database
 
-- [ ] 1.1 Write `analyser/local_fingerprints.sql`: idempotent schema (preview map, preview fingerprints, preview meta with version and matched_at, sample fingerprints and meta, candidate table, covering index replacing the plain hash index, sample id index, schema version)
-- [ ] 1.2 Write `analyser/local_fingerprints.py`: connection from `LOCAL_FINGERPRINT_DATABASE_URL`, schema-version check, `--setup` (applies the schema, backfills versions and the local sample meta), `store_preview`, `store_sample`, `delete_sample`; clear errors for an unreachable database or an old schema
-- [ ] 1.3 Add `extraction.FINGERPRINTER_VERSION` built from the Panako settings
-- [ ] 1.4 pytest for the store module against a throwaway schema (write order, replace on rewrite, zero fingerprints, old schema refused)
+- [x] 1.1 Write `analyser/local_fingerprints.sql`: idempotent schema (preview map, preview fingerprints, preview meta with version and matched_at, sample fingerprints and meta, candidate table, covering index replacing the plain hash index, sample id index, schema version)
+- [x] 1.2 Write `analyser/local_fingerprints.py`: connection from `LOCAL_FINGERPRINT_DATABASE_URL`, schema-version check, `--setup` (applies the schema, backfills versions and the local sample meta), `store_preview`, `store_sample`, `delete_sample`; clear errors for an unreachable database or an old schema
+- [x] 1.3 Add `extraction.FINGERPRINTER_VERSION` built from the Panako settings
+- [x] 1.4 pytest for the store module against a throwaway schema (write order, replace on rewrite, zero fingerprints, old schema refused)
 
 ## 2. Python matcher
 
-- [ ] 2.1 Add the preview-id tie-breaks to `packages/back/routes/shared/db/fingerprint-matching.js` (Stage 1 cut and final order)
-- [ ] 2.2 Generate `packages/back/test/fixtures/sample-matching/matcher-parity.json` from the fixture fingerprints with the JavaScript matcher, and add a backend test that the matcher reproduces it, running on the local schema (`local_fingerprints` Postgres schema built from `analyser/local_fingerprints.sql`)
-- [ ] 2.3 Move the JavaScript matcher's existing tests (`sample-matching-tempo`, the fixture ranks of `sample-matching-regression`) onto the local schema
-- [ ] 2.4 Write `analyser/sample_matching.py`: settings from the environment, tempo grid, Stage 1 (all or given previews), Stage 2, candidate merge, results, `match_sample`, `match_new_previews`, per-sample log line
-- [ ] 2.5 pytest: Python matcher reproduces the golden file (full), incremental in batches equals full, a preview stored during a full match is counted once, missing threshold stops the pass
-- [ ] 2.6 Command line `sample_matching.py --pending | --sample ID | --all` with upload of changed results
+- [x] 2.1 Add the preview-id tie-breaks to `packages/back/routes/shared/db/fingerprint-matching.js` (Stage 1 cut and final order)
+- [x] 2.2 Generate `packages/back/test/fixtures/sample-matching/matcher-parity.json` from the fixture fingerprints with the JavaScript matcher, and add a backend test that the matcher reproduces it, running on the local schema (`local_fingerprints` Postgres schema built from `analyser/local_fingerprints.sql`)
+- [x] 2.3 Move the JavaScript matcher's existing tests (`sample-matching-tempo`, the fixture ranks of `sample-matching-regression`) onto the local schema
+- [x] 2.4 Write `analyser/sample_matching.py`: settings from the environment, tempo grid, Stage 1 (all or given previews), Stage 2, candidate merge, results, `match_sample`, `match_new_previews`, per-sample log line
+- [x] 2.5 pytest: Python matcher reproduces the golden file (full), incremental in batches equals full, a preview stored during a full match is counted once, missing threshold stops the pass
+- [x] 2.6 Command line `sample_matching.py --pending | --sample ID | --all` with upload of changed results
 
 ## 3. Backend
 
