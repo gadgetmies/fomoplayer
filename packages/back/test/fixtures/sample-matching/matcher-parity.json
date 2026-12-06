@@ -1,0 +1,156 @@
+{
+  "settings": {
+    "threshold": 0.008,
+    "bucketSeconds": 0.5,
+    "peakBucketMin": 3,
+    "maxTempoDeviation": 0.08
+  },
+  "previews": [
+    "mantra_full",
+    "mantra_preview",
+    "mantra_full_speed108",
+    "serious_sound_full",
+    "serious_sound_preview",
+    "serious_sound_full_tempo092"
+  ],
+  "results": {
+    "mantra_rec": [
+      {
+        "preview": "mantra_full",
+        "score": 262,
+        "matching_hashes": 317,
+        "tempo_factor": 1.022857,
+        "offset_seconds": 46
+      },
+      {
+        "preview": "mantra_full_speed108",
+        "score": 84,
+        "matching_hashes": 127,
+        "tempo_factor": 0.942857,
+        "offset_seconds": 42.5
+      },
+      {
+        "preview": "mantra_preview",
+        "score": 4,
+        "matching_hashes": 35,
+        "tempo_factor": 1,
+        "offset_seconds": -35
+      }
+    ],
+    "mantra_full": [
+      {
+        "preview": "mantra_full",
+        "score": 10369,
+        "matching_hashes": 10108,
+        "tempo_factor": 1,
+        "offset_seconds": 0
+      },
+      {
+        "preview": "mantra_preview",
+        "score": 2282,
+        "matching_hashes": 2308,
+        "tempo_factor": 1,
+        "offset_seconds": -94.5
+      },
+      {
+        "preview": "mantra_full_speed108",
+        "score": 389,
+        "matching_hashes": 521,
+        "tempo_factor": 0.925,
+        "offset_seconds": 0
+      }
+    ],
+    "mantra_full_speed108": [
+      {
+        "preview": "mantra_full_speed108",
+        "score": 10129,
+        "matching_hashes": 9964,
+        "tempo_factor": 1,
+        "offset_seconds": 0
+      },
+      {
+        "preview": "mantra_full",
+        "score": 398,
+        "matching_hashes": 521,
+        "tempo_factor": 1.08,
+        "offset_seconds": 0
+      },
+      {
+        "preview": "mantra_preview",
+        "score": 167,
+        "matching_hashes": 226,
+        "tempo_factor": 1.0775,
+        "offset_seconds": -94.5
+      }
+    ],
+    "serious_sound_rec": [
+      {
+        "preview": "serious_sound_preview",
+        "score": 36,
+        "matching_hashes": 71,
+        "tempo_factor": 1.04,
+        "offset_seconds": 58.5
+      },
+      {
+        "preview": "serious_sound_full",
+        "score": 34,
+        "matching_hashes": 101,
+        "tempo_factor": 1.04,
+        "offset_seconds": 45.5
+      },
+      {
+        "preview": "serious_sound_full_tempo092",
+        "score": 7,
+        "matching_hashes": 60,
+        "tempo_factor": 1.08,
+        "offset_seconds": 74
+      }
+    ],
+    "serious_sound_full": [
+      {
+        "preview": "serious_sound_full",
+        "score": 4992,
+        "matching_hashes": 3247,
+        "tempo_factor": 1,
+        "offset_seconds": 0
+      },
+      {
+        "preview": "serious_sound_preview",
+        "score": 361,
+        "matching_hashes": 671,
+        "tempo_factor": 1,
+        "offset_seconds": -97
+      },
+      {
+        "preview": "serious_sound_full_tempo092",
+        "score": 104,
+        "matching_hashes": 660,
+        "tempo_factor": 1.08,
+        "offset_seconds": 0.5
+      }
+    ],
+    "serious_sound_full_tempo092": [
+      {
+        "preview": "serious_sound_full_tempo092",
+        "score": 5585,
+        "matching_hashes": 4873,
+        "tempo_factor": 1,
+        "offset_seconds": 0
+      },
+      {
+        "preview": "serious_sound_full",
+        "score": 340,
+        "matching_hashes": 660,
+        "tempo_factor": 0.92,
+        "offset_seconds": 0
+      },
+      {
+        "preview": "serious_sound_preview",
+        "score": 128,
+        "matching_hashes": 368,
+        "tempo_factor": 0.9225,
+        "offset_seconds": -97.5
+      }
+    ]
+  }
+}

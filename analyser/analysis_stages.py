@@ -11,8 +11,8 @@ The analyses compute exactly what the separate workers compute:
 - waveform: `waveform.generate_waveform` + `upload_waveform`;
 - fingerprints: `extraction.fingerprint_prepared` on at most
   `PREVIEW_MAX_DURATION_S` of the WAV, as `_preview_to_wav` decodes it; the
-  coordinator uploads them (`upload_fingerprints`), so the WAV is released
-  when Panako is done rather than when the upload is.
+  coordinator stores them (`store_fingerprints`), so the WAV is released
+  when Panako is done rather than when the store is.
 """
 
 import os
@@ -99,15 +99,26 @@ def fingerprint_chunk(jobs):
             except Exception as e:  # noqa: BLE001
                 results.append({'id': job['id'], 'fp_count': 0, 'error': f'prep: {e}'[:200]})
         if prepared:
-            results += extraction.fingerprint_prepared(prepared, cache_dir, upload=False)
+            results += extraction.fingerprint_prepared(prepared, cache_dir, store=False)
         return results
     finally:
         shutil.rmtree(cache_dir, ignore_errors=True)
 
 
-def upload_fingerprints(preview_id, fingerprints):
-    """Upload one preview's fingerprints; runs on the coordinator's upload
-    thread. `upload_preview_fingerprints` holds the machine-wide
-    `.upload_lock`, so uploads stay one at a time across all workers."""
+def store_fingerprints(preview, fingerprints):
+    """Store one preview's fingerprints in the local fingerprint database and
+    record it in production; runs on the coordinator's store thread."""
     import extraction
-    extraction.upload_preview_fingerprints(preview_id, fingerprints)
+    extraction.store_preview_fingerprints(preview, fingerprints)
+
+
+def match_new_previews(settings):
+    """Match the previews stored since the last pass against every sample and
+    upload changed results; runs on the store thread, so it shares the
+    thread's local database connection. Returns (previews, samples uploaded)."""
+    import extraction
+    import sample_matching
+    conn = extraction._local_connection()
+    matched = sample_matching.match_new_previews(conn, settings)
+    uploaded = sample_matching.upload_pending(conn, settings)
+    return matched, uploaded

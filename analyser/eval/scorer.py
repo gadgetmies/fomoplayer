@@ -1,14 +1,14 @@
 """Pure-Python port of the production two-stage exact-match scorer.
 
-Mirrors `packages/back/routes/admin/db.js:findExactMatchForSample`
-(Stage 1: distinct-hash overlap above a threshold; Stage 2: peak
+Mirrors the production matcher (`analyser/sample_matching.py` and
+`packages/back/routes/shared/db/fingerprint-matching.js`) without its tempo
+search (Stage 1: distinct-hash overlap above a threshold; Stage 2: peak
 count of the `Δt = preview_t - sample_t` histogram bucketed at
-`bucket_seconds`).
+`bucket_seconds`, which is the matcher's Stage 2 at tempo factor 1).
 
 Both functions are pure — no I/O, no globals — so they can be
-unit-tested on hand-built fingerprint dicts. Parity against the
-production JS scorer is checked by the manual parity test in
-`test_scorer.py`.
+unit-tested on hand-built fingerprint dicts. Parity with the matcher is
+checked in `test_scorer.py`.
 """
 
 from collections import Counter

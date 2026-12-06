@@ -9,7 +9,6 @@ compatibility.
 """
 
 import datetime
-import fcntl
 import hashlib
 import json
 import os
@@ -272,6 +271,13 @@ PANAKO_CONFIG_ARGS = (
     'PANAKO_STORAGE=FILE',
 )
 
+# Names the fingerprinter whose hashes are stored: production records it per
+# preview and sample. Change it whenever a setting that changes the hashes
+# changes (the Panako version, PANAKO_CONFIG_ARGS' strategy, or the sample
+# rate and time resolution that blocks_to_seconds assumes); previews then need
+# fingerprinting again, from the stores, for matching to stay comparable.
+FINGERPRINTER_VERSION = 'panako-2.1;STRATEGY=PANAKO;16000/128'
+
 PANAKO_STORE_EXTRA_ARGS = (
     'CHECK_DUPLICATE_FILE_NAMES=FALSE',
 )
@@ -526,58 +532,78 @@ def _batched_panako_store(audio_paths, cache_dir):
     return ids
 
 
-def upload_preview_fingerprints(preview_id, fingerprints):
-    """POST a preview's fingerprints to the backend exact-match endpoint.
+# One connection per process to the local fingerprint database, opened on
+# first use (pool workers are spawned, so each opens its own).
+_local_conn = None
 
-    Import-safe: depends only on `requests` and a lazily-imported `auth`
-    (which does no import-time work), so this module stays usable by
-    side-effect-free consumers and safe to import inside a `spawn`ed
-    worker."""
+
+def _local_connection():
+    global _local_conn
+    import local_fingerprints
+    if _local_conn is None or _local_conn.closed:
+        _local_conn = local_fingerprints.connect()
+    return _local_conn
+
+
+def record_fingerprinted(kind, item_id):
+    """Tell production that a preview (kind 'preview') or sample ('sample')
+    was fingerprinted, and by which fingerprinter. The fingerprints stay in
+    the local database."""
     from auth import auth_header, get_api_url, request_error
-
-    data = {
-        "preview_id": preview_id,
-        "fingerprints": fingerprints,
-    }
-
-    timestamp = datetime.datetime.now().strftime("%Y-%m-%d %H:%M:%S")
-    print(f"[{timestamp}] Uploading preview fingerprints:")
-    print(f"  Preview ID: {preview_id}")
-    print(f"  Number of fingerprints: {len(fingerprints)}")
-    if fingerprints:
-        print(f"  Sample fingerprint: {fingerprints[0]}")
-    print(f"  Payload size: {len(json.dumps(data))} bytes")
-
-    # Serialize uploads across ALL worker processes on this machine. The
-    # server keeps executing the upsert's bulk INSERT after its 25s response
-    # timeout, so a worker that fires its next upload on a 500 stacks another
-    # heavy INSERT on top of the still-running one. With 4 workers and
-    # full-track payloads (10-70k fingerprints) this snowballed into 10+
-    # concurrent INSERTs contending on the 31GB fingerprint table until some
-    # crossed the backend's 180s statement timeout and rolled back (observed
-    # 2026-10-17). One upload in flight keeps each INSERT fast; extraction
-    # still runs in parallel, only this final step queues.
-    lock_path = os.path.join(os.path.dirname(os.path.abspath(__file__)), '.upload_lock')
-    with open(lock_path, 'w') as lock:
-        fcntl.flock(lock, fcntl.LOCK_EX)
-        res = requests.post(
-            f"{get_api_url()}/admin/exact-match/previews/fingerprints",
-            headers=auth_header(),
-            json=data,
-            # No timeout hangs the worker on a dropped connection (observed
-            # 2026-10-15: all 4 drain workers pinned mid-upload for 9+ hours).
-            # A timed-out upload is retried via the without-fingerprint queue.
-            timeout=120,
-        )
+    path, field = {'preview': ('previews', 'preview_id'), 'sample': ('audio-samples', 'sample_id')}[kind]
+    res = requests.post(
+        f"{get_api_url()}/admin/exact-match/{path}/fingerprints",
+        headers=auth_header(),
+        json={field: item_id, 'version': FINGERPRINTER_VERSION},
+        # No timeout hangs the worker on a dropped connection (observed
+        # 2026-10-15). An unrecorded preview is simply served again.
+        timeout=60,
+    )
     if res.status_code != 200:
-        raise Exception(request_error("Upload fingerprints request", res))
+        raise Exception(request_error(f"Record {kind} fingerprinted request", res))
     return res.json()
+
+
+def store_preview_fingerprints(preview, fingerprints):
+    """Store a preview's fingerprints in the local fingerprint database, then
+    record it in production. `preview` is a queue row: `preview_id` (or
+    `id`), `store__track_id`, `track_id` and `store_id`. A local failure
+    raises LocalFingerprintsError, which stops the worker: production must
+    never record a preview whose fingerprints are not stored."""
+    import psycopg2
+    import local_fingerprints
+    preview_id = preview.get('preview_id') or preview.get('id')
+    row = {'id': preview_id, 'store__track_id': preview.get('store__track_id'),
+           'track_id': preview.get('track_id'), 'store_id': preview.get('store_id')}
+    if None in row.values():
+        raise ValueError(f"Preview {preview_id} lacks store__track_id/track_id/store_id: is the backend up to date?")
+    conn = _local_connection()
+    try:
+        local_fingerprints.store_preview(conn, row, fingerprints, FINGERPRINTER_VERSION)
+    except psycopg2.Error as e:
+        conn.close()
+        raise local_fingerprints.LocalFingerprintsError(
+            f"Storing preview {preview_id} in the local fingerprint database failed: {e}") from e
+    record_fingerprinted('preview', preview_id)
+
+
+def store_sample_fingerprints(sample_id, fingerprints):
+    """As store_preview_fingerprints, for a user's audio sample."""
+    import psycopg2
+    import local_fingerprints
+    conn = _local_connection()
+    try:
+        local_fingerprints.store_sample(conn, sample_id, fingerprints, FINGERPRINTER_VERSION)
+    except psycopg2.Error as e:
+        conn.close()
+        raise local_fingerprints.LocalFingerprintsError(
+            f"Storing sample {sample_id} in the local fingerprint database failed: {e}") from e
+    record_fingerprinted('sample', sample_id)
 
 
 def _preview_to_wav(downloaded_path, preview_id, downloads_dir):
     """mp3/mpeg/lofi/extensionless → wav, wav passthrough, else raise.
 
-    Mirrors the proven worker conversion in `run_fingerprint_and_report.py`.
     Beatport's `.LOFI` (and some extensionless) preview files are mp3-format
     despite the extension, so they decode via `from_file`."""
     file_ext = os.path.splitext(downloaded_path)[1].lower()
@@ -596,17 +622,19 @@ def _preview_to_wav(downloaded_path, preview_id, downloads_dir):
 
 
 def fingerprint_preview_subbatch(jobs):
-    """Spawn-safe pool worker: fingerprint a sub-batch of previews and upload.
+    """Spawn-safe pool worker: fingerprint a sub-batch of previews and store them.
 
     `jobs` is a list of `{'id': preview_id, 'url': url}` dicts (optional
-    `'filename'`). Runs in three phases with isolated failures:
+    `'filename'`) that also carry the queue's `store__track_id`, `track_id`
+    and `store_id`. Runs in three phases with isolated failures:
 
       Phase A — per-file download + wav-convert; one bad file is recorded as
                 a failure and does not stop the others.
       Phase B — one batched `panako store` + `resolve` over the prepared
                 files in this worker's isolated per-PID cache.
-      Phase C — per-file `.tdb` read + `upload_preview_fingerprints`, each
-                wrapped so one upload failure does not sink the rest.
+      Phase C — per-file `.tdb` read + `store_preview_fingerprints`, each
+                wrapped so one record failure does not sink the rest (a local
+                database failure does stop the batch).
 
     Returns one `{'id', 'fp_count', 'error'}` dict per input job. `error` is
     `None` on success. Imports only `extraction` + lazy `auth`, so it is safe
@@ -625,7 +653,7 @@ def fingerprint_preview_subbatch(jobs):
             audio_path = _preview_to_wav(downloaded_path, job['id'], downloads_dir)
             if not os.path.exists(audio_path) or os.path.getsize(audio_path) == 0:
                 raise RuntimeError(f'audio missing/empty: {audio_path}')
-            prepared.append({'id': job['id'], 'audio_path': os.path.abspath(audio_path)})
+            prepared.append({'id': job['id'], 'audio_path': os.path.abspath(audio_path), 'preview': job})
         except Exception as e:  # noqa: BLE001
             results.append({'id': job['id'], 'fp_count': 0, 'error': f'prep: {e}'[:200]})
 
@@ -635,13 +663,14 @@ def fingerprint_preview_subbatch(jobs):
     return results + fingerprint_prepared(prepared, cache_dir)
 
 
-def fingerprint_prepared(prepared, cache_dir, upload=True):
+def fingerprint_prepared(prepared, cache_dir, store=True):
     """Phases B and C of `fingerprint_preview_subbatch`: one batched Panako
-    store+resolve over `prepared` (`{'id', 'audio_path'}` dicts) in
-    `cache_dir`, then per-file `.tdb` read + upload. Returns one
-    `{'id', 'fp_count', 'error'}` dict per prepared file. Also used by the
-    combined preview worker on WAVs it decoded itself, with `upload=False`:
-    it uploads them itself, and each result then carries `fingerprints`."""
+    store+resolve over `prepared` (`{'id', 'audio_path', 'preview'}` dicts)
+    in `cache_dir`, then per-file `.tdb` read + local store and production
+    record. Returns one `{'id', 'fp_count', 'error'}` dict per prepared file.
+    Also used by the combined preview worker on WAVs it decoded itself, with
+    `store=False`: it stores them itself, and each result then carries
+    `fingerprints`."""
     results = []
 
     # Phase B: one batched Panako store+resolve over the prepared files.
@@ -654,7 +683,9 @@ def fingerprint_prepared(prepared, cache_dir, upload=True):
         )
         return results
 
-    # Phase C: read each .tdb + upload. Per-file try/except isolates failures.
+    # Phase C: read each .tdb + store. Per-file try/except isolates failures,
+    # except a local database failure, which must stop the worker.
+    import local_fingerprints
     for p, fid in zip(prepared, file_ids):
         tdb_path = os.path.join(cache_dir, f'{fid}.tdb')
         for _ in range(20):
@@ -663,12 +694,14 @@ def fingerprint_prepared(prepared, cache_dir, upload=True):
             time.sleep(0.1)
         try:
             fingerprints = read_tdb_file(tdb_path)
-            if not upload:
+            if not store:
                 results.append({'id': p['id'], 'fp_count': len(fingerprints), 'error': None,
                                 'fingerprints': fingerprints})
                 continue
-            upload_preview_fingerprints(p['id'], fingerprints)
+            store_preview_fingerprints(p.get('preview') or {'id': p['id']}, fingerprints)
             results.append({'id': p['id'], 'fp_count': len(fingerprints), 'error': None})
+        except local_fingerprints.LocalFingerprintsError:
+            raise
         except Exception as e:  # noqa: BLE001
-            results.append({'id': p['id'], 'fp_count': 0, 'error': f'{"upload" if upload else "read"}: {e}'[:200]})
+            results.append({'id': p['id'], 'fp_count': 0, 'error': f'{"store" if store else "read"}: {e}'[:200]})
     return results

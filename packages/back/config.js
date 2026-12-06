@@ -67,15 +67,6 @@ const extensionOauthAllowedRedirectPatterns = (
   .filter((pattern) => pattern.length > 0)
   .map((pattern) => new RegExp(pattern))
 
-const parseEnvFloat = (raw, name) => {
-  if (raw === undefined || raw === '') return undefined
-  const value = Number(raw)
-  if (!Number.isFinite(value)) {
-    throw new Error(`${name} must be a finite number; got "${raw}"`)
-  }
-  return value
-}
-
 const parseEnvInt = (raw, name) => {
   if (raw === undefined || raw === '') return undefined
   const value = Number(raw)
@@ -84,23 +75,6 @@ const parseEnvInt = (raw, name) => {
   }
   return value
 }
-
-const sampleMatchDefaultThreshold = parseEnvFloat(
-  process.env.SAMPLE_MATCH_DEFAULT_THRESHOLD,
-  'SAMPLE_MATCH_DEFAULT_THRESHOLD',
-)
-const sampleMatchPeakBucketMin = parseEnvInt(
-  process.env.SAMPLE_MATCH_PEAK_BUCKET_MIN,
-  'SAMPLE_MATCH_PEAK_BUCKET_MIN',
-)
-const sampleMatchBucketSeconds = parseEnvFloat(
-  process.env.SAMPLE_MATCH_BUCKET_SECONDS,
-  'SAMPLE_MATCH_BUCKET_SECONDS',
-)
-const sampleMatchMaxTempoDeviation = parseEnvFloat(
-  process.env.SAMPLE_MATCH_MAX_TEMPO_DEVIATION,
-  'SAMPLE_MATCH_MAX_TEMPO_DEVIATION',
-)
 
 // Embedding service that the embedNotificationAudioSamples job sends sample audio to
 // (analyser/embedding_service.py). Without the URL and token the job reports itself skipped.
@@ -188,14 +162,6 @@ module.exports = {
   emailUnsubscribeMailto: process.env.EMAIL_UNSUBSCRIBE_MAILTO || undefined,
   extensionAccessTokenTtlSeconds: 15 * 60,
   extensionRefreshTokenTtlSeconds: 90 * 24 * 60 * 60,
-  // findExactMatchForSample reads these at call time so live Railway
-  // env updates take effect without redeploying. Threshold must be set
-  // in every environment (the matcher throws when an unset config meets
-  // a callsite with no explicit threshold).
-  sampleMatchDefaultThreshold,
-  sampleMatchPeakBucketMin,
-  sampleMatchBucketSeconds,
-  sampleMatchMaxTempoDeviation,
   trackMaxAgeDays,
   embeddingServiceURL,
   embeddingServiceToken,

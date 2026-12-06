@@ -173,7 +173,9 @@ const queryPreviewsToAnalyse = async (limit, model = PRODUCTION_EMBEDDING_TYPE) 
     sql`-- queryPreviewsToAnalyse
 SELECT *
 FROM (SELECT p.store__track_preview_id AS preview_id
+           , st.store__track_id
            , st.track_id
+           , st.store_id
            , s.store_name
            , p.store__track_preview_start_ms AS preview_start_ms
            , p.store__track_preview_end_ms AS preview_end_ms

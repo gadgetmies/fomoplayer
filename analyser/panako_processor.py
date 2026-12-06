@@ -20,7 +20,7 @@ import bandcamp
 # (`from panako_processor import extract_panako_fingerprints`, etc.) keep
 # working after the refactor that moved these into a shared module. The
 # parallel-preview primitives (`_worker_cache_dir`, `_batched_panako_store`,
-# `fingerprint_preview_subbatch`) and `upload_preview_fingerprints` also live
+# `fingerprint_preview_subbatch`) and `store_preview_fingerprints` also live
 # in `extraction.py` now and are re-exported here for backwards compatibility.
 from extraction import (  # noqa: F401  (re-exported for compatibility)
     blocks_to_seconds,
@@ -34,10 +34,13 @@ from extraction import (  # noqa: F401  (re-exported for compatibility)
     fingerprint_preview_subbatch,
     log_panako_call,
     read_tdb_file,
-    upload_preview_fingerprints,
+    store_preview_fingerprints,
+    store_sample_fingerprints,
     _batched_panako_store,
     _worker_cache_dir,
 )
+import local_fingerprints
+import sample_matching
 
 def _parse_json_or_explain(action, res):
     """Return res.json(), or raise with status + body excerpt on parse failure.
@@ -114,35 +117,6 @@ def get_next_audio_samples_to_fingerprint(batch_size=10):
     return _parse_json_or_explain("Next audio samples request", res)
 
 
-def upload_sample_fingerprints(sample_id, fingerprints):
-    data = {
-        "sample_id": sample_id,
-        "fingerprints": fingerprints
-    }
-    
-    # Log upload request payload
-    timestamp = datetime.datetime.now().strftime("%Y-%m-%d %H:%M:%S")
-    print(f"[{timestamp}] Uploading audio sample fingerprints:")
-    print(f"  Sample ID: {sample_id}")
-    print(f"  Number of fingerprints: {len(fingerprints)}")
-    if fingerprints:
-        sample_fp = fingerprints[0]
-        print(f"  Sample fingerprint: {sample_fp}")
-    print(f"  Payload size: {len(json.dumps(data))} bytes")
-
-    res = requests.post(
-        f"{get_api_url()}/admin/exact-match/audio-samples/fingerprints",
-        headers=auth_header(),
-        json=data,
-        # Server cuts the response at its 25s connect-timeout anyway; the
-        # timeout guards against silently-dropped connections, not slowness.
-        timeout=120,
-    )
-    if res.status_code != 200:
-        raise Exception(request_error("Upload fingerprints request", res))
-    return res.json()
-
-
 def mark_previews_missing(preview_ids):
     """Flag previews the store no longer streams via POST /admin/analyse —
     the same endpoint/path the embeddings worker uses, whose `missing`
@@ -179,55 +153,52 @@ def resolve_bandcamp_url(preview):
     return False
 
 
-def run_server_side_scoring(reason):
-    """POST the bulk scoring endpoint, log one summary line per sample.
-
-    The endpoint scores every sample with fingerprints, persists each
-    sample's matches into `user_notification_audio_sample_match`, and
-    returns a per-sample status. A 404 means the endpoint is not deployed
-    yet — log it and return without raising so the fingerprint loop keeps
-    going.
-
-    Returns (ok_count, fail_count).
-    """
-    endpoint = f"{get_api_url()}/admin/exact-match/audio-samples/matches"
-    print(f"[scoring] {reason} — POSTing {endpoint} (server scores every sample with fingerprints)")
+def run_local_matching(settings, reason):
+    """Match the previews stored since the last pass against every user
+    audio sample in the local fingerprint database, then upload the samples
+    whose matches changed. A failed upload stays pending for the next pass."""
+    print(f"[matching] {reason}", flush=True)
+    conn = local_fingerprints.connect()
     try:
-        res = requests.post(endpoint, headers=auth_header(), json={}, timeout=600)
-    except Exception as e:
-        print(f"[scoring] Could not reach scoring endpoint: {e}. Skipping scoring pass.")
-        return (0, 0)
+        matched = sample_matching.match_new_previews(conn, settings)
+        uploaded = sample_matching.upload_pending(conn, settings)
+        print(f"[matching] matched {matched} new preview(s); uploaded matches of {uploaded} sample(s)")
+    except sample_matching.MatchingError as e:
+        print(f"[matching] {e}; the results stay pending for the next pass")
+    finally:
+        conn.close()
 
-    if res.status_code == 404:
-        print(
-            f"[scoring] {endpoint} returned 404 — the bulk scoring endpoint is "
-            "not deployed yet. Skipping scoring pass; re-run after the backend "
-            "roll-out."
-        )
-        return (0, 0)
 
-    if res.status_code != 200:
-        print(f"[scoring] Scoring request failed: {request_error('Bulk scoring request', res)}")
-        return (0, 0)
+def process_sample(sample, downloads_dir, settings):
+    """Fingerprint one user audio sample, store it locally, record it in
+    production, match it against every preview and upload its matches."""
+    sample_id = sample.get("id")
+    downloaded_path = download_and_manage_file(sample.get("url"), sample_id, "sample", sample.get("filename"),
+                                               downloads_dir)
+    file_ext_lower = os.path.splitext(downloaded_path)[1].lower()
+    if file_ext_lower in ['.mp3', '.mpeg']:
+        if not os.path.exists(downloaded_path) or os.path.getsize(downloaded_path) == 0:
+            raise RuntimeError(f"MP3 file is missing or empty before conversion: {downloaded_path}")
+        audio_path = os.path.join(downloads_dir, f"sample_{sample_id}.wav")
+        to_wav(downloaded_path, audio_path)
+    elif file_ext_lower == '.wav':
+        audio_path = downloaded_path
+    else:
+        raise RuntimeError(f"Unsupported file format: {file_ext_lower}")
+    if not os.path.exists(audio_path) or os.path.getsize(audio_path) == 0:
+        raise RuntimeError(f"Audio file is missing or empty before fingerprinting: {audio_path}")
 
-    payload = _parse_json_or_explain("Bulk scoring request", res)
-    results = payload.get("results") or []
-    ok = payload.get("ok_count", 0)
-    failed = payload.get("fail_count", 0)
-    print(f"[scoring] Server scored {len(results)} samples ({ok} ok, {failed} failed)")
-    for r in results:
-        sid = r.get("sample_id")
-        fname = r.get("filename") or ""
-        if r.get("status") == "ok":
-            count = r.get("match_count", 0)
-            top_score = r.get("top_score")
-            print(
-                f"[scoring]   sample {sid} ({fname}): {count} match(es)"
-                + (f", top score={top_score}" if top_score is not None else "")
-            )
-        else:
-            print(f"[scoring]   sample {sid} ({fname}): FAILED — {r.get('error')}")
-    return (ok, failed)
+    print(f"Extracting Panako fingerprints from: {audio_path}")
+    fingerprints = extract_panako_fingerprints(audio_path)
+    print(f"Extracted {len(fingerprints)} fingerprints; storing them locally")
+    store_sample_fingerprints(sample_id, fingerprints)
+    conn = local_fingerprints.connect()
+    try:
+        sample_matching.match_sample(conn, sample_id, settings)
+        uploaded = sample_matching.upload_pending(conn, settings)
+    finally:
+        conn.close()
+    print(f"Matched audio sample {sample_id}; uploaded matches of {uploaded} sample(s)")
 
 
 def _split_into_chunks(items, n):
@@ -251,15 +222,15 @@ def _split_into_chunks(items, n):
 
 
 def _tally_and_score(completed_results, score_after, score_fn):
-    """Tally successful uploads across completed sub-batch result lists and
-    fire `score_fn(cumulative_threshold)` once each time the cumulative
-    successful-upload count crosses a multiple of `score_after`.
+    """Tally successfully stored previews across completed sub-batch result
+    lists and fire `score_fn(cumulative_threshold)` once each time the
+    cumulative count crosses a multiple of `score_after`.
 
     `completed_results` is an iterable of per-sub-batch result lists in
     completion (arrival) order. The cumulative total is order-independent,
-    and because scoring is a single global server sweep, firing per boundary
-    crossed is correct regardless of the order sub-batches finish in. With
-    `score_after <= 0` no scoring fires. Returns total successful uploads."""
+    and because a matching pass takes every preview not yet matched, firing
+    per boundary crossed is correct regardless of the order sub-batches
+    finish in. With `score_after <= 0` no pass fires. Returns the total."""
     total_uploaded = 0
     milestones_fired = 0
     for sub_results in completed_results:
@@ -280,13 +251,15 @@ def resolve_stored_audio(preview):
     return {**preview, 'url': resolve_url(preview['audio_url']), 'filename': f"{pid}.mp3"}
 
 
-def process_previews(batch_size, workers, score_after, jobs_file=None, direct_download=False):
+def process_previews(batch_size, workers, score_after, jobs_file=None, direct_download=False, settings=None):
     """Fetch one batch of previews and fingerprint them in parallel.
 
     Splits the fetched batch into at most `workers` sub-batches and runs each
     in its own process (isolated Panako cache) via a `ProcessPoolExecutor`.
-    Tallies successful uploads as sub-batches complete and fires cumulative
-    server-side scoring. Returns the process exit code (2 = empty queue, so
+    Each stores its previews in the local fingerprint database and records
+    them in production. With `score_after > 0` (which needs `settings`), a
+    local matching pass runs after every `score_after` stored previews and at
+    the end of the batch. Returns the process exit code (2 = empty queue, so
     the `analyse_all.sh` loop can stop; 0 = work done).
 
     `jobs_file` names a JSON file with the batch to process instead of the
@@ -382,6 +355,9 @@ def process_previews(batch_size, workers, score_after, jobs_file=None, direct_do
             'id': p.get('preview_id') or p.get('id'),
             'url': p.get('url'),
             'filename': p.get('filename'),
+            'store__track_id': p.get('store__track_id'),
+            'track_id': p.get('track_id'),
+            'store_id': p.get('store_id'),
         }
         for p in previews_to_process
     ]
@@ -402,6 +378,8 @@ def process_previews(batch_size, workers, score_after, jobs_file=None, direct_do
                 idx = futures[fut]
                 try:
                     sub_results = fut.result()
+                except local_fingerprints.LocalFingerprintsError:
+                    raise
                 except Exception as e:  # noqa: BLE001
                     print(f"  sub-batch {idx} crashed: {e}")
                     continue
@@ -430,13 +408,16 @@ def process_previews(batch_size, workers, score_after, jobs_file=None, direct_do
                 yield sub_results
 
     def _score(cumulative_threshold):
-        run_server_side_scoring(
+        run_local_matching(
+            settings,
             reason=f"reached {cumulative_threshold} cumulative previews "
                    f"fingerprinted this run (score-after={score_after})"
         )
 
     total = _tally_and_score(_completed_results(), score_after, _score)
     print(f"Fingerprinted {total} previews successfully this run")
+    if score_after > 0 and total % score_after:
+        run_local_matching(settings, reason="end of batch")
     if total == 0:
         # Every preview in the batch failed (e.g. a broken java runtime makes
         # `panako store` fail instantly). Returning 0 here made the driver
@@ -471,9 +452,9 @@ if __name__ == '__main__':
                          "bucket. For a backend without the job (e.g. local development).")
     ap.add_argument("--score-after", type=int, default=1000,
                     help="When --previews: after every N successfully fingerprinted previews within "
-                         "this invocation, pause and run scoring across all samples. 0 disables. "
-                         "Note: counter is per-invocation, so requires batch-size >= score-after to "
-                         "ever fire from a single batch.")
+                         "this invocation, and at the end of the batch, match the new previews against "
+                         "every user audio sample locally and upload new matches. 0 disables "
+                         "(the previews are then matched by a later pass).")
     args = ap.parse_args()
 
     if not args.previews and not args.audio_samples:
@@ -481,6 +462,14 @@ if __name__ == '__main__':
         sys.exit(1)
 
     print(f"[{datetime.datetime.now()}] Starting Panako fingerprint extraction")
+    # Fail before any download when fingerprints could not be stored or matched.
+    try:
+        local_fingerprints.connect().close()
+        settings = (sample_matching.Settings.from_env()
+                    if args.audio_samples or args.score_after > 0 else None)
+    except (local_fingerprints.LocalFingerprintsError, sample_matching.MatchingError) as e:
+        print(f"Cannot start: {e}", file=sys.stderr)
+        sys.exit(1)
 
     downloads_dir = ensure_downloads_directory()
     try:
@@ -493,56 +482,12 @@ if __name__ == '__main__':
                 sys.exit(2)
 
             for sample in samples_to_process:
-                sample_url = sample.get("url")
-                sample_id = sample.get("id")
-                filename = sample.get("filename")
-
                 try:
-                    downloaded_path = download_and_manage_file(
-                        sample_url, sample_id, "sample", filename, downloads_dir
-                    )
-
-                    file_ext_lower = os.path.splitext(downloaded_path)[1].lower()
-                    if file_ext_lower in ['.mp3', '.mpeg']:
-                        print("Converting mp3 to wav")
-                        if not os.path.exists(downloaded_path) or os.path.getsize(downloaded_path) == 0:
-                            print(f"Error: MP3 file is missing or empty before conversion: {downloaded_path}")
-                            continue
-
-                        wav_filename = os.path.join(downloads_dir, f"sample_{sample_id}.wav")
-                        to_wav(downloaded_path, wav_filename)
-
-                        if not os.path.exists(wav_filename):
-                            print(f"Error: Converted WAV file does not exist: {wav_filename}")
-                            continue
-
-                        wav_size = os.path.getsize(wav_filename)
-                        if wav_size == 0:
-                            print(f"Error: Converted WAV file is empty: {wav_filename}")
-                            continue
-
-                        print(f"Converted to WAV: {wav_filename} (size: {wav_size} bytes)")
-                        audio_path = wav_filename
-                    elif file_ext_lower == '.wav':
-                        audio_path = downloaded_path
-                    else:
-                        print(f"Unsupported file format: {file_ext_lower}")
-                        continue
-
-                    if not os.path.exists(audio_path) or os.path.getsize(audio_path) == 0:
-                        print(f"Error: Audio file is missing or empty before fingerprinting: {audio_path}")
-                        continue
-
-                    print(f"Extracting Panako fingerprints from: {audio_path}")
-                    fingerprints = extract_panako_fingerprints(audio_path)
-                    print(f"Extracted {len(fingerprints)} fingerprints")
-
-                    print(f"Uploading fingerprints for audio sample {sample_id}")
-                    upload_sample_fingerprints(sample_id, fingerprints)
-                    print(f"Successfully uploaded fingerprints for audio sample {sample_id}")
-
+                    process_sample(sample, downloads_dir, settings)
+                except local_fingerprints.LocalFingerprintsError:
+                    raise
                 except Exception as e:
-                    print(f"Error processing sample {sample_id}: {e}")
+                    print(f"Error processing sample {sample.get('id')}: {e}")
                     print(traceback.format_exc())
 
         if args.previews:
@@ -552,6 +497,7 @@ if __name__ == '__main__':
                 score_after=args.score_after,
                 jobs_file=args.jobs_file,
                 direct_download=args.direct_download,
+                settings=settings,
             )
             if rc != 0:
                 sys.exit(rc)

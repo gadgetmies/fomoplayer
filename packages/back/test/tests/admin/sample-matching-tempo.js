@@ -1,15 +1,8 @@
 const assert = require('assert')
 const { test } = require('cascade-test')
 const { initDb } = require('../../lib/db.js')
-const {
-  loadFingerprints,
-  createUser,
-  seedPreview,
-  seedSample,
-  removeSeeded,
-} = require('../../lib/fingerprint-fixtures.js')
-
-const { findExactMatchForSample } = require('../../../routes/admin/db.js')
+const { loadFingerprints } = require('../../lib/fingerprint-fixtures.js')
+const { openLocalFingerprintSchema } = require('../../lib/local-fingerprint-db.js')
 const { matchFingerprints, tempoFactorGrid } = require('../../../routes/shared/db/fingerprint-matching.js')
 
 // Same Stage 1 threshold as sample-matching-regression.js.
@@ -65,54 +58,55 @@ test({
   'tempo-aware matching': {
     setup: async () => {
       await initDb()
-      const userId = await createUser()
+      const local = await openLocalFingerprintSchema()
       const previewIds = {}
       const sampleIds = {}
-      const trackIds = []
-      for (const name of PREVIEWS) {
-        const { trackId, previewId } = await seedPreview(name, loadFingerprints(name))
-        previewIds[name] = previewId
-        trackIds.push(trackId)
-      }
-      for (const name of SAMPLES) {
-        sampleIds[name] = await seedSample(userId, name, loadFingerprints(name))
-      }
-      return { userId, trackIds, previewIds, sampleIds }
+      for (const name of PREVIEWS) previewIds[name] = await local.seedPreview(name, loadFingerprints(name))
+      for (const name of SAMPLES) sampleIds[name] = await local.seedSample(name, loadFingerprints(name))
+      // The settings production matched with: SAMPLE_MATCH_* defaults.
+      const match = async (sampleId, { maxTempoDeviation = 0.08 } = {}) =>
+        (
+          await matchFingerprints(
+            { sampleId },
+            { threshold: THRESHOLD, bucketSeconds: BUCKET_SECONDS, peakBucketMin: 3, maxTempoDeviation, db: local.db },
+          )
+        ).rows
+      return { local, match, previewIds, sampleIds }
     },
-    teardown: removeSeeded,
+    teardown: ({ local }) => local.close(),
 
-    'vinyl-style +8 % recording matches its preview at tempo factor 1.08': async ({ sampleIds, previewIds }) => {
-      const rows = await findExactMatchForSample(sampleIds.mantra_full_speed108, THRESHOLD)
+    'vinyl-style +8 % recording matches its preview at tempo factor 1.08': async ({ match, sampleIds, previewIds }) => {
+      const rows = await match(sampleIds.mantra_full_speed108)
       assert.strictEqual(String(rows[0]?.store__track_preview_id), String(previewIds.mantra_preview))
       assert(Math.abs(rows[0].peak_tempo_factor - 1.08) <= 0.01, `tempo factor ${rows[0].peak_tempo_factor}`)
     },
 
-    'keylock −8 % recording matches its preview at tempo factor 0.92': async ({ sampleIds, previewIds }) => {
-      const rows = await findExactMatchForSample(sampleIds.serious_sound_full_tempo092, THRESHOLD)
+    'keylock −8 % recording matches its preview at tempo factor 0.92': async ({ match, sampleIds, previewIds }) => {
+      const rows = await match(sampleIds.serious_sound_full_tempo092)
       assert.strictEqual(String(rows[0]?.store__track_preview_id), String(previewIds.serious_sound_preview))
       assert(Math.abs(rows[0].peak_tempo_factor - 0.92) <= 0.01, `tempo factor ${rows[0].peak_tempo_factor}`)
     },
 
-    'tempo search recovers several times the slope-1 score': async ({ sampleIds, previewIds }) => {
+    'tempo search recovers several times the slope-1 score': async ({ match, sampleIds, previewIds }) => {
       for (const [sample, preview] of [
         ['mantra_full_speed108', 'mantra_preview'],
         ['serious_sound_full_tempo092', 'serious_sound_preview'],
       ]) {
-        const aware = rowFor(await findExactMatchForSample(sampleIds[sample], THRESHOLD), previewIds[preview])
+        const aware = rowFor(await match(sampleIds[sample]), previewIds[preview])
         const slopeOne = slopeOnePeak(loadFingerprints(sample), loadFingerprints(preview))
         assert(aware.match_score >= 3 * slopeOne, `${sample}: ${aware.match_score} vs slope-1 ${slopeOne}`)
       }
     },
 
-    'stretched recordings do not surface the other song': async ({ sampleIds, previewIds }) => {
-      const mantra = await findExactMatchForSample(sampleIds.mantra_full_speed108, THRESHOLD)
+    'stretched recordings do not surface the other song': async ({ match, sampleIds, previewIds }) => {
+      const mantra = await match(sampleIds.mantra_full_speed108)
       assert.strictEqual(rowFor(mantra, previewIds.serious_sound_preview), undefined)
-      const serious = await findExactMatchForSample(sampleIds.serious_sound_full_tempo092, THRESHOLD)
+      const serious = await match(sampleIds.serious_sound_full_tempo092)
       assert.strictEqual(rowFor(serious, previewIds.mantra_preview), undefined)
     },
 
-    'zero deviation reproduces the slope-1 scorer': async ({ sampleIds, previewIds }) => {
-      const rows = await findExactMatchForSample(sampleIds.mantra_rec, THRESHOLD, { maxTempoDeviation: 0 })
+    'zero deviation reproduces the slope-1 scorer': async ({ match, sampleIds, previewIds }) => {
+      const rows = await match(sampleIds.mantra_rec, { maxTempoDeviation: 0 })
       assert(rows.length > 0)
       for (const row of rows) assert.strictEqual(row.peak_tempo_factor, 1)
       const row = rowFor(rows, previewIds.mantra_preview)
@@ -122,9 +116,15 @@ test({
       )
     },
 
-    'in-memory fingerprints match like a stored sample': async ({ sampleIds }) => {
+    'in-memory fingerprints match like a stored sample': async ({ local, sampleIds }) => {
       const fps = loadFingerprints('mantra_full_speed108')
-      const options = { threshold: THRESHOLD, bucketSeconds: BUCKET_SECONDS, peakBucketMin: 3, maxTempoDeviation: 0.08 }
+      const options = {
+        threshold: THRESHOLD,
+        bucketSeconds: BUCKET_SECONDS,
+        peakBucketMin: 3,
+        maxTempoDeviation: 0.08,
+        db: local.db,
+      }
       const stored = await matchFingerprints({ sampleId: sampleIds.mantra_full_speed108 }, options)
       const inMemory = await matchFingerprints(
         { hashes: fps.map((fp) => fp.hash), positions: fps.map((fp) => fp.position) },
@@ -133,9 +133,15 @@ test({
       assert.deepStrictEqual(inMemory.rows, stored.rows)
     },
 
-    'synthetic 6 % speed-up is found at tempo factor 1.06': async ({ previewIds }) => {
+    'synthetic 6 % speed-up is found at tempo factor 1.06': async ({ local, previewIds }) => {
       const preview = loadFingerprints('serious_sound_preview')
-      const options = { threshold: THRESHOLD, bucketSeconds: BUCKET_SECONDS, peakBucketMin: 3, maxTempoDeviation: 0.08 }
+      const options = {
+        threshold: THRESHOLD,
+        bucketSeconds: BUCKET_SECONDS,
+        peakBucketMin: 3,
+        maxTempoDeviation: 0.08,
+        db: local.db,
+      }
       const original = await matchFingerprints(
         { hashes: preview.map((fp) => fp.hash), positions: preview.map((fp) => fp.position) },
         options,

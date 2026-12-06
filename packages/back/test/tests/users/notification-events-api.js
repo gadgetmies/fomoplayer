@@ -6,7 +6,7 @@ const { initDb, pg } = require('../../lib/db')
 const { startServer } = require('../../lib/server')
 const { createTestApiKey } = require('../../lib/api-key')
 const { addBandcampTracks, teardownTracks } = require('../../lib/tracks')
-const { persistSampleMatches } = require('../../../routes/admin/db')
+const { addSampleMatches } = require('../../../routes/admin/db')
 const { EMBEDDING_TYPE } = require('../../../routes/shared/db/cart-similarity')
 
 // The notification events API, the per-sample matches endpoint and Sounds like.
@@ -174,7 +174,9 @@ test({
   teardown: async (ctx) => {
     ctx.server.kill()
     await pg.queryAsync(sql`DELETE FROM user_notification_event WHERE meta_account_user_id = ${ctx.userId}`)
-    await pg.queryAsync(sql`DELETE FROM user_search_notification WHERE user_search_notification_id = ${ctx.notificationId}`)
+    await pg.queryAsync(
+      sql`DELETE FROM user_search_notification WHERE user_search_notification_id = ${ctx.notificationId}`,
+    )
     await pg.queryAsync(sql`
       DELETE FROM user_notification_audio_sample
       WHERE user_notification_audio_sample_id IN (${ctx.sampleId}, ${ctx.emptySampleId}, ${ctx.otherSampleId})
@@ -266,16 +268,11 @@ test({
   'sample matches': {
     setup: async (ctx) => {
       const { sampleId, tracks } = ctx
-      await persistSampleMatches(
+      await addSampleMatches(
         sampleId,
         [
-          {
-            store__track_preview_id: tracks.matched.previewId,
-            match_score: 20,
-            peak_offset_seconds: 41.5,
-            peak_tempo_factor: 0.996,
-          },
-          { store__track_preview_id: tracks.near.previewId, match_score: 5 },
+          { preview_id: tracks.matched.previewId, score: 20, offset_seconds: 41.5, tempo_factor: 0.996 },
+          { preview_id: tracks.near.previewId, score: 5 },
         ],
         0.01,
         0.5,
@@ -283,14 +280,21 @@ test({
       return ctx
     },
     teardown: async ({ sampleId }) => {
-      await persistSampleMatches(sampleId, [], 0.01, 0.5)
+      await pg.queryAsync(
+        sql`DELETE FROM user_notification_audio_sample_match WHERE user_notification_audio_sample_id = ${sampleId}`,
+      )
     },
 
     'returns matches by score with offset, tempo and unread state': async ({ req, sampleId, tracks }) => {
       const { status, json } = await req('GET', `/api/me/notifications/audio-samples/${sampleId}/matches`)
       expect(status).to.equal(200)
       expect(json.map(({ id }) => id)).to.deep.equal([tracks.matched.trackId, tracks.near.trackId])
-      expect(json[0].match).to.include({ previewId: tracks.matched.previewId, score: 20, offsetSeconds: 41.5, tempoFactor: 0.996 })
+      expect(json[0].match).to.include({
+        previewId: tracks.matched.previewId,
+        score: 20,
+        offsetSeconds: 41.5,
+        tempoFactor: 0.996,
+      })
       expect(json[0].unread).to.equal(true)
       expect(json[0].title).to.equal('notification api matched')
       expect(json[1].match).to.include({ offsetSeconds: null, tempoFactor: null })

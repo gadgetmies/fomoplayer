@@ -22,8 +22,9 @@
 // the fomoplayer track ids it may be matched as: by the Beatport id in its
 // file name, by ISRC, and by artist + title when neither yields a track.
 //
-// Usage (DATABASE_URL = the database holding the preview fingerprints; the
-// connection is read-only):
+// Usage (DATABASE_URL = production, for tracks and previews; which previews
+// have fingerprints is read from the analyser's local fingerprint database,
+// LOCAL_FINGERPRINT_DATABASE_URL; both connections are read-only):
 //   node scripts/dj-set/truth-from-akin.js --catalog=/Volumes/DJ/AKIN/tracks.akincatalog \
 //     --render-id=564 --output=s30-564.truth.json
 // or, for a render made outside the catalog, its timeline in the same shape
@@ -37,6 +38,7 @@ const { execFileSync } = require('child_process')
 const fs = require('fs')
 const sql = require('sql-template-strings')
 const { pg, assertReadOnly } = require('./lib/read-only-db')
+const { openLocalFingerprints } = require('./lib/local-fingerprints')
 const { parseArgs } = require('./lib/args')
 const { layerAudibleFractions, editedToOriginal, overlapMs } = require('./lib/akin-geometry')
 
@@ -101,17 +103,23 @@ const trackIdsFor = async (catalogTrack) => {
   return [...ids]
 }
 
-const previewsFor = async (trackIds) =>
-  trackIds.length === 0
-    ? []
-    : pg.queryRowsAsync(sql`
+let localFingerprints = null
+
+const previewsFor = async (trackIds) => {
+  if (trackIds.length === 0) return []
+  const previews = await pg.queryRowsAsync(sql`
       SELECT st.track_id, stp.store__track_preview_id AS preview_id
            , stp.store__track_preview_start_ms AS start_ms, stp.store__track_preview_end_ms AS end_ms
-           , EXISTS (SELECT 1 FROM store__track_preview_fingerprint_meta m
-                     WHERE m.store__track_preview_id = stp.store__track_preview_id
-                       AND m.store__track_preview_fingerprint_count > 0) AS fingerprinted
       FROM store__track st NATURAL JOIN store__track_preview stp
       WHERE st.track_id = ANY(${trackIds})`)
+  localFingerprints = localFingerprints || (await openLocalFingerprints())
+  const fingerprinted = await localFingerprints.db.queryRowsAsync(sql`
+      SELECT store__track_preview_id AS preview_id FROM store__track_preview_fingerprint_meta
+      WHERE store__track_preview_id = ANY(${previews.map((p) => p.preview_id)}::INTEGER[])
+        AND store__track_preview_fingerprint_count > 0`)
+  const ids = new Set(fingerprinted.map((r) => Number(r.preview_id)))
+  return previews.map((p) => ({ ...p, fingerprinted: ids.has(Number(p.preview_id)) }))
+}
 
 // The transition regions are the automation windows: the outgoing track plays
 // to the end of its region and the incoming one opens at its start.

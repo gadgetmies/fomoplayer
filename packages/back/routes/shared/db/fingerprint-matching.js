@@ -1,9 +1,11 @@
 const pg = require('fomoplayer_shared').db.pg
 const sql = require('sql-template-strings')
 
-// Tempo-aware two-stage Panako matcher shared by findExactMatchForSample
-// (stored user audio samples) and the offline DJ set tools
-// (scripts/dj-set/*, in-memory fingerprints).
+// Tempo-aware two-stage Panako matcher used by the offline DJ set tools
+// (scripts/dj-set/*, in-memory fingerprints) against the analyser's local
+// fingerprint database. analyser/sample_matching.py is its Python twin for
+// user audio samples; both must reproduce
+// test/fixtures/sample-matching/matcher-parity.json.
 //
 // Stage 1 picks candidate previews by distinct-hash overlap. Stage 2 scores
 // each candidate by temporal coherence: a sample that plays the preview at
@@ -106,7 +108,9 @@ candidates AS (
       ON stpf.store__track_preview_fingerprint_hash = sh.hash
   GROUP BY stpf.store__track_preview_id
   HAVING COUNT(DISTINCT stpf.store__track_preview_fingerprint_hash)::FLOAT / ${sampleHashCount} >= ${threshold}
-  ORDER BY matching_hashes DESC
+  -- Ties go to the lower preview id, so the cut is the same however the
+  -- previews arrived (analyser/sample_matching.py relies on it).
+  ORDER BY matching_hashes DESC, stpf.store__track_preview_id ASC
   LIMIT ${candidateLimit}
 ),
 matched_positions AS (
@@ -158,7 +162,7 @@ FROM peak_per_preview ppp
   INNER JOIN store__track_preview stp ON stp.store__track_preview_id = ppp.store__track_preview_id
   INNER JOIN store__track st ON st.store__track_id = stp.store__track_id
 WHERE ppp.peak_bucket_count >= ${peakBucketMin}
-ORDER BY match_score DESC, c.matching_hashes DESC
+ORDER BY match_score DESC, c.matching_hashes DESC, ppp.store__track_preview_id ASC
 LIMIT ${resultLimit}
 `,
     )

@@ -108,6 +108,9 @@ def test_fingerprinting_stored_bandcamp_audio_makes_no_bandcamp_lookup(monkeypat
         "id": 7,
         "url": "https://api.example.test/api/storage/preview-audio/a.mp3",
         "filename": "7.mp3",
+        "store__track_id": None,
+        "track_id": None,
+        "store_id": None,
     }]
 
 
