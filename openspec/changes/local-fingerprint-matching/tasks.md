@@ -36,9 +36,9 @@
 
 ## 6. Verification and switch-over
 
-- [ ] 6.1 Relevant test subsets green during the work; full backend suite (`yarn test`) and analyser pytest green at the tip
-- [ ] 6.2 Pause the analyser, run `copy-new-from-production.sh`, then `local_fingerprints.py --setup` on the real local database
-- [ ] 6.3 For samples 14, 15, 16 and 18: production JavaScript matcher (read-only against production) equals `sample_matching.py --sample` on the local database
+- [x] 6.1 Relevant test subsets green during the work; full backend suite (`yarn test`) and analyser pytest green at the tip
+- [x] 6.2 Pause the analyser, run `copy-new-from-production.sh`, then `local_fingerprints.py --setup` on the real local database
+- [x] 6.3 For samples 14, 15, 16 and 18: production JavaScript matcher (read-only against production) equals `sample_matching.py --sample` on the local database
 - [ ] 6.4 Owner merges and deploys; add `SAMPLE_MATCH_DEFAULT_THRESHOLD=0.008` to `analyser/.env`; run `sample_matching.py --all`; restart the analyser
 - [ ] 6.5 After a day: new previews are matched and released, the store thread keeps up
 
