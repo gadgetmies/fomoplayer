@@ -218,18 +218,23 @@ const searchByCart = async (
   if (!cartUuid) return undefined
   // Every result is returned at once, ordered by Fit; there is no further page.
   if (parseInt(offset, 10) > 0) return { tracks: [], cartSearch: null }
-  const { searchSimilarToCart } = require('../cart-similarity')
+  const { searchSimilarToCart, takeWarmedCartSearch } = require('../cart-similarity')
+  // A plain "Find similar" (the cart term alone, default options) takes the search started when the cart was opened.
+  const plain =
+    originalQueryString.trim().toLowerCase() === `cart:~${cartUuid.toLowerCase()}` &&
+    [k, newArtistsOnly, misses, addedSince].every((value) => value === undefined || value === null || value === '')
   try {
-    const { tracks, ...cartSearch } = await searchSimilarToCart({
-      userId,
-      cartUuid,
-      k,
-      newArtistsOnly,
-      misses,
-      query: originalQueryString,
-      stores,
-      addedSince,
-    })
+    const { tracks, ...cartSearch } = await ((plain && takeWarmedCartSearch(userId, cartUuid, { stores })) ||
+      searchSimilarToCart({
+        userId,
+        cartUuid,
+        k,
+        newArtistsOnly,
+        misses,
+        query: originalQueryString,
+        stores,
+        addedSince,
+      }))
     return { tracks, cartSearch }
   } catch (e) {
     if (e instanceof NotFound) return { tracks: [], cartSearch: null }

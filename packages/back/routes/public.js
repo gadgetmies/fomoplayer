@@ -7,6 +7,7 @@ const logger = require('fomoplayer_shared').logger(__filename)
 const { verifyEmail, getCartDetails } = require('./logic.js')
 const { parsePage, parseStores, parseDate, parseReview } = require('./shared/request-params')
 const { CART_TRACKS_PAGE } = require('./shared/cart')
+const { warmCartSearch } = require('./shared/cart-similarity')
 const { queryAccountCount: defaultQueryAccountCount, addEmailToWaitingList: defaultAddEmailToWaitingList } = require('./db')
 
 const createPublicRouter = ({
@@ -26,6 +27,8 @@ const createPublicRouter = ({
       if (cart === null) {
         return res.status(404).send()
       }
+      // Opening the cart (its first page) gets "Find similar" on it ready.
+      if (user?.id !== undefined && page.offset === 0) warmCartSearch(user.id, uuid, { stores: parseStores(stores) })
       res.send(cart)
     },
   )
