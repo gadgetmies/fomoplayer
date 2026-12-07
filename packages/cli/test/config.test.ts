@@ -1,23 +1,23 @@
-'use strict'
-const fs = require('fs')
-const os = require('os')
-const path = require('path')
-const { spawn } = require('child_process')
-const { expect } = require('chai')
-const { test } = require('cascade-test')
+import fs from 'fs'
+import os from 'os'
+import path from 'path'
+import { spawn } from 'child_process'
+import { expect } from 'chai'
+import { test } from 'cascade-test'
 
 // Each run stores its keys in its own temporary directory, never in the user's config.
 const configDir = fs.mkdtempSync(path.join(os.tmpdir(), 'fomoplayer-cli-config-'))
 process.env.FOMOPLAYER_CONFIG_DIR = configDir
 delete process.env.FOMOPLAYER_API_KEY
-const { getApiKey, setApiKey, clearApiKey, getApiUrl } = require('../src/config')
-const { FomoPlayerClient } = require('../src/client')
+// The config module reads FOMOPLAYER_CONFIG_DIR when it loads, so it is required after the variable is set.
+const { getApiKey, setApiKey, clearApiKey, getApiUrl }: typeof import('../src/config') = require('../src/config')
+const { FomoPlayerClient }: typeof import('../src/client') = require('../src/client')
 
 const LOCAL = 'http://localhost:4003/api'
 const PRODUCTION = 'https://fomoplayer.com/api'
 
-const withEnv = async (vars, fn) => {
-  const saved = Object.fromEntries(Object.keys(vars).map((k) => [k, process.env[k]]))
+const withEnv = async <T>(vars: Record<string, string | undefined>, fn: () => T | Promise<T>): Promise<T> => {
+  const saved: Record<string, string | undefined> = Object.fromEntries(Object.keys(vars).map((k) => [k, process.env[k]]))
   for (const [k, v] of Object.entries(vars)) v === undefined ? delete process.env[k] : (process.env[k] = v)
   try {
     return await fn()
@@ -27,24 +27,24 @@ const withEnv = async (vars, fn) => {
 }
 
 // Starts the MCP server with the given environment, calls one tool and returns the result.
-const callMcpTool = (env, name) =>
-  new Promise((resolve, reject) => {
+const callMcpTool = (env: Record<string, string>, name: string) =>
+  new Promise<{ isError?: boolean; content: { text: string }[] }>((resolve, reject) => {
     const child = spawn(process.execPath, [path.resolve(__dirname, '../bin/mcp.js')], {
-      env: { PATH: process.env.PATH, FOMOPLAYER_CONFIG_DIR: configDir, ...env },
+      env: { PATH: process.env.PATH as string, FOMOPLAYER_CONFIG_DIR: configDir, ...env },
       stdio: ['pipe', 'pipe', 'pipe'],
     })
     let out = ''
     const timer = setTimeout(() => { child.kill(); reject(new Error('MCP server did not answer')) }, 10000)
-    child.stdout.on('data', (chunk) => {
+    child.stdout.on('data', (chunk: Buffer) => {
       out += chunk
       for (const line of out.split('\n')) {
-        let msg
+        let msg: { id?: number; result?: never }
         try { msg = JSON.parse(line) } catch { continue }
-        if (msg.id === 2) { clearTimeout(timer); child.kill(); resolve(msg.result) }
+        if (msg.id === 2) { clearTimeout(timer); child.kill(); resolve(msg.result as never) }
       }
     })
-    child.on('exit', (code) => { if (code && code !== 0) { clearTimeout(timer); reject(new Error(`MCP server exited with ${code}`)) } })
-    const send = (msg) => child.stdin.write(`${JSON.stringify({ jsonrpc: '2.0', ...msg })}\n`)
+    child.on('exit', (code: number | null) => { if (code && code !== 0) { clearTimeout(timer); reject(new Error(`MCP server exited with ${code}`)) } })
+    const send = (msg: Record<string, unknown>) => child.stdin.write(`${JSON.stringify({ jsonrpc: '2.0', ...msg })}\n`)
     send({ id: 1, method: 'initialize', params: { protocolVersion: '2024-11-05', capabilities: {}, clientInfo: { name: 'test', version: '0' } } })
     send({ method: 'notifications/initialized' })
     send({ id: 2, method: 'tools/call', params: { name, arguments: {} } })
@@ -72,11 +72,11 @@ test({
   'a request without a key says which URL to log in to and sends nothing': async () => {
     const originalFetch = globalThis.fetch
     let fetched = false
-    globalThis.fetch = async () => { fetched = true }
+    globalThis.fetch = (async () => { fetched = true }) as unknown as typeof fetch
     try {
       const client = new FomoPlayerClient({ apiUrl: 'http://localhost:9/api' })
-      let thrown = null
-      try { await client.get('/me/tracks') } catch (err) { thrown = err }
+      let thrown: Error | null = null
+      try { await client.get('/me/tracks') } catch (err) { thrown = err as Error }
       expect(thrown?.message).to.include('Not logged in to http://localhost:9/api')
       expect(fetched).to.equal(false)
     } finally {

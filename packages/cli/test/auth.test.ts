@@ -1,17 +1,17 @@
-'use strict'
+import path from 'path'
+import dotenv from 'dotenv'
+import { expect } from 'chai'
+import { test } from 'cascade-test'
+import type { TestContext } from 'cascade-test'
+import { login } from '../src/auth'
 
-const path = require('path')
-require('dotenv').config({ path: path.resolve(__dirname, '../../back/.env.test') })
+dotenv.config({ path: path.resolve(__dirname, '../../back/.env.test') })
 process.env.NODE_ENV = process.env.NODE_ENV || 'test'
 
-const { expect } = require('chai')
-const { test } = require('cascade-test')
-
+// The back end is still JavaScript, so its helpers are loaded without types, after the environment is set.
 const { startServer } = require('../../back/test/lib/server')
 const { hashApiKey } = require('../../back/db/api-key')
 const { pg } = require('../../back/test/lib/db')
-
-const { login } = require('../src/auth')
 
 test({
   setup: async () => {
@@ -20,15 +20,15 @@ test({
     const apiUrl = `${baseUrl}/api`
     return { server, baseUrl, apiUrl, timeout: 60000 }
   },
-  teardown: async ({ server }) => {
+  teardown: async ({ server }: TestContext = {}) => {
     server.kill()
   },
 
   'login flow: PKCE code exchange returns an API key': {
-    setup: async ({ server, baseUrl, apiUrl }) => {
+    setup: async ({ server, baseUrl, apiUrl }: TestContext = {}) => {
       // Simulate the browser: authenticate, visit the CLI login page, confirm access.
       // Manually track the session cookie across requests.
-      const openBrowser = async (loginUrl) => {
+      const openBrowser = async (loginUrl: string) => {
         const url = new URL(loginUrl)
         const callbackPort = url.searchParams.get('callbackPort')
 
@@ -74,13 +74,13 @@ test({
       const result = await login(apiUrl, openBrowser, () => {})
       return { server, baseUrl, apiUrl, result }
     },
-    teardown: async ({ result }) => {
+    teardown: async ({ result }: TestContext = {}) => {
       if (result?.key) {
         const hash = hashApiKey(result.key)
         await pg.queryAsync('DELETE FROM api_key WHERE api_key_hash = $1', [hash])
       }
     },
-    'returns an API key starting with fp_': async ({ result }) => {
+    'returns an API key starting with fp_': async ({ result }: TestContext = {}) => {
       expect(result).to.have.property('key')
       expect(result.key).to.be.a('string')
       expect(result.key).to.match(/^fp_/)
