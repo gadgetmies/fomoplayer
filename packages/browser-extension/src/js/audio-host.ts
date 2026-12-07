@@ -13,7 +13,8 @@
 import browser from './browser'
 
 const OFFSCREEN_URL = 'audio-player.html'
-const OFFSCREEN_REASONS = ['AUDIO_PLAYBACK']
+// The manifest-era string value; the `Reason` enum is not available at runtime on Firefox.
+const OFFSCREEN_REASONS = ['AUDIO_PLAYBACK' as chrome.offscreen.Reason]
 const OFFSCREEN_JUSTIFICATION =
   'Plays Bandcamp track previews queued from the Fomo Player extension across page navigations.'
 
@@ -22,7 +23,7 @@ const offscreenAvailable = () =>
 
 export const hasOwnDocument = () => typeof document !== 'undefined' && Boolean(document?.body)
 
-let creating = null
+let creating: Promise<void> | null = null
 
 const hasExistingOffscreen = async () => {
   if (typeof chrome === 'undefined' || !chrome.runtime || typeof chrome.runtime.getContexts !== 'function') {
@@ -56,11 +57,11 @@ export const ensureAudioHost = async () => {
       reasons: OFFSCREEN_REASONS,
       justification: OFFSCREEN_JUSTIFICATION,
     })
-    .catch((e) => {
+    .catch((e: unknown) => {
       // Another caller may have created the document between our check and
       // this call, in which case Chromium throws "Only a single offscreen
       // document may be created". Treat as success.
-      if (!`${e?.message || ''}`.includes('Only a single offscreen document')) {
+      if (!`${(e as Error | undefined)?.message || ''}`.includes('Only a single offscreen document')) {
         throw e
       }
     })
@@ -73,7 +74,7 @@ export const ensureAudioHost = async () => {
 
 const FORWARD_FLAG = '__fp_forwarded'
 
-export const forwardToAudioHost = async (message) => {
+export const forwardToAudioHost = async (message: { type: string; [key: string]: unknown }) => {
   await ensureAudioHost()
   return browser.runtime.sendMessage({ ...message, [FORWARD_FLAG]: true })
 }

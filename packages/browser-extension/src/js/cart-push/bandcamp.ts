@@ -1,5 +1,3 @@
-'use strict'
-
 // Bandcamp cart-push: open one background tab per Fomo Player track,
 // resolved to the Bandcamp track-page URL. There is no Bandcamp add-to-cart
 // API the extension can drive; the user finishes the add in each opened tab.
@@ -10,8 +8,9 @@
 //     `Open next batch` in the popup, which dispatches
 //     `cart-push:open-next-batch` → `openNextBandcampBatch()`.
 
-const { resolveCartTracks } = require('./resolve')
-const {
+import { resolveCartTracks } from './resolve'
+import type { ResolveDeps } from './resolve'
+import {
   RunStatus,
   withRunLock,
   readRun,
@@ -19,29 +18,39 @@ const {
   readBandcampBatchSize,
   newRunId,
   emptyResults,
-} = require('./state')
+} from './state'
+import type { BandcampQueueItem, BandcampRun } from './state'
 
-const getBrowser = () => {
+type Browser = typeof import('webextension-polyfill')
+
+export interface BandcampDeps extends Partial<ResolveDeps> {
+  browser?: { tabs: Pick<Browser['tabs'], 'create'> }
+}
+
+const getBrowser = (): Browser => {
   if (typeof browser !== 'undefined') return browser
-  if (typeof global !== 'undefined' && global.browser) return global.browser
-  return require('../browser').default || require('../browser')
+  if (typeof global !== 'undefined' && (global as { browser?: Browser }).browser) {
+    return (global as { browser?: Browser }).browser as Browser
+  }
+  const loaded: typeof import('../browser') = require('../browser')
+  return loaded.default || (loaded as unknown as Browser)
 }
 
 // Partition `queue` into batches of size `batchSize` (or one batch of
 // everything when batchSize is null). Exported for testability.
-const partitionIntoBatches = (queue, batchSize) => {
+export function partitionIntoBatches<T>(queue: T[], batchSize: number | null | undefined): T[][] {
   if (queue.length === 0) return []
   if (batchSize === null || batchSize === undefined) return [queue.slice()]
-  const out = []
+  const out: T[][] = []
   for (let i = 0; i < queue.length; i += batchSize) {
     out.push(queue.slice(i, i + batchSize))
   }
   return out
 }
 
-const openTabsForBatch = async (batch, deps = {}) => {
+const openTabsForBatch = async (batch: BandcampQueueItem[], deps: BandcampDeps = {}) => {
   const tabsApi = (deps.browser && deps.browser.tabs) || getBrowser().tabs
-  const opened = []
+  const opened: BandcampQueueItem[] = []
   for (const track of batch) {
     try {
       await tabsApi.create({ url: track.url, active: false })
@@ -53,9 +62,12 @@ const openTabsForBatch = async (batch, deps = {}) => {
   return opened
 }
 
-const startBandcampRun = async ({ fomoplayerCartId }, deps = {}) => {
+export const startBandcampRun = async (
+  { fomoplayerCartId }: { fomoplayerCartId: number | string },
+  deps: BandcampDeps = {},
+) => {
   return withRunLock(async () => {
-    const resolved = await resolveCartTracks({ store: 'bandcamp', fomoplayerCartId }, deps)
+    const resolved = await resolveCartTracks({ store: 'bandcamp', fomoplayerCartId }, deps as ResolveDeps)
     const batchSize = await readBandcampBatchSize()
     const batches = partitionIntoBatches(resolved.queue, batchSize)
     const results = emptyResults('bandcamp')
@@ -66,7 +78,7 @@ const startBandcampRun = async ({ fomoplayerCartId }, deps = {}) => {
 
     if (batchCount === 0) {
       // Queue resolved empty (only notOnStore entries).
-      const run = {
+      const run: BandcampRun = {
         runId: newRunId(),
         store: 'bandcamp',
         fomoplayerCartId,
@@ -85,7 +97,7 @@ const startBandcampRun = async ({ fomoplayerCartId }, deps = {}) => {
       return { ok: true, run }
     }
 
-    const initial = {
+    const initial: BandcampRun = {
       runId: newRunId(),
       store: 'bandcamp',
       fomoplayerCartId,
@@ -116,7 +128,7 @@ const startBandcampRun = async ({ fomoplayerCartId }, deps = {}) => {
   })
 }
 
-const openNextBandcampBatch = async (deps = {}) => {
+export const openNextBandcampBatch = async (deps: BandcampDeps = {}) => {
   const run = await readRun()
   if (!run) return { ok: false, error: 'No active run' }
   if (run.store !== 'bandcamp') return { ok: false, error: 'Active run is not Bandcamp' }
@@ -144,10 +156,4 @@ const openNextBandcampBatch = async (deps = {}) => {
   }
   await replaceRun(after)
   return { ok: true }
-}
-
-module.exports = {
-  partitionIntoBatches,
-  startBandcampRun,
-  openNextBandcampBatch,
 }

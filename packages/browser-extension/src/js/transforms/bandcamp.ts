@@ -1,16 +1,19 @@
-const L = require('partial.lenses')
-const R = require('ramda')
+/// <reference path="../../../types/partial.lenses.d.ts" />
+// The store payloads are untrusted JSON that these lenses reshape; their shape is not modelled, so lens
+// callbacks take `any`.
+import * as L from 'partial.lenses'
+import * as R from 'ramda'
 
 const durationLens = ['duration', L.multiply(1000), parseInt]
 
-module.exports.bandcampTagTracksTransform = L.collect([
+export const bandcampTagTracksTransform = L.collect([
   L.elems,
   L.pick({
     id: 'item_id',
   }),
 ])
 
-const isVersionOrRemix = (parenthesesContent) => {
+const isVersionOrRemix = (parenthesesContent: any) => {
   if (!parenthesesContent) return false
   if (!parenthesesContent.startsWith('(feat.')) {
     const title = parenthesesContent.toLocaleLowerCase()
@@ -21,7 +24,7 @@ const isVersionOrRemix = (parenthesesContent) => {
   return false
 }
 
-const extractFeat = (match) => {
+const extractFeat = (match: any) => {
   if (!match) return false
   if (match.startsWith('(feat.') || match.startsWith('(ft.')) {
     return match.replace('(feat. ', '').replace('(ft. ', '').replace(')', '').split(/,&/)
@@ -30,7 +33,7 @@ const extractFeat = (match) => {
   }
 }
 
-module.exports.bandcampReleasesTransform = L.collect([
+export const bandcampReleasesTransform = L.collect([
   L.elems,
   L.choose((release) => [
     'trackinfo',
@@ -50,7 +53,7 @@ module.exports.bandcampReleasesTransform = L.collect([
       const releaseArtistUrl = release.url.substring(0, release.url.indexOf('/', 8))
       const artistStoreId = isLabelPage ? null : releaseArtistId || null
       const artistStoreUrl = isLabelPage ? null : releaseArtistUrl || null
-      const isLabelOrVariousName = (name) => {
+      const isLabelOrVariousName = (name: any) => {
         const n = (name || '').trim().toLocaleLowerCase()
         if (!n) return false
         return (
@@ -79,7 +82,7 @@ module.exports.bandcampReleasesTransform = L.collect([
       let title = version || featuringArtists.length ? match[5].trim() : match[4] || match[3]?.trim()
       let authorNames = match[2]
 
-      const sameName = (a) => (b) => a.trim().toLocaleLowerCase() === b.trim().toLocaleLowerCase()
+      const sameName = (a: any) => (b: any) => a.trim().toLocaleLowerCase() === b.trim().toLocaleLowerCase()
       const remixerNames = versionOrRemix ? version.replace(/version|remix/i, '').split(/[,&]/) : []
       // "Remixer - Artists - Title (Remixer Remix)": the prefix only repeats the
       // remixer and the actual artists follow it in the title.
@@ -87,13 +90,13 @@ module.exports.bandcampReleasesTransform = L.collect([
       if (
         authorNames &&
         artistsInTitle &&
-        authorNames.split(/[,&]/).every((name) => remixerNames.some(sameName(name)))
+        authorNames.split(/[,&]/).every((name: any) => remixerNames.some(sameName(name)))
       ) {
         authorNames = artistsInTitle[1]
         title = artistsInTitle[2]
       }
 
-      const createArtistWithRole = (role) => (artist) => {
+      const createArtistWithRole = (role: any) => (artist: any) => {
         const trimmedArtist = artist.trim()
         const artistId = trimmedArtist.toLocaleLowerCase()
         const isReleaseArtist = !isLabelPage && artistId === releaseArtistId
@@ -114,20 +117,20 @@ module.exports.bandcampReleasesTransform = L.collect([
       // A track always keeps an author: the track lists only show tracks with
       // one, so each filter below falls back to the authors it was given when
       // it would remove them all.
-      const keepAnAuthor = (filtered, authors) => (filtered.length > 0 ? filtered : authors)
+      const keepAnAuthor = (filtered: any, authors: any) => (filtered.length > 0 ? filtered : authors)
 
       const parsedAuthors = authorNames ? authorNames.split(/[,&]/).map(createArtistWithRole('author')) : [artistTemplate]
       // "Artists, Remixer - Title (Remixer Remix)" lists the remixer among the
       // authors; a self-remix ("Remixer - Title (Remixer Remix)") does not.
       const authors = keepAnAuthor(
-        parsedAuthors.filter((artist) => !remixers.some(({ name }) => sameName(name)(artist.name))),
+        parsedAuthors.filter((artist: any) => !remixers.some(({ name }: any) => sameName(name)(artist.name))),
         parsedAuthors,
       ).concat(featuringArtists.map(createArtistWithRole('author')))
 
       // Drop the label / "Various Artists" entries so the label isn't stored
       // as an artist. Remix credits name artists, so only authors are filtered.
       const finalArtists = keepAnAuthor(
-        authors.filter((artist) => !isLabelOrVariousName(artist.name)),
+        authors.filter((artist: any) => !isLabelOrVariousName(artist.name)),
         authors,
       ).concat(remixers)
 

@@ -1,11 +1,14 @@
-const L = require('partial.lenses')
-const R = require('ramda')
+/// <reference path="../../../types/partial.lenses.d.ts" />
+// The store payloads are untrusted JSON that these lenses reshape; their shape is not modelled, so lens
+// callbacks take `any`.
+import * as L from 'partial.lenses'
+import * as R from 'ramda'
 
-const idToString = (id) => id.toString()
+const idToString = (id: any) => id.toString()
 
 const beatportUrl =
-  (type) =>
-  ({ id, slug }) =>
+  (type: any) =>
+  ({ id, slug }: any) =>
     `https://www.beatport.com/${type}/${slug}/${id}`
 
 const sharedArtistPropsLens = {
@@ -17,7 +20,7 @@ const sharedArtistPropsLens = {
 // Genres are keyed by Beatport's numeric id rather than the slug, which is
 // neither unique nor stable. Genre and sub-genre ids are separate sequences, so
 // the key is namespaced like the v4 API path: `genres/1`, `sub-genres/228`.
-const genreLens = (kind) => [
+const genreLens = (kind: any) => [
   L.when((genre) => genre?.id != null),
   L.pick({ name: 'name', id: ['id', L.reread((id) => `${kind}/${id}`)], url: 'url' }),
 ]
@@ -66,7 +69,7 @@ const trackTransform = L.pick({
         catalog_number: [],
       }),
     ),
-    ([release, catalog_number]) => {
+    ([release, catalog_number]: any) => {
       return { catalog_number, ...release }
     },
   ],
@@ -101,7 +104,7 @@ const trackTransform = L.pick({
     'key',
     L.cond([
       R.complement(R.equals(null)),
-      L.reread(({ camelot_number, camelot_letter }) => `${camelot_number}${camelot_letter}`),
+      L.reread(({ camelot_number, camelot_letter }: any) => `${camelot_number}${camelot_letter}`),
     ]),
   ],
   bpm: 'bpm',
@@ -110,14 +113,14 @@ const trackTransform = L.pick({
   store_details: [],
 })
 
-module.exports.beatportTrackTransform = L.get(trackTransform)
+export const beatportTrackTransform = L.get(trackTransform)
 
 // Beatport v4 catalog list endpoints return plain track objects under `results`
 // (same field shape the page __NEXT_DATA__ carried). Keep only playable tracks.
-module.exports.beatportV4TracksTransform = (results) =>
-  (results || []).filter((track) => track && track.sample_url).map(L.get(trackTransform))
+export const beatportV4TracksTransform = (results: any) =>
+  (results || []).filter((track: any) => track && track.sample_url).map(L.get(trackTransform))
 
-module.exports.beatportTracksTransform = L.collect([
+export const beatportTracksTransform = L.collect([
   L.choices('props', []),
   'pageProps',
   'dehydratedState',
@@ -129,7 +132,7 @@ module.exports.beatportTracksTransform = L.collect([
   trackTransform,
 ])
 
-module.exports.beatportLibraryTransform = L.collect([
+export const beatportLibraryTransform = L.collect([
   // TODO: ensure this works on the new site + add catalog number, track number and isrc
   L.choices('props', []),
   'pageProps',

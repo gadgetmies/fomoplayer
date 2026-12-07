@@ -1,35 +1,48 @@
-'use strict'
+// A release (or other story) from Bandcamp's feed or followed-artists panel. Only the fields read here are named.
+export interface BandcampFeedRelease {
+  story_type?: string
+  item_url?: string
+  item_id?: number | string
+  [key: string]: unknown
+}
 
-const FEED_SHAPE_MESSAGE =
+interface BandcampFeed {
+  stories?: { entries?: unknown; oldest_story_date?: number }
+}
+
+export const FEED_SHAPE_MESSAGE =
   'Bandcamp feed endpoint returned an unexpected shape — try re-logging in to bandcamp.com or file a bug.'
 
-class FeedShapeError extends Error {
+export class FeedShapeError extends Error {
   constructor(message = FEED_SHAPE_MESSAGE) {
     super(message)
     this.name = 'FeedShapeError'
   }
 }
 
-const isJsonContentType = (contentType) =>
+export const isJsonContentType = (contentType: unknown): boolean =>
   typeof contentType === 'string' && /^application\/json/i.test(contentType.trim())
 
-const assertJsonContentType = (contentType) => {
+export const assertJsonContentType = (contentType: unknown) => {
   if (!isJsonContentType(contentType)) {
     throw new FeedShapeError()
   }
 }
 
-const parseFeedPage = (feed) => {
+export const parseFeedPage = (
+  rawFeed: unknown,
+): { releases: BandcampFeedRelease[]; nextOlderThan: number | undefined } => {
+  const feed = rawFeed as BandcampFeed | null | undefined
   const entries = feed && feed.stories && feed.stories.entries
   if (!Array.isArray(entries)) {
     throw new FeedShapeError()
   }
   const releases = entries.filter(({ story_type: storyType }) => storyType === 'nr')
-  const nextOlderThan = feed.stories.oldest_story_date
+  const nextOlderThan = feed!.stories!.oldest_story_date
   return { releases, nextOlderThan }
 }
 
-const HTML_ENTITY_MAP = {
+const HTML_ENTITY_MAP: Record<string, string> = {
   quot: '"',
   '#34': '"',
   amp: '&',
@@ -39,19 +52,19 @@ const HTML_ENTITY_MAP = {
   gt: '>',
 }
 
-const decodeHtmlEntities = (s) =>
-  s.replace(/&(quot|amp|#39|apos|lt|gt|#34);/g, (_, entity) => HTML_ENTITY_MAP[entity] || `&${entity};`)
+const decodeHtmlEntities = (s: string) =>
+  s.replace(/&(quot|amp|#39|apos|lt|gt|#34);/g, (_, entity: string) => HTML_ENTITY_MAP[entity] || `&${entity};`)
 
 const PANEL_SENTINEL = 'id="new-releases-vm"'
 const NEW_RELEASE_LI_RE = /<li\b[^>]*\bclass="[^"]*\bnew-release\b[^"]*"[^>]*>/gi
 const DATA_ITEM_JSON_RE = /\bdata-item-json="([^"]*)"/i
 
-const parseFollowedArtistsPanel = (html) => {
+export const parseFollowedArtistsPanel = (html: unknown): BandcampFeedRelease[] => {
   if (typeof html !== 'string' || !html.includes(PANEL_SENTINEL)) {
     throw new FeedShapeError()
   }
-  const items = []
-  let match
+  const items: BandcampFeedRelease[] = []
+  let match: RegExpExecArray | null
   NEW_RELEASE_LI_RE.lastIndex = 0
   while ((match = NEW_RELEASE_LI_RE.exec(html)) !== null) {
     const dataMatch = DATA_ITEM_JSON_RE.exec(match[0])
@@ -62,7 +75,7 @@ const parseFollowedArtistsPanel = (html) => {
     } catch (e) {
       console.warn(
         '[bandcamp:scrape-feed] panel parser dropped item:',
-        e && e.message,
+        e && (e as Error).message,
         'raw=', decoded.slice(0, 200),
       )
     }
@@ -93,7 +106,7 @@ const RESERVED_PATHS = new Set([
   'subscribe',
 ])
 
-const usernameFromBandcampUrl = (url) => {
+export const usernameFromBandcampUrl = (url: unknown): string | null => {
   if (typeof url !== 'string') return null
   const match = /^https?:\/\/(?:www\.)?bandcamp\.com\/([^/?#]+)/i.exec(url.trim())
   if (!match) return null
@@ -102,11 +115,11 @@ const usernameFromBandcampUrl = (url) => {
   return candidate
 }
 
-const parsePagedataUsername = (html) => {
+export const parsePagedataUsername = (html: unknown): string | null => {
   if (typeof html !== 'string') return null
   const match = PAGEDATA_DATA_BLOB_RE.exec(html)
   if (!match) return null
-  let blob
+  let blob: { identities?: { fan?: { username?: unknown; url?: unknown } } } | null
   try {
     blob = JSON.parse(decodeHtmlEntities(match[1]))
   } catch (e) {
@@ -118,7 +131,7 @@ const parsePagedataUsername = (html) => {
   return usernameFromBandcampUrl(fan.url)
 }
 
-const isBandcampHostedUrl = (url) => {
+export const isBandcampHostedUrl = (url: unknown): boolean => {
   if (typeof url !== 'string' || url.length === 0) return false
   const match = /^https?:\/\/([^/?#]+)/i.exec(url.trim())
   if (!match) return false
@@ -130,9 +143,9 @@ const isBandcampHostedUrl = (url) => {
 // per-release tab flow because executeScript requires the host in
 // manifest host_permissions, which are deliberately scoped to *.bandcamp.com.
 // Returns { kept, dropped } so callers can log how much coverage they lose.
-const partitionBandcampHosted = (releases) => {
-  const kept = []
-  const dropped = []
+export const partitionBandcampHosted = (releases: unknown) => {
+  const kept: BandcampFeedRelease[] = []
+  const dropped: BandcampFeedRelease[] = []
   if (!Array.isArray(releases)) return { kept, dropped }
   for (const release of releases) {
     const url = release && release.item_url
@@ -145,17 +158,18 @@ const partitionBandcampHosted = (releases) => {
   return { kept, dropped }
 }
 
-const releaseKey = (release) => {
-  if (!release || typeof release !== 'object') return null
+export const releaseKey = (rawRelease: unknown): string | null => {
+  if (!rawRelease || typeof rawRelease !== 'object') return null
+  const release = rawRelease as BandcampFeedRelease
   if (release.item_url) return `url:${release.item_url}`
   if (release.item_id != null) return `id:${release.item_id}`
   return null
 }
 
-const mergeReleases = (...lists) => {
-  const seenUrls = new Set()
-  const seenIds = new Set()
-  const out = []
+export const mergeReleases = (...lists: unknown[]): BandcampFeedRelease[] => {
+  const seenUrls = new Set<string>()
+  const seenIds = new Set<string>()
+  const out: BandcampFeedRelease[] = []
   for (const list of lists) {
     if (!Array.isArray(list)) continue
     for (const release of list) {
@@ -176,19 +190,4 @@ const mergeReleases = (...lists) => {
     }
   }
   return out
-}
-
-module.exports = {
-  FEED_SHAPE_MESSAGE,
-  FeedShapeError,
-  isJsonContentType,
-  assertJsonContentType,
-  parseFeedPage,
-  parseFollowedArtistsPanel,
-  parsePagedataUsername,
-  usernameFromBandcampUrl,
-  isBandcampHostedUrl,
-  partitionBandcampHosted,
-  mergeReleases,
-  releaseKey,
 }

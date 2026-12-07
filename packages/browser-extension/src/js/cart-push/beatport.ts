@@ -1,5 +1,3 @@
-'use strict'
-
 // Beatport cart-push: one-way incremental sync of a Fomo Player cart's
 // tracks into a Beatport cart named `FOMO: <fomoplayer cart name>`.
 //
@@ -15,16 +13,32 @@
 // process-local flag, and a wake-up after idle re-reads `processed` and
 // continues from `queue[processed]`.
 
-const { resolveCartTracks } = require('./resolve')
-const { RunStatus, isTerminal, withRunLock, readRun, replaceRun, newRunId, emptyResults } = require('./state')
+import { resolveCartTracks } from './resolve'
+import type { ResolveDeps } from './resolve'
+import { RunStatus, isTerminal, withRunLock, readRun, replaceRun, newRunId, emptyResults } from './state'
+import type { BeatportQueueItem, BeatportRun } from './state'
+
+export interface BeatportDeps extends Partial<ResolveDeps> {
+  fetch?: typeof fetch
+  setStatus?: (label: string, percent: number) => unknown
+  clearStatus?: () => unknown
+}
+
+// Beatport's cart payloads are undocumented; only the fields read below are described.
+interface BeatportCart {
+  id: number | string
+  name?: string
+  [key: string]: unknown
+}
 
 const SESSION_URL = 'https://www.beatport.com/api/auth/session'
 const API_BASE = 'https://api.beatport.com/v4'
 const BEATPORT_CART_PREFIX = 'FOMO: '
 
-const realFetch = (...args) => fetch(...args)
+const realFetch: typeof fetch = (...args) => fetch(...args)
 
-const safeJson = async (response, label) => {
+// The parsed body is untrusted JSON; callers read only the fields they need.
+const safeJson = async (response: Response, label: string): Promise<any> => {
   const contentType = response.headers.get('content-type') || ''
   const text = await response.text()
   if (!contentType.includes('application/json')) {
@@ -53,7 +67,7 @@ const safeJson = async (response, label) => {
   }
 }
 
-const fetchBeatportAccessToken = async (deps = {}) => {
+export const fetchBeatportAccessToken = async (deps: BeatportDeps = {}): Promise<string | null> => {
   const fetchFn = deps.fetch || realFetch
   const response = await fetchFn(SESSION_URL, { credentials: 'include' })
   if (!response.ok) return null
@@ -61,12 +75,12 @@ const fetchBeatportAccessToken = async (deps = {}) => {
   return body?.token?.accessToken || null
 }
 
-const bearerHeaders = (bearer) => ({
+const bearerHeaders = (bearer: string) => ({
   Authorization: `Bearer ${bearer}`,
   'Content-Type': 'application/json',
 })
 
-const listBeatportCarts = async (bearer, deps = {}) => {
+export const listBeatportCarts = async (bearer: string, deps: BeatportDeps = {}): Promise<BeatportCart[]> => {
   const fetchFn = deps.fetch || realFetch
   const response = await fetchFn(`${API_BASE}/my/carts/`, { headers: bearerHeaders(bearer) })
   if (!response.ok) {
@@ -81,7 +95,11 @@ const listBeatportCarts = async (bearer, deps = {}) => {
   return []
 }
 
-const createBeatportCart = async (name, bearer, deps = {}) => {
+export const createBeatportCart = async (
+  name: string,
+  bearer: string,
+  deps: BeatportDeps = {},
+): Promise<{ ok: false; status: number; error: string } | { ok: true; cart: BeatportCart }> => {
   const fetchFn = deps.fetch || realFetch
   const response = await fetchFn(`${API_BASE}/my/carts/`, {
     method: 'POST',
@@ -96,8 +114,8 @@ const createBeatportCart = async (name, bearer, deps = {}) => {
   return { ok: true, cart: body }
 }
 
-const collectItemIds = (rawItems) => {
-  const out = new Set()
+const collectItemIds = (rawItems: unknown): Set<number> => {
+  const out = new Set<number>()
   if (!Array.isArray(rawItems)) return out
   for (const item of rawItems) {
     if (!item) continue
@@ -123,7 +141,11 @@ const collectItemIds = (rawItems) => {
   return out
 }
 
-const getBeatportCartItemIds = async (cartId, bearer, deps = {}) => {
+export const getBeatportCartItemIds = async (
+  cartId: number | string,
+  bearer: string,
+  deps: BeatportDeps = {},
+): Promise<Set<number>> => {
   const fetchFn = deps.fetch || realFetch
   const probeUrl = `${API_BASE}/my/carts/${cartId}/?items=true`
   const response = await fetchFn(probeUrl, { headers: bearerHeaders(bearer) })
@@ -149,7 +171,12 @@ const getBeatportCartItemIds = async (cartId, bearer, deps = {}) => {
   return collectItemIds(fallbackItems)
 }
 
-const postBeatportCartItem = async (cartId, itemId, bearer, deps = {}) => {
+export const postBeatportCartItem = async (
+  cartId: number | string,
+  itemId: number,
+  bearer: string,
+  deps: BeatportDeps = {},
+): Promise<{ ok: true } | { ok: false; status: number; error: string }> => {
   const fetchFn = deps.fetch || realFetch
   const response = await fetchFn(`${API_BASE}/my/carts/${cartId}/items/`, {
     method: 'POST',
@@ -170,10 +197,15 @@ const postBeatportCartItem = async (cartId, itemId, bearer, deps = {}) => {
 // Progress reporting is best-effort: the cart-push modules are also driven
 // by unit tests that don't wire `setStatus`/`clearStatus` through `deps`.
 // Skip when missing rather than blow up.
-const callDep = async (deps, name, ...args) => {
+const callDep = async <K extends 'setStatus' | 'clearStatus'>(
+  deps: BeatportDeps | undefined,
+  name: K,
+  ...args: Parameters<NonNullable<BeatportDeps[K]>>
+) => {
   try {
-    if (typeof deps?.[name] === 'function') {
-      await deps[name](...args)
+    const fn = deps?.[name] as ((...a: unknown[]) => unknown) | undefined
+    if (typeof fn === 'function') {
+      await fn(...args)
     }
   } catch (_) {}
 }
@@ -181,18 +213,26 @@ const callDep = async (deps, name, ...args) => {
 // The Status panel is the only place the user sees cart-push progress, so the
 // label carries what the in-panel line used to: which Beatport cart is being
 // filled, and how far along the queue we are.
-const progressLabel = (beatportCartName, processed, total) =>
+const progressLabel = (beatportCartName: string | undefined, processed: number, total: number) =>
   `Pushing "${beatportCartName}" \u2014 ${processed} / ${total}`
 
-const reportProgress = (deps, label, percent) => callDep(deps, 'setStatus', label, percent)
+const reportProgress = (deps: BeatportDeps, label: string, percent: number) => callDep(deps, 'setStatus', label, percent)
 
-const reportDone = (deps) => callDep(deps, 'clearStatus')
+const reportDone = (deps: BeatportDeps) => callDep(deps, 'clearStatus')
 
-const writeFailedRun = async ({ fomoplayerCartId, fomoplayerCartName, error }) => {
+const writeFailedRun = async ({
+  fomoplayerCartId,
+  fomoplayerCartName,
+  error,
+}: {
+  fomoplayerCartId: number | string
+  fomoplayerCartName: string
+  error: string
+}) => {
   const now = new Date().toISOString()
-  const run = {
+  const run: BeatportRun = {
     runId: newRunId(),
-    store: 'beatport',
+    store: 'beatport' as const,
     fomoplayerCartId,
     fomoplayerCartName,
     status: RunStatus.FAILED,
@@ -207,7 +247,10 @@ const writeFailedRun = async ({ fomoplayerCartId, fomoplayerCartName, error }) =
   return run
 }
 
-const startBeatportRun = async ({ fomoplayerCartId }, deps = {}) => {
+export const startBeatportRun = async (
+  { fomoplayerCartId }: { fomoplayerCartId: number | string },
+  deps: BeatportDeps = {},
+) => {
   return withRunLock(async () => {
     const bearer = await fetchBeatportAccessToken(deps)
     if (!bearer) {
@@ -220,18 +263,18 @@ const startBeatportRun = async ({ fomoplayerCartId }, deps = {}) => {
       return { ok: false, error: run.error }
     }
 
-    const resolved = await resolveCartTracks({ store: 'beatport', fomoplayerCartId }, deps)
+    const resolved = await resolveCartTracks({ store: 'beatport', fomoplayerCartId }, deps as ResolveDeps)
     const cartName = resolved.cartName || ''
     const beatportCartName = `${BEATPORT_CART_PREFIX}${cartName}`
 
-    let carts
+    let carts: BeatportCart[]
     try {
       carts = await listBeatportCarts(bearer, deps)
     } catch (e) {
       const run = await writeFailedRun({
         fomoplayerCartId,
         fomoplayerCartName: cartName,
-        error: e?.message || 'Could not list Beatport carts',
+        error: (e as Error | undefined)?.message || 'Could not list Beatport carts',
       })
       await reportDone(deps)
       return { ok: false, error: run.error }
@@ -254,7 +297,7 @@ const startBeatportRun = async ({ fomoplayerCartId }, deps = {}) => {
 
     const existingItemIds = await getBeatportCartItemIds(beatportCart.id, bearer, deps)
     const results = emptyResults('beatport')
-    const queue = []
+    const queue: BeatportQueueItem[] = []
     for (const track of resolved.queue) {
       if (existingItemIds.has(track.itemId)) {
         results.alreadyInCart.push(track)
@@ -267,7 +310,7 @@ const startBeatportRun = async ({ fomoplayerCartId }, deps = {}) => {
     }
 
     const now = new Date().toISOString()
-    const run = {
+    const run: BeatportRun = {
       runId: newRunId(),
       store: 'beatport',
       fomoplayerCartId,
@@ -298,7 +341,7 @@ const startBeatportRun = async ({ fomoplayerCartId }, deps = {}) => {
 // restarts; this flag only protects within a single worker lifetime.
 let loopInFlight = false
 
-const runBeatportLoop = async (deps = {}) => {
+export const runBeatportLoop = async (deps: BeatportDeps = {}) => {
   if (loopInFlight) return
   loopInFlight = true
   try {
@@ -318,7 +361,7 @@ const runBeatportLoop = async (deps = {}) => {
         // the Status panel, and a `return` here skipped it.
         break
       }
-      const result = await postBeatportCartItem(run.beatportCartId, track.itemId, bearer, deps)
+      const result = await postBeatportCartItem(run.beatportCartId!, track.itemId, bearer, deps)
       const nextResults = {
         ...run.results,
         added: result.ok ? [...run.results.added, track] : run.results.added,
@@ -346,7 +389,7 @@ const runBeatportLoop = async (deps = {}) => {
   }
 }
 
-const resumeBeatportRun = async (deps = {}) => {
+export const resumeBeatportRun = async (deps: BeatportDeps = {}) => {
   const run = await readRun()
   if (!run) return
   if (run.store !== 'beatport') return
@@ -354,18 +397,6 @@ const resumeBeatportRun = async (deps = {}) => {
   await runBeatportLoop(deps)
 }
 
-const __resetLoopGuardForTests = () => {
+export const __resetLoopGuardForTests = () => {
   loopInFlight = false
-}
-
-module.exports = {
-  fetchBeatportAccessToken,
-  listBeatportCarts,
-  createBeatportCart,
-  getBeatportCartItemIds,
-  postBeatportCartItem,
-  startBeatportRun,
-  runBeatportLoop,
-  resumeBeatportRun,
-  __resetLoopGuardForTests,
 }

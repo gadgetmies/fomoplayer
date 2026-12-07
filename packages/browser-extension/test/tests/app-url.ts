@@ -1,8 +1,6 @@
-'use strict'
-
-const assert = require('assert')
-const { test } = require('cascade-test')
-const { normalizeAppUrl } = require('../../src/js/app-url')
+import assert from 'assert'
+import { test } from 'cascade-test'
+import { normalizeAppUrl } from '../../src/js/app-url'
 
 test({
   normalizeAppUrl: {

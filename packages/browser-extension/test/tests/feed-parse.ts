@@ -1,10 +1,8 @@
-'use strict'
-
-const assert = require('assert')
-const fs = require('fs')
-const path = require('path')
-const { test } = require('cascade-test')
-const {
+import assert from 'assert'
+import fs from 'fs'
+import path from 'path'
+import { test } from 'cascade-test'
+import {
   FEED_SHAPE_MESSAGE,
   FeedShapeError,
   isJsonContentType,
@@ -17,9 +15,9 @@ const {
   partitionBandcampHosted,
   mergeReleases,
   releaseKey,
-} = require('../../src/js/content/bandcamp/feed-parse')
+} from '../../src/js/content/bandcamp/feed-parse'
 
-const encodeAttr = (obj) =>
+const encodeAttr = (obj: unknown) =>
   JSON.stringify(obj)
     .replace(/&/g, '&amp;')
     .replace(/"/g, '&quot;')
@@ -27,18 +25,18 @@ const encodeAttr = (obj) =>
     .replace(/</g, '&lt;')
     .replace(/>/g, '&gt;')
 
-const renderItem = (item, { hidden = false } = {}) =>
+const renderItem = (item: { item_id?: unknown }, { hidden = false } = {}) =>
   `<li class="new-release collection-item-container" data-itemid="${item.item_id}" data-item-json="${encodeAttr(
     item,
   )}"${hidden ? ' style="display: none"' : ''}>inner</li>`
 
-const wrapPanel = (innerHtml) =>
+const wrapPanel = (innerHtml: string) =>
   `<html><body><div id="new-releases-vm" class="new-releases ">
     <h2>New Releases from artists you follow</h2>
     <ol class="collection-grid">${innerHtml}</ol>
   </div></body></html>`
 
-const renderPagedata = (blob) => `<div id="pagedata" data-blob="${encodeAttr(blob)}"></div>`
+const renderPagedata = (blob: unknown) => `<div id="pagedata" data-blob="${encodeAttr(blob)}"></div>`
 
 test({
   'parseFeedPage': {
@@ -80,7 +78,7 @@ test({
         parseFeedPage(undefined)
         assert.fail('expected throw')
       } catch (err) {
-        assert.strictEqual(err.name, 'FeedShapeError')
+        assert.strictEqual((err as Error).name, 'FeedShapeError')
       }
     },
   },
@@ -132,7 +130,7 @@ test({
         parseFollowedArtistsPanel(undefined)
         assert.fail('expected throw')
       } catch (err) {
-        assert.strictEqual(err.name, 'FeedShapeError')
+        assert.strictEqual((err as Error).name, 'FeedShapeError')
       }
     },
     'ingests CSS-hidden items past the "show more" cutoff': () => {
@@ -285,7 +283,7 @@ test({
         'https://b/album/y',
         'https://c/album/z',
       ])
-      assert.strictEqual(merged.find((r) => r.item_url === 'https://a/album/x').source, 'panel')
+      assert.strictEqual(merged.find((r) => r.item_url === 'https://a/album/x')?.source, 'panel')
     },
     'falls back to item_id when item_url is missing on one side': () => {
       const a = [{ item_id: 5, item_url: 'https://a/album/x' }]

@@ -1,15 +1,16 @@
-'use strict'
-
-const assert = require('assert')
-const { cartResponse } = require('../lib/cart-response')
-const { test } = require('cascade-test')
-const {
+import assert from 'assert'
+import { cartResponse } from '../lib/cart-response'
+import { test } from 'cascade-test'
+import {
   installBrowserStub,
   clearBrowserStub,
   fetchMock,
   reloadCartPushModules,
   statusRecorder,
-} = require('../lib/cart-push-stubs')
+  readRunOf,
+} from '../lib/cart-push-stubs'
+import type { FetchMockHandler } from '../lib/cart-push-stubs'
+import type { BeatportRun } from '../../src/js/cart-push/state'
 
 // Each test installs a fresh browser stub + re-requires the cart-push
 // modules so they pick up the new `global.browser`. We can't rely on
@@ -18,8 +19,8 @@ const {
 const freshModules = () => {
   installBrowserStub()
   reloadCartPushModules()
-  const state = require('../../src/js/cart-push/state')
-  const beatport = require('../../src/js/cart-push/beatport')
+  const state: typeof import('../../src/js/cart-push/state') = require('../../src/js/cart-push/state')
+  const beatport: typeof import('../../src/js/cart-push/beatport') = require('../../src/js/cart-push/beatport')
   beatport.__resetLoopGuardForTests()
   return { state, beatport }
 }
@@ -30,44 +31,48 @@ const cleanup = () => {
 }
 
 const sessionHandler = (token = 'tk-1') => ({
-  match: (url) => url === 'https://www.beatport.com/api/auth/session',
+  match: (url: string) => url === 'https://www.beatport.com/api/auth/session',
   respond: () => ({ body: token === null ? {} : { token: { accessToken: token } } }),
 })
 
 const sessionFailHandler = () => ({
-  match: (url) => url === 'https://www.beatport.com/api/auth/session',
+  match: (url: string) => url === 'https://www.beatport.com/api/auth/session',
   respond: () => ({ ok: false, status: 401, body: 'unauthorized', contentType: 'text/plain' }),
 })
 
-const listCartsHandler = (carts) => ({
-  match: (url, init) => url === 'https://api.beatport.com/v4/my/carts/' && (!init.method || init.method === 'GET'),
+const listCartsHandler = (carts: unknown[]) => ({
+  match: (url: string, init: RequestInit) => url === 'https://api.beatport.com/v4/my/carts/' && (!init.method || init.method === 'GET'),
   respond: () => ({ body: carts }),
 })
 
-const createCartHandler = (createdCart) => ({
-  match: (url, init) => url === 'https://api.beatport.com/v4/my/carts/' && init.method === 'POST',
+const createCartHandler = (createdCart: unknown) => ({
+  match: (url: string, init: RequestInit) => url === 'https://api.beatport.com/v4/my/carts/' && init.method === 'POST',
   respond: () => ({ body: createdCart }),
 })
 
 const createCartFailHandler = (status = 500) => ({
-  match: (url, init) => url === 'https://api.beatport.com/v4/my/carts/' && init.method === 'POST',
+  match: (url: string, init: RequestInit) => url === 'https://api.beatport.com/v4/my/carts/' && init.method === 'POST',
   respond: () => ({ ok: false, status, body: 'denied', contentType: 'text/plain' }),
 })
 
-const cartItemsHandler = (cartId, items) => ({
-  match: (url) => url === `https://api.beatport.com/v4/my/carts/${cartId}/?items=true`,
-  respond: () => ({ body: { items: items.map((item_id) => ({ item_id })) } }),
+const cartItemsHandler = (cartId: number, items: number[]) => ({
+  match: (url: string) => url === `https://api.beatport.com/v4/my/carts/${cartId}/?items=true`,
+  respond: () => ({ body: { items: items.map((item_id: number) => ({ item_id })) } }),
 })
 
-const postItemHandler = (cartId, behavior) => ({
-  match: (url, init) => url === `https://api.beatport.com/v4/my/carts/${cartId}/items/` && init.method === 'POST',
-  respond: (url, init) => {
-    const body = JSON.parse(init.body)
+const postItemHandler = (cartId: number, behavior: (itemId: number) => ReturnType<FetchMockHandler['respond']>) => ({
+  match: (url: string, init: RequestInit) => url === `https://api.beatport.com/v4/my/carts/${cartId}/items/` && init.method === 'POST',
+  respond: (url: string, init: RequestInit) => {
+    const body = JSON.parse(init.body as string)
     return behavior(body.item_id)
   },
 })
 
-const makeDeps = (fetchFn, cart, status) => ({
+const makeDeps = (
+  fetchFn: typeof fetch,
+  cart: Parameters<typeof cartResponse>[0],
+  status?: ReturnType<typeof statusRecorder>,
+) => ({
   fetch: fetchFn,
   apiFetch: async () => cartResponse(cart),
   getAppUrl: async () => 'https://fomoplayer.test',
@@ -94,7 +99,7 @@ test({
           postItemHandler(42, () => ({ body: {} })),
         ])
         await beatport.startBeatportRun({ fomoplayerCartId: 7 }, makeDeps(fetch, cart))
-        const run = await state.readRun()
+        const run = await readRunOf(state, 'beatport')
         assert.strictEqual(run.status, state.RunStatus.COMPLETED)
         assert.strictEqual(run.beatportCartId, 42)
         assert.strictEqual(run.results.added.length, 1)
@@ -120,7 +125,7 @@ test({
           postItemHandler(99, () => ({ body: {} })),
         ])
         await beatport.startBeatportRun({ fomoplayerCartId: 7 }, makeDeps(fetch, cart))
-        const run = await state.readRun()
+        const run = await readRunOf(state, 'beatport')
         assert.strictEqual(run.beatportCartId, 99)
         const createCalls = fetch.calls.filter((c) => c.init?.method === 'POST' && c.url.endsWith('/my/carts/'))
         assert.strictEqual(createCalls.length, 0)
@@ -155,7 +160,7 @@ test({
           ),
         ])
         await beatport.startBeatportRun({ fomoplayerCartId: 9 }, makeDeps(fetch, cart))
-        const run = await state.readRun()
+        const run = await readRunOf(state, 'beatport')
         assert.strictEqual(run.results.added.length, 1)
         assert.strictEqual(run.results.added[0].itemId, 300)
         assert.strictEqual(run.results.alreadyInCart.length, 1)
@@ -173,7 +178,7 @@ test({
     '(d) resumeBeatportRun picks up at the right index from half-processed storage': async () => {
       const { state, beatport } = freshModules()
       try {
-        const partial = {
+        const partial: BeatportRun = {
           runId: 'r1',
           store: 'beatport',
           fomoplayerCartId: 1,
@@ -202,12 +207,12 @@ test({
         await state.replaceRun(partial)
         const fetch = fetchMock([sessionHandler(), postItemHandler(50, () => ({ body: {} }))])
         await beatport.resumeBeatportRun({ fetch })
-        const run = await state.readRun()
+        const run = await readRunOf(state, 'beatport')
         assert.strictEqual(run.processed, 3)
         assert.strictEqual(run.status, state.RunStatus.COMPLETED)
         const posts = fetch.calls.filter((c) => c.init?.method === 'POST')
         assert.strictEqual(posts.length, 1)
-        assert.strictEqual(JSON.parse(posts[0].init.body).item_id, 1003)
+        assert.strictEqual(JSON.parse(posts[0].init.body as string).item_id, 1003)
       } finally {
         cleanup()
       }
@@ -222,10 +227,10 @@ test({
         }
         const fetch = fetchMock([sessionHandler(), listCartsHandler([]), createCartFailHandler(500)])
         await beatport.startBeatportRun({ fomoplayerCartId: 7 }, makeDeps(fetch, cart))
-        const run = await state.readRun()
+        const run = await readRunOf(state, 'beatport')
         assert.strictEqual(run.status, state.RunStatus.FAILED)
-        assert.match(run.error, /Could not create FOMO cart on Beatport/)
-        assert.match(run.error, /FOMO: no-go/)
+        assert.match(run.error as string, /Could not create FOMO cart on Beatport/)
+        assert.match(run.error as string, /FOMO: no-go/)
       } finally {
         cleanup()
       }
@@ -237,7 +242,7 @@ test({
         const cart = { name: 'x', tracks: [] }
         const fetch = fetchMock([sessionFailHandler()])
         await beatport.startBeatportRun({ fomoplayerCartId: 7 }, makeDeps(fetch, cart))
-        const run = await state.readRun()
+        const run = await readRunOf(state, 'beatport')
         assert.strictEqual(run.status, state.RunStatus.FAILED)
         assert.strictEqual(run.error, 'Not logged in to Beatport')
         assert.strictEqual(fetch.calls.length, 1)
@@ -267,7 +272,7 @@ test({
         ])
         await beatport.startBeatportRun({ fomoplayerCartId: 7 }, makeDeps(fetch, cart, status))
 
-        const run = await state.readRun()
+        const run = await readRunOf(state, 'beatport')
         assert.strictEqual(run.status, state.RunStatus.COMPLETED)
 
         const labels = status.labels()
@@ -294,7 +299,7 @@ test({
         const status = statusRecorder()
         const fetch = fetchMock([sessionFailHandler()])
         await beatport.startBeatportRun({ fomoplayerCartId: 7 }, makeDeps(fetch, cart, status))
-        const run = await state.readRun()
+        const run = await readRunOf(state, 'beatport')
         assert.strictEqual(run.status, state.RunStatus.FAILED)
         assert.ok(status.cleared(), 'a failed run must not leave the Status panel running')
       } finally {
@@ -314,7 +319,7 @@ test({
         const status = statusRecorder()
         const fetch = fetchMock([sessionHandler(), listCartsHandler([]), createCartFailHandler(500)])
         await beatport.startBeatportRun({ fomoplayerCartId: 7 }, makeDeps(fetch, cart, status))
-        const run = await state.readRun()
+        const run = await readRunOf(state, 'beatport')
         assert.strictEqual(run.status, state.RunStatus.FAILED)
         assert.ok(status.cleared(), 'a failed run must not leave the Status panel running')
       } finally {
@@ -338,7 +343,7 @@ test({
           cartItemsHandler(42, [100]),
         ])
         await beatport.startBeatportRun({ fomoplayerCartId: 7 }, makeDeps(fetch, cart, status))
-        const run = await state.readRun()
+        const run = await readRunOf(state, 'beatport')
         assert.strictEqual(run.status, state.RunStatus.COMPLETED)
         assert.strictEqual(run.results.alreadyInCart.length, 1)
         assert.ok(status.cleared(), 'an empty queue must still clear the Status panel')
@@ -363,7 +368,7 @@ test({
         let sessionCalls = 0
         const fetch = fetchMock([
           {
-            match: (url) => url === 'https://www.beatport.com/api/auth/session',
+            match: (url: string) => url === 'https://www.beatport.com/api/auth/session',
             respond: () => {
               sessionCalls += 1
               return sessionCalls <= 2
@@ -376,7 +381,7 @@ test({
           postItemHandler(42, () => ({ body: {} })),
         ])
         await beatport.startBeatportRun({ fomoplayerCartId: 7 }, makeDeps(fetch, cart, status))
-        const run = await state.readRun()
+        const run = await readRunOf(state, 'beatport')
         assert.strictEqual(run.status, state.RunStatus.FAILED)
         assert.strictEqual(run.error, 'Not logged in to Beatport')
         assert.ok(status.cleared(), 'a mid-loop auth failure must clear the Status panel')

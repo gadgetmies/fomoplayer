@@ -8,24 +8,38 @@ const LOGOUT_ENDPOINT = '/api/auth/extension/logout'
 const PENDING_LOGIN_KEY_PREFIX = 'pendingLogin:'
 const PENDING_LOGIN_TTL_MS = 10 * 60 * 1000
 
+interface PendingLogin {
+  codeVerifier: string
+  redirectUri: string
+  appUrl: string
+  extensionId: string
+  createdAt: number
+}
+
+export interface TokenResponse {
+  access_token: string
+  refresh_token: string
+  expires_in: number
+}
+
 const sessionAreaAvailable = () =>
   Boolean(browser.storage && browser.storage.session && typeof browser.storage.session.get === 'function')
 
 const accessArea = () => (sessionAreaAvailable() ? browser.storage.session : browser.storage.local)
 const refreshArea = () => browser.storage.local
 
-export const base64UrlEncode = (bytes) => {
+export const base64UrlEncode = (bytes: Uint8Array) => {
   let str = ''
   for (let i = 0; i < bytes.length; i += 1) str += String.fromCharCode(bytes[i])
   return btoa(str).replaceAll('+', '-').replaceAll('/', '_').replaceAll('=', '')
 }
 
-export const sha256Base64Url = async (input) => {
+export const sha256Base64Url = async (input: string) => {
   const digest = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(input))
   return base64UrlEncode(new Uint8Array(digest))
 }
 
-export const randomUrlSafe = (byteLength) => {
+export const randomUrlSafe = (byteLength: number) => {
   const bytes = new Uint8Array(byteLength)
   crypto.getRandomValues(bytes)
   return base64UrlEncode(bytes)
@@ -40,16 +54,16 @@ const pendingLoginArea = () =>
     ? browser.storage.session
     : browser.storage.local
 
-const pendingKey = (state) => `${PENDING_LOGIN_KEY_PREFIX}${state}`
+const pendingKey = (state: string) => `${PENDING_LOGIN_KEY_PREFIX}${state}`
 
-const persistPendingLogin = async (state, payload) => {
+const persistPendingLogin = async (state: string, payload: Omit<PendingLogin, 'createdAt'>) => {
   await pendingLoginArea().set({ [pendingKey(state)]: { ...payload, createdAt: Date.now() } })
 }
 
-const consumePendingLogin = async (state) => {
+const consumePendingLogin = async (state: string): Promise<PendingLogin | null> => {
   const key = pendingKey(state)
   const stored = await pendingLoginArea().get([key])
-  const entry = stored?.[key]
+  const entry = stored?.[key] as PendingLogin | undefined
   if (!entry) return null
   await pendingLoginArea().remove([key])
   if (Date.now() - entry.createdAt > PENDING_LOGIN_TTL_MS) return null
@@ -61,14 +75,29 @@ const sweepStalePendingLogins = async () => {
   try {
     const all = await pendingLoginArea().get(null)
     const stale = Object.entries(all || {})
-      .filter(([key, value]) => key.startsWith(PENDING_LOGIN_KEY_PREFIX))
-      .filter(([, value]) => !value?.createdAt || Date.now() - value.createdAt > PENDING_LOGIN_TTL_MS)
+      .filter(([key]) => key.startsWith(PENDING_LOGIN_KEY_PREFIX))
+      .filter(([, value]) => {
+        const createdAt = (value as { createdAt?: number } | undefined)?.createdAt
+        return !createdAt || Date.now() - createdAt > PENDING_LOGIN_TTL_MS
+      })
       .map(([key]) => key)
     if (stale.length > 0) await pendingLoginArea().remove(stale)
   } catch (_) {}
 }
 
-const exchangeCodeForTokens = async ({ appUrl, code, codeVerifier, extensionId, redirectUri }) => {
+const exchangeCodeForTokens = async ({
+  appUrl,
+  code,
+  codeVerifier,
+  extensionId,
+  redirectUri,
+}: {
+  appUrl: string
+  code: string
+  codeVerifier: string
+  extensionId: string
+  redirectUri: string
+}): Promise<TokenResponse> => {
   const tokenResponse = await fetch(`${appUrl}${TOKEN_ENDPOINT}`, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
@@ -81,7 +110,7 @@ const exchangeCodeForTokens = async ({ appUrl, code, codeVerifier, extensionId, 
   return tokenResponse.json()
 }
 
-export const startExtensionLogin = async (appUrl) => {
+export const startExtensionLogin = async (appUrl: string) => {
   await sweepStalePendingLogins()
   const codeVerifier = randomUrlSafe(32)
   const codeChallenge = await sha256Base64Url(codeVerifier)
@@ -101,7 +130,15 @@ export const startExtensionLogin = async (appUrl) => {
   await browser.tabs.create({ url: startUrl.toString(), active: true })
 }
 
-export const completeLoginFromCallback = async ({ code, state, error }) => {
+export const completeLoginFromCallback = async ({
+  code,
+  state,
+  error,
+}: {
+  code?: string
+  state: string
+  error?: string
+}) => {
   const pending = await consumePendingLogin(state)
   if (!pending) {
     throw new Error(
@@ -113,7 +150,7 @@ export const completeLoginFromCallback = async ({ code, state, error }) => {
   return exchangeCodeForTokens({ ...pending, code })
 }
 
-export const refreshAccessToken = async (appUrl, refreshToken) => {
+export const refreshAccessToken = async (appUrl: string, refreshToken: string): Promise<TokenResponse> => {
   const response = await fetch(`${appUrl}${TOKEN_ENDPOINT}`, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
@@ -126,7 +163,7 @@ export const refreshAccessToken = async (appUrl, refreshToken) => {
   return response.json()
 }
 
-export const persistTokens = async ({ access_token, refresh_token, expires_in }) => {
+export const persistTokens = async ({ access_token, refresh_token, expires_in }: TokenResponse) => {
   const expiresAt = Date.now() + Math.max((expires_in - ACCESS_TOKEN_REFRESH_LEEWAY_SECONDS) * 1000, 1000)
   await accessArea().set({ accessToken: access_token, accessTokenExpiresAt: expiresAt })
   await refreshArea().set({ refreshToken: refresh_token })
@@ -139,12 +176,15 @@ export const clearTokens = async () => {
 
 export const purgeLegacyTokens = () => refreshArea().remove(LEGACY_REFRESH_AREA_KEYS).catch(() => {})
 
-export const resolveAccessToken = async (appUrl) => {
-  const { accessToken, accessTokenExpiresAt } = await accessArea().get(['accessToken', 'accessTokenExpiresAt'])
+export const resolveAccessToken = async (appUrl: string): Promise<string | null> => {
+  const { accessToken, accessTokenExpiresAt } = (await accessArea().get(['accessToken', 'accessTokenExpiresAt'])) as {
+    accessToken?: string
+    accessTokenExpiresAt?: number
+  }
   if (accessToken && accessTokenExpiresAt && accessTokenExpiresAt > Date.now()) {
     return accessToken
   }
-  const { refreshToken } = await refreshArea().get(['refreshToken'])
+  const { refreshToken } = (await refreshArea().get(['refreshToken'])) as { refreshToken?: string }
   if (!refreshToken) return null
 
   try {
@@ -158,8 +198,8 @@ export const resolveAccessToken = async (appUrl) => {
   }
 }
 
-export const sendLogout = async (appUrl) => {
-  const { refreshToken } = await refreshArea().get(['refreshToken'])
+export const sendLogout = async (appUrl: string) => {
+  const { refreshToken } = (await refreshArea().get(['refreshToken'])) as { refreshToken?: string }
   if (refreshToken) {
     try {
       await fetch(`${appUrl}${LOGOUT_ENDPOINT}`, {

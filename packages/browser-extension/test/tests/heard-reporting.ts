@@ -1,17 +1,15 @@
-'use strict'
+import assert from 'assert'
+import { test } from 'cascade-test'
 
-const assert = require('assert')
-const { test } = require('cascade-test')
-
-const {
+import {
   HEARD_MESSAGE_TYPE,
   buildHeardReportMessage,
   attachHeardReporting,
-} = require('../../src/js/heard-reporting')
+} from '../../src/js/heard-reporting'
 
 const createFakeAudio = () => {
-  const target = new EventTarget()
-  target.dispatchEventNamed = (name) => target.dispatchEvent(new Event(name))
+  const target = new EventTarget() as EventTarget & { dispatchEventNamed: (name: string) => boolean }
+  target.dispatchEventNamed = (name: string) => target.dispatchEvent(new Event(name))
   return target
 }
 
@@ -32,7 +30,7 @@ test({
       'sends a heard message synchronously when the audio play event fires': () => {
         const audio = createFakeAudio()
         const track = { fomoplayerTrackId: 7, title: 'fixture' }
-        const sent = []
+        const sent: unknown[] = []
         attachHeardReporting(audio, () => track, (msg) => sent.push(msg))
 
         audio.dispatchEventNamed('play')
@@ -42,7 +40,7 @@ test({
 
       'does not delay reporting — message is emitted within the same tick as play': () => {
         const audio = createFakeAudio()
-        const sent = []
+        const sent: unknown[] = []
         attachHeardReporting(audio, () => ({ fomoplayerTrackId: 1 }), (msg) => sent.push(msg))
 
         audio.dispatchEventNamed('play')
@@ -51,7 +49,7 @@ test({
 
       'applies no minimum-playback-duration threshold (matches Preview.js onPlay)': () => {
         const audio = createFakeAudio()
-        const sent = []
+        const sent: unknown[] = []
         attachHeardReporting(audio, () => ({ fomoplayerTrackId: 1 }), (msg) => sent.push(msg))
 
         audio.dispatchEventNamed('play')
@@ -61,7 +59,7 @@ test({
 
       'skips when there is no current track (no fomoplayerTrackId mapping)': () => {
         const audio = createFakeAudio()
-        const sent = []
+        const sent: unknown[] = []
         attachHeardReporting(audio, () => null, (msg) => sent.push(msg))
 
         audio.dispatchEventNamed('play')
@@ -90,7 +88,7 @@ test({
 
       'returns a teardown function that removes the play listener': () => {
         const audio = createFakeAudio()
-        const sent = []
+        const sent: unknown[] = []
         const detach = attachHeardReporting(
           audio,
           () => ({ fomoplayerTrackId: 1 }),

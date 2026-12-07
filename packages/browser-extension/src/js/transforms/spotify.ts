@@ -1,5 +1,8 @@
-const L = require('partial.lenses')
-const R = require('ramda')
+/// <reference path="../../../types/partial.lenses.d.ts" />
+// The store payloads are untrusted JSON that these lenses reshape; their shape is not modelled, so lens
+// callbacks take `any`.
+import * as L from 'partial.lenses'
+import * as R from 'ramda'
 
 const urlLens = ['external_urls', 'spotify']
 const trackArtistsLens = L.branch({
@@ -10,7 +13,7 @@ const trackArtistsLens = L.branch({
       id: 'id',
       url: urlLens,
       role: R.always('author'),
-      genres: ['genres', L.values, (genre) => ({ name: genre, id: genre })],
+      genres: ['genres', L.values, (genre: any) => ({ name: genre, id: genre })],
     }),
   ],
   // , TODO
@@ -31,21 +34,21 @@ const previewLens = [
   }),
 ]
 
-const padDate = (date) => (date.length > 7 ? date : date.length > 4 ? `${date}-01` : `${date}-01-01`)
-const releaseDateLens = (releaseDate) => {
+const padDate = (date: any) => (date.length > 7 ? date : date.length > 4 ? `${date}-01` : `${date}-01-01`)
+const releaseDateLens = (releaseDate: any) => {
   return R.always(padDate(releaseDate))
 }
 
-module.exports.spotifyAlbumTracksTransform = L.collect([
+export const spotifyAlbumTracksTransform = L.collect([
   L.elems,
-  L.choose(({ release_date, name, id, href, external_ids: { isrc } }) => [
+  L.choose(({ release_date, name, id, href, external_ids: { isrc } }: any) => [
     'tracks',
     'items',
     L.elems,
     L.choose((_, i) =>
       L.pick({
-        title: ['name', (name) => name.replace(/( - original mix)|( - .* remix)/gi, '')],
-        version: ['name', (name) => (name.match(/ - (.* remix)/i) || [])[1]],
+        title: ['name', (name: any) => name.replace(/( - original mix)|( - .* remix)/gi, '')],
+        version: ['name', (name: any) => (name.match(/ - (.* remix)/i) || [])[1]],
         id: ['id'],
         url: urlLens,
         artists: L.partsOf(trackArtistsLens),
@@ -68,7 +71,7 @@ module.exports.spotifyAlbumTracksTransform = L.collect([
 
 const trackOrRoot = L.choices('track', [])
 
-module.exports.spotifyTracksTransform = L.collect([
+export const spotifyTracksTransform = L.collect([
   L.elems,
   L.pick({
     title: [trackOrRoot, 'name'],

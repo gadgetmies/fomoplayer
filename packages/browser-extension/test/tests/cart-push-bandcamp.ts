@@ -1,15 +1,13 @@
-'use strict'
-
-const assert = require('assert')
-const { cartResponse } = require('../lib/cart-response')
-const { test } = require('cascade-test')
-const { installBrowserStub, clearBrowserStub, reloadCartPushModules } = require('../lib/cart-push-stubs')
+import assert from 'assert'
+import { cartResponse } from '../lib/cart-response'
+import { test } from 'cascade-test'
+import { installBrowserStub, clearBrowserStub, reloadCartPushModules, readRunOf, browserStub } from '../lib/cart-push-stubs'
 
 const freshModules = () => {
   installBrowserStub()
   reloadCartPushModules()
-  const state = require('../../src/js/cart-push/state')
-  const bandcamp = require('../../src/js/cart-push/bandcamp')
+  const state: typeof import('../../src/js/cart-push/state') = require('../../src/js/cart-push/state')
+  const bandcamp: typeof import('../../src/js/cart-push/bandcamp') = require('../../src/js/cart-push/bandcamp')
   return { state, bandcamp }
 }
 
@@ -18,7 +16,7 @@ const cleanup = () => {
   reloadCartPushModules()
 }
 
-const cartFixture = (count) => ({
+const cartFixture = (count: number) => ({
   name: 'bc-test',
   tracks: Array.from({ length: count }, (_, i) => ({
     id: i + 1,
@@ -28,7 +26,7 @@ const cartFixture = (count) => ({
   })),
 })
 
-const makeDeps = (cart) => ({
+const makeDeps = (cart: Parameters<typeof cartResponse>[0]) => ({
   apiFetch: async () => cartResponse(cart),
   getAppUrl: async () => 'https://fomoplayer.test',
 })
@@ -74,13 +72,13 @@ test({
       try {
         await state.writeBandcampBatchSize(2)
         await bandcamp.startBandcampRun({ fomoplayerCartId: 1 }, makeDeps(cartFixture(4)))
-        const run = await state.readRun()
+        const run = await readRunOf(state, 'bandcamp')
         assert.strictEqual(run.batchSize, 2)
         assert.strictEqual(run.batchCount, 2)
         assert.strictEqual(run.batchIndex, 0)
         assert.strictEqual(run.status, state.RunStatus.AWAITING_NEXT_BATCH)
         assert.strictEqual(run.results.added.length, 2)
-        assert.strictEqual(global.browser.tabs.created.length, 2)
+        assert.strictEqual(browserStub().tabs.created.length, 2)
       } finally {
         cleanup()
       }
@@ -91,11 +89,11 @@ test({
       try {
         await state.writeBandcampBatchSize(null)
         await bandcamp.startBandcampRun({ fomoplayerCartId: 1 }, makeDeps(cartFixture(4)))
-        const run = await state.readRun()
+        const run = await readRunOf(state, 'bandcamp')
         assert.strictEqual(run.batchCount, 1)
         assert.strictEqual(run.status, state.RunStatus.COMPLETED)
         assert.strictEqual(run.results.added.length, 4)
-        assert.strictEqual(global.browser.tabs.created.length, 4)
+        assert.strictEqual(browserStub().tabs.created.length, 4)
       } finally {
         cleanup()
       }
@@ -106,15 +104,15 @@ test({
       try {
         await state.writeBandcampBatchSize(2)
         await bandcamp.startBandcampRun({ fomoplayerCartId: 1 }, makeDeps(cartFixture(4)))
-        let run = await state.readRun()
+        let run = await readRunOf(state, 'bandcamp')
         assert.strictEqual(run.batchIndex, 0)
         assert.strictEqual(run.status, state.RunStatus.AWAITING_NEXT_BATCH)
         await bandcamp.openNextBandcampBatch()
-        run = await state.readRun()
+        run = await readRunOf(state, 'bandcamp')
         assert.strictEqual(run.batchIndex, 1)
         assert.strictEqual(run.status, state.RunStatus.COMPLETED)
         assert.strictEqual(run.results.added.length, 4)
-        assert.strictEqual(global.browser.tabs.created.length, 4)
+        assert.strictEqual(browserStub().tabs.created.length, 4)
       } finally {
         cleanup()
       }
@@ -125,16 +123,16 @@ test({
       try {
         await state.writeBandcampBatchSize(1)
         await bandcamp.startBandcampRun({ fomoplayerCartId: 1 }, makeDeps(cartFixture(3)))
-        let run = await state.readRun()
+        let run = await readRunOf(state, 'bandcamp')
         assert.strictEqual(run.batchCount, 3)
         assert.strictEqual(run.batchIndex, 0)
         assert.strictEqual(run.status, state.RunStatus.AWAITING_NEXT_BATCH)
         await bandcamp.openNextBandcampBatch()
-        run = await state.readRun()
+        run = await readRunOf(state, 'bandcamp')
         assert.strictEqual(run.batchIndex, 1)
         assert.strictEqual(run.status, state.RunStatus.AWAITING_NEXT_BATCH)
         await bandcamp.openNextBandcampBatch()
-        run = await state.readRun()
+        run = await readRunOf(state, 'bandcamp')
         assert.strictEqual(run.batchIndex, 2)
         assert.strictEqual(run.status, state.RunStatus.COMPLETED)
         assert.strictEqual(run.results.added.length, 3)

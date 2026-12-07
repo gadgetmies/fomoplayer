@@ -1,22 +1,28 @@
-'use strict'
+import assert from 'assert'
+import { test } from 'cascade-test'
+import { resolveCartTracks } from '../../src/js/cart-push/resolve'
+import { CART_PAGE_SIZE } from '../../src/js/cart-tracks'
+import type { FomoplayerCartTrack } from '../../src/js/cart-tracks'
+import { cartResponse } from '../lib/cart-response'
 
-const assert = require('assert')
-const { test } = require('cascade-test')
-const { resolveCartTracks } = require('../../src/js/cart-push/resolve')
-const { CART_PAGE_SIZE } = require('../../src/js/cart-tracks')
-const { cartResponse } = require('../lib/cart-response')
+type CartFixture = Parameters<typeof cartResponse>[0]
 
-const makeApiFetch = (cart) => async (path) => {
+const makeApiFetch = (cart: CartFixture) => async (path: string) => {
   if (!path.startsWith('/api/me/carts/')) throw new Error('unexpected path ' + path)
   return cartResponse(cart)
 }
 
-const makeDeps = (cart) => ({
+const makeDeps = (cart: CartFixture) => ({
   apiFetch: makeApiFetch(cart),
   getAppUrl: async () => 'https://fomoplayer.test',
 })
 
-const track = (id, title, artists, stores) => ({ id, title, artists, stores })
+const track = (
+  id: number,
+  title: string,
+  artists: FomoplayerCartTrack['artists'],
+  stores: FomoplayerCartTrack['stores'],
+): FomoplayerCartTrack => ({ id, title, artists, stores })
 
 test({
   'resolveCartTracks': {
@@ -106,8 +112,8 @@ test({
       const all = Array.from({ length: CART_PAGE_SIZE + 3 }, (_, i) =>
         track(i + 1, `T${i}`, [{ name: 'A' }], [{ code: 'beatport', trackId: String(i + 1) }]),
       )
-      const paths = []
-      const apiFetch = async (path) => {
+      const paths: string[] = []
+      const apiFetch = async (path: string) => {
         paths.push(path)
         const { searchParams } = new URL(path, 'https://fomoplayer.test')
         const offset = Number(searchParams.get('offset'))

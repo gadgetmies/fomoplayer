@@ -1,11 +1,9 @@
-'use strict'
+import assert from 'assert'
+import { test } from 'cascade-test'
+import { beatportTrackTransform } from '../../src/js/transforms/beatport'
+import { bandcampTagTracksTransform, bandcampReleasesTransform } from '../../src/js/transforms/bandcamp'
 
-const assert = require('assert')
-const { test } = require('cascade-test')
-const { beatportTrackTransform } = require('../../src/js/transforms/beatport')
-const { bandcampTagTracksTransform, bandcampReleasesTransform } = require('../../src/js/transforms/bandcamp')
-
-const release = (overrides) => ({
+const release = (overrides: Record<string, unknown>) => ({
   id: 1,
   artist: 'Ivy Lab',
   album_release_date: '01 Jan 2016 00:00:00 GMT',
@@ -87,7 +85,7 @@ test({
         subgenre: { id: 12, name: 'Disco House', slug: 'disco-house', url: 'u2' },
       })
       assert.deepStrictEqual(
-        out.genres.map(({ id }) => id),
+        out.genres.map(({ id }: { id: string }) => id),
         ['genres/5', 'sub-genres/12'],
       )
     },
@@ -103,7 +101,7 @@ test({
         sub_genre: { id: 107, name: 'Pop', slug: 'pop', url: 'u2' },
       })
       assert.deepStrictEqual(
-        out.genres.map(({ id }) => id),
+        out.genres.map(({ id }: { id: string }) => id),
         ['genres/107', 'sub-genres/107'],
       )
     },
@@ -236,7 +234,7 @@ test({
           }),
         ])
         assert.deepStrictEqual(
-          track.artists.map(({ name, role }) => `${name}:${role}`),
+          track.artists.map(({ name, role }: { name: string; role: string }) => `${name}:${role}`),
           ['Emz:author', 'Nasser:author', 'Valor:author', 'Hoax:remixer'],
         )
       },
@@ -267,11 +265,11 @@ test({
           }),
         ])
         assert.deepStrictEqual(
-          ganjaPeople.artists.map(({ name, role }) => `${name}:${role}`),
+          ganjaPeople.artists.map(({ name, role }: { name: string; role: string }) => `${name}:${role}`),
           ['Sl8r:author', 'Duality:remixer'],
         )
         assert.deepStrictEqual(
-          saveOurSoul.artists.map(({ name, role }) => `${name}:${role}`),
+          saveOurSoul.artists.map(({ name, role }: { name: string; role: string }) => `${name}:${role}`),
           ['Duality:author', 'Sl8r:remixer'],
         )
       },
@@ -296,7 +294,7 @@ test({
         ])
         assert.strictEqual(track.title, 'Cannonball')
         assert.deepStrictEqual(
-          track.artists.map(({ name, role }) => `${name}:${role}`),
+          track.artists.map(({ name, role }: { name: string; role: string }) => `${name}:${role}`),
           ['Noisia:author', 'Phace:author', 'Emperor:remixer'],
         )
       },
@@ -314,7 +312,7 @@ test({
           }),
         ])
         assert.deepStrictEqual(
-          track.artists.map(({ name, role }) => `${name}:${role}`),
+          track.artists.map(({ name, role }: { name: string; role: string }) => `${name}:${role}`),
           ['Various Artists:author', 'Outer Bass:remixer'],
         )
       },
