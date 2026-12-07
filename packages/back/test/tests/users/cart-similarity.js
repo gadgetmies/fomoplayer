@@ -94,6 +94,13 @@ const cartSearch = async (req, cartUuid, { terms = '', ...params } = {}) => {
   return { status, json: json && { ...json.meta.cartSearch, tracks: json.tracks }, meta: json?.meta, page: json?.page }
 }
 
+// Track similarity search (track:~<id>) through the same route: { tracks, page }.
+const trackSearch = async (req, trackId, params = {}) => {
+  const query = new URLSearchParams({ q: `track:~${trackId}`, limit: '100', ...params })
+  const { json } = await req('GET', `/api/tracks?${query}`)
+  return json
+}
+
 const titlesOf = (tracks) => tracks.map(({ title }) => title.replace('cart similarity ', ''))
 
 test({
@@ -251,6 +258,31 @@ test({
     const { json } = await cartSearch(req, cartUuid, { newArtistsOnly: 'true' })
     expect(json.excluded.knownArtists).to.be.a('number')
     expect(json.tracks.length).to.be.at.most((await cartSearch(req, cartUuid)).json.tracks.length)
+  },
+
+  'shows heard tracks when onlyNew is false': async ({ req, cartUuid }) => {
+    const { json } = await cartSearch(req, cartUuid, { onlyNew: 'false' })
+    expect(titlesOf(json.tracks)).to.include('heardA')
+    expect(json.excluded.heard).to.equal(0)
+    expect(titlesOf((await cartSearch(req, cartUuid, { onlyNew: 'true' })).json.tracks)).to.not.include('heardA')
+  },
+
+  'track similarity search leaves heard tracks out with onlyNew': async ({ req, trackIdByKey }) => {
+    const all = titlesOf((await trackSearch(req, trackIdByKey.nearA1)).tracks)
+    expect(all).to.include('heardA')
+    const unheard = titlesOf((await trackSearch(req, trackIdByKey.nearA1, { onlyNew: 'true' })).tracks)
+    expect(unheard).to.not.include('heardA')
+    expect(unheard).to.include('nearA2')
+  },
+
+  'track similarity search leaves known artists out with newArtistsOnly': async ({ req, trackIdByKey }) => {
+    const all = titlesOf((await trackSearch(req, trackIdByKey.nearB1)).tracks)
+    expect(all).to.include('purchasedB')
+    const { tracks, page } = await trackSearch(req, trackIdByKey.nearB1, { newArtistsOnly: 'true' })
+    const titles = titlesOf(tracks)
+    expect(titles, 'the artist of a purchased track is known').to.not.include('purchasedB')
+    expect(titles).to.include.members(['nearB1', 'nearB2'])
+    expect(page.total).to.equal(tracks.length)
   },
 
   'reports the cart tracks the groups are formed from': async ({ req, cartUuid }) => {

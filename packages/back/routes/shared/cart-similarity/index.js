@@ -76,6 +76,7 @@ const findCandidateTrackIds = async ({ cartId, queries, poolSize, query, stores,
  * @param {string} options.cartUuid
  * @param {number} [options.k] number of groups; defaults to the best-separated split
  * @param {boolean} [options.newArtistsOnly] hide tracks by followed or purchased artists
+ * @param {boolean|string} [options.onlyNew] hide heard tracks; on unless 'false' (heard tracks were always hidden)
  * @param {number[]|string} [options.misses] session "Not this" track ids; the search is pushed away from them
  * @param {number} [options.limit] results per group
  * @param {string} [options.query] the whole search query: its other terms (text, artist, label, …) filter the results
@@ -87,6 +88,7 @@ module.exports.searchSimilarToCart = async ({
   cartUuid,
   k,
   newArtistsOnly,
+  onlyNew,
   misses,
   limit,
   query = '',
@@ -171,13 +173,15 @@ module.exports.searchSimilarToCart = async ({
   })
 
   const showNewOnly = parseBoolean(newArtistsOnly)
+  const hideHeard = !(onlyNew === false || onlyNew === 'false' || onlyNew === '0')
   const excluded = { heard: 0, ignored: 0, purchased: 0, knownArtists: 0 }
   const visible = []
   for (const c of candidates) {
-    if (c.heard) excluded.heard++
+    const heard = hideHeard && c.heard
+    if (heard) excluded.heard++
     if (c.ignored) excluded.ignored++
     if (c.purchased) excluded.purchased++
-    if (c.heard || c.ignored || c.purchased) continue
+    if (heard || c.ignored || c.purchased) continue
     if (showNewOnly && (c.artist_followed || c.artist_purchased)) {
       excluded.knownArtists++
       continue

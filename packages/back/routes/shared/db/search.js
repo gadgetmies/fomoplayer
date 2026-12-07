@@ -212,7 +212,7 @@ const CART_SEARCH_TERM = /cart:~([0-9a-f-]{36})/i
 // undefined when the query has no cart term.
 const searchByCart = async (
   originalQueryString,
-  { offset, userId, addedSince, stores, k, newArtistsOnly, misses } = {},
+  { offset, userId, addedSince, stores, k, newArtistsOnly, onlyNew, misses } = {},
 ) => {
   const cartUuid = originalQueryString.match(CART_SEARCH_TERM)?.[1]
   if (!cartUuid) return undefined
@@ -225,6 +225,7 @@ const searchByCart = async (
       cartUuid,
       k,
       newArtistsOnly,
+      onlyNew,
       misses,
       query: originalQueryString,
       stores,
@@ -268,10 +269,12 @@ module.exports.searchForTracks = async (originalQueryString, options = {}) => {
 // filters in a separate query that runs alongside the page query.
 const searchTrackPage = async (
   originalQueryString,
-  { limit: l, offset: o, sort: s, userId, addedSince, onlyNew, stores = undefined } = {},
+  { limit: l, offset: o, sort: s, userId, addedSince, onlyNew, newArtistsOnly, stores = undefined } = {},
 ) => {
   const addedSinceValue = addedSince || null
   const similaritySearchTrackId = originalQueryString.match(/track:~(\d+)/)?.[1]
+  // track:~ only: leave out tracks by an artist the user follows or has purchased from (the reference track stays).
+  const hideKnownArtists = newArtistsOnly === true || newArtistsOnly === 'true'
 
   // Hardcoded production embedding type: the only type currently generated for previews.
   // Filtering on it keeps cross-model vectors from being compared and makes the reference
@@ -375,6 +378,26 @@ WITH logged_user AS (SELECT ${userId}::INT AS meta_account_user_id)
      AND (${Boolean(onlyNew)}::BOOLEAN <> TRUE OR user__track_heard IS NULL OR track_id = ${similaritySearchTrackId})
      AND (meta_account_user_id = ${userId}::INT OR meta_account_user_id IS NULL)
      AND (${stores} :: TEXT IS NULL OR LOWER(store_name) = ANY(${stores}))`)
+
+      if (hideKnownArtists) {
+        // language=PostgreSQL
+        query.append(sql`
+     AND (track.track_id = ${similaritySearchTrackId}
+       OR NOT EXISTS (SELECT 1
+                      FROM track__artist ta
+                      WHERE ta.track_id = track.track_id
+                        AND (ta.artist_id IN (SELECT sa.artist_id
+                                              FROM store__artist_watch__user wu
+                                                     JOIN store__artist_watch w USING (store__artist_watch_id)
+                                                     JOIN store__artist sa USING (store__artist_id)
+                                              WHERE wu.meta_account_user_id = ${userId})
+                          OR ta.artist_id IN (SELECT pa.artist_id
+                                              FROM track__cart
+                                                     NATURAL JOIN cart
+                                                     JOIN track__artist pa USING (track_id)
+                                              WHERE cart.meta_account_user_id = ${userId}
+                                                AND cart_is_purchased))))`)
+      }
 
       appendFieldFilters(query, tx, filters)
 

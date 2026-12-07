@@ -28,7 +28,23 @@
   accent-color: var(--fp-brand-primary);
 }
 
-/* Group detail, New artists only and Map stay on one row, also on a phone. */
+/* Unheard only and New artists only: side by side, stacked on a phone in the cart search toolbar so it keeps to one
+   row. */
+.similarity-filters {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 2px 12px;
+}
+
+@media (max-width: 768px) {
+  .cart-search-toolbar .similarity-filters {
+    flex-direction: column;
+    align-items: flex-start;
+  }
+}
+
+/* Group detail, the filters and Map stay on one row, also on a phone. */
 .cart-search-toolbar {
   display: flex;
   flex-wrap: nowrap;
