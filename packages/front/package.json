@@ -15,6 +15,7 @@
     "@sentry/browser": "^11.4.0",
     "chart.js": "^4.4.1",
     "fomoplayer_shared": "1.0.0",
+    "history": "^4.9.0",
     "js-beautify": "^1.15.4",
     "karet": "^4.1.0",
     "karet.util": "^0.19.2",
@@ -28,7 +29,6 @@
     "react-dom": "^18.2.0",
     "react-error-boundary": "^6.1.6",
     "react-joyride": "^3.2.0",
-    "history": "^4.9.0",
     "react-router-dom": "^5.3.4",
     "react-scripts": "^5.0.1",
     "typeface-lato": "^1.1.13",
@@ -39,7 +39,8 @@
     "build": "REACT_APP_SENTRY_RELEASE=\"${SENTRY_RELEASE:-front@$(git rev-parse --short HEAD 2>/dev/null || echo dev)}\" GENERATE_SOURCEMAP=true REACT_APP_ENV=$NODE_ENV REACT_APP_API_URL=$API_URL REACT_APP_FRONTEND_URL=$FRONTEND_URL REACT_APP_PREVIEW_ENV=$PREVIEW_ENV react-scripts build && mkdir -p ../back/public && cp -r build/* ../back/public/",
     "build:sourcemaps:upload": "node scripts/upload-sourcemaps.js",
     "test": "react-scripts test --env=jsdom",
-    "eject": "react-scripts eject"
+    "eject": "react-scripts eject",
+    "typecheck": "tsc -p ."
   },
   "jest": {
     "transformIgnorePatterns": [
@@ -57,6 +58,12 @@
     "not op_mini all"
   ],
   "devDependencies": {
+    "@types/jest": "^30.0.0",
+    "@types/js-beautify": "^1.14.3",
+    "@types/ramda": "^0.32.0",
+    "@types/react": "^18",
+    "@types/react-dom": "^18",
+    "@types/react-router-dom": "^5",
     "http-proxy-middleware": "^4.2.0"
   }
 }

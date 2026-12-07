@@ -63,7 +63,7 @@ jobs:
               const match = body.match(new RegExp('```' + block + '\\r?\\n([\\s\\S]*?)```'))
               if (!match) continue
               const testFile = match[1].trim()
-              if (!testFile.endsWith('.js') || testFile.includes('..')) {
+              if (!/\.(js|ts)$/.test(testFile) || testFile.includes('..')) {
                 core.setFailed(`Invalid test file path in the ${block} block: "${testFile}"`)
                 return
               }
@@ -208,7 +208,7 @@ jobs:
       # behaviour uniform with the preview workflow and guards future changes.
       - name: Redact trace
         if: always()
-        run: node packages/back/test/lib/redact-trace.js "$GITHUB_WORKSPACE/demo-output"
+        run: node --import tsx packages/back/test/lib/redact-trace.js "$GITHUB_WORKSPACE/demo-output"
 
       # Publish the trace to gh-pages for one-click viewing. Requires GitHub
       # Pages to be enabled (Settings → Pages → Deploy from a branch → gh-pages).

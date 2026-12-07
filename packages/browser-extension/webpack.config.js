@@ -91,7 +91,7 @@ const options = {
         exclude: /node_modules/,
       },
       {
-        test: /\.(js|jsx)$/,
+        test: /\.(js|jsx|ts|tsx)$/,
         use: [
           {
             loader: 'source-map-loader',
@@ -108,7 +108,7 @@ const options = {
     alias: {
       'react-dom': '@hot-loader/react-dom',
     },
-    extensions: fileExtensions.map((extension) => '.' + extension).concat(['.jsx', '.js', '.css']),
+    extensions: fileExtensions.map((extension) => '.' + extension).concat(['.tsx', '.ts', '.jsx', '.js', '.css']),
   },
   plugins: [
     new CleanWebpackPlugin(),

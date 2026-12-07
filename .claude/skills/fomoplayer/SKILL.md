@@ -6,7 +6,7 @@ description: Use when the user asks you to do anything with their Fomo Player mu
 # Fomo Player library tools
 
 The repository's `.mcp.json` defines two servers that run the same tools
-(`packages/cli/mcp/server.js`) against different backends:
+(`packages/cli/mcp/`) against different backends:
 
 - **`fomoplayer-production`**: the user's real library. Use it when the user talks
   about "my library", "my carts" and so on.
@@ -26,7 +26,7 @@ the fix:
   `FOMOPLAYER_PRODUCTION_API_URL` (the production API base URL, ending in `/api`)
   or `FOMOPLAYER_LOCAL_API_URL` in the shell that starts `claude`, then restart it.
 - `Not logged in to <url>`: run
-  `FOMOPLAYER_API_URL=<url> node packages/cli/src/index.js login` from the
+  `FOMOPLAYER_API_URL=<url> node packages/cli/bin/fomoplayer.js login` from the
   repository root. It opens the browser and stores a key for that URL.
 
 ## Working with the tools

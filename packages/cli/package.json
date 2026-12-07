@@ -2,19 +2,25 @@
   "name": "fomoplayer-cli",
   "version": "0.1.0",
   "bin": {
-    "fomoplayer": "./src/index.js",
-    "mcp": "mcp/server.js"
+    "fomoplayer": "./bin/fomoplayer.js",
+    "mcp": "./bin/mcp.js"
   },
-  "main": "./src/index.js",
+  "main": "./bin/fomoplayer.js",
   "dependencies": {
     "@sentry/node": "^11.4.0",
     "conf": "^15.1.0",
     "open": "^11.0.4",
+    "tsx": "^4",
     "yargs": "^18.2.0"
   },
   "devDependencies": {
     "@modelcontextprotocol/sdk": "^1.0.0",
-    "cascade-test": "^0.2.3",
+    "@types/yargs": "^17.0.35",
+    "cascade-test": "^0.4.1",
     "chai": "^6.3.0"
+  },
+  "scripts": {
+    "test": "NODE_OPTIONS='--import tsx' cascade-test ./test",
+    "typecheck": "tsc -p ."
   }
 }

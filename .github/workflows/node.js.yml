@@ -68,6 +68,10 @@ jobs:
           git config --global --add safe.directory "$GITHUB_WORKSPACE"
           node --test .github/scripts/no-machine-paths.test.js
 
+      # tsc --noEmit for every package: a type error fails the build.
+      - name: Type-check
+        run: yarn typecheck
+
       - name: Setup database
         run: psql -h postgres -U postgres -c 'CREATE DATABASE "multi-store-player-test";'
         env:
