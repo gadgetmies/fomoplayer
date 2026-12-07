@@ -1,5 +1,5 @@
 const { createProxyMiddleware } = require('http-proxy-middleware')
-const config = require('fomoplayer_shared').config(process.env.NODE_ENV).config
+const config = require('fomoplayer_shared/config')(process.env.NODE_ENV).config
 
 module.exports = function (app) {
   if (process.env.NODE_ENV === 'development') {
