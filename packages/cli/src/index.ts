@@ -1,19 +1,23 @@
 #!/usr/bin/env node
-'use strict'
 
-// Sentry first so unhandled errors during CLI bootstrap are captured.
-require('./sentry').init()
+// Sentry first so unhandled errors during CLI bootstrap are captured. The other
+// modules are loaded with `require` below, after `init()`, so they stay behind it.
+const sentry: typeof import('./sentry') = require('./sentry')
+sentry.init()
 
-const yargs = require('yargs')
-const { hideBin } = require('yargs/helpers')
+const yargs: typeof import('yargs') = require('yargs')
+const { hideBin }: typeof import('yargs/helpers') = require('yargs/helpers')
 // open is ESM-only; require(esm) exposes the function as `default`.
-const open = require('open').default
-const { login } = require('./auth')
-const { setApiKey, getApiUrl } = require('./config')
+const open: typeof import('open').default = require('open').default
+const { login }: typeof import('./auth') = require('./auth')
+const { setApiKey, getApiUrl }: typeof import('./config') = require('./config')
 
-const addCommands = (y, cmds) => [].concat(cmds).reduce((acc, cmd) => acc.command(cmd), y)
+import type { Argv, CommandModule } from 'yargs'
 
-let cli = yargs(hideBin(process.argv))
+const addCommands = (y: Argv, cmds: CommandModule | CommandModule[]): Argv =>
+  ([] as CommandModule[]).concat(cmds).reduce((acc, cmd) => acc.command(cmd), y)
+
+let cli: Argv = yargs(hideBin(process.argv))
   .command({
     command: 'login',
     describe: 'Log in to fomoplayer',
@@ -30,10 +34,10 @@ let cli = yargs(hideBin(process.argv))
     command: 'sentry-test',
     describe: false,
     handler: async () => {
-      const Sentry = (() => {
+      const Sentry: typeof import('@sentry/node') | null = (() => {
         try { return require('@sentry/node') } catch (_) { return null }
       })()
-      const { flush } = require('./sentry')
+      const { flush } = sentry
       const err = new Error('sentry-test (cli): synthetic error for instrumentation verification')
       if (Sentry) Sentry.captureException(err)
       await flush(2000)
@@ -58,3 +62,5 @@ cli
   .demandCommand()
   .help()
   .argv
+
+export {}

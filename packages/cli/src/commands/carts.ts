@@ -1,25 +1,24 @@
-'use strict'
+import type { Argv, ArgumentsCamelCase, CommandModule } from 'yargs'
+import { FomoPlayerClient } from '../client'
+import { printTable } from '../output'
 
-const { FomoPlayerClient } = require('../client')
-const { printTable } = require('../output')
-
-const fieldsOption = (y) =>
+const fieldsOption = <T>(y: Argv<T>) =>
   y.option('fields', {
     type: 'string',
     describe: 'Comma-separated fields to output',
-    coerce: (v) => (v ? v.split(',') : undefined),
+    coerce: (v: string) => (v ? v.split(',') : undefined),
   })
 
-module.exports = {
+export = {
   command: 'carts',
   describe: 'Manage carts',
-  builder: (y) =>
+  builder: (y: Argv) =>
     y
       .command({
         command: 'list',
         describe: 'List all carts',
-        builder: (y) => fieldsOption(y),
-        handler: async (a) => {
+        builder: (y: Argv) => fieldsOption(y),
+        handler: async (a: ArgumentsCamelCase<{ fields: string[] | undefined }>) => {
           const rows = await new FomoPlayerClient().getCarts()
           printTable(rows, a.fields)
         },
@@ -27,30 +26,30 @@ module.exports = {
       .command({
         command: 'create <name>',
         describe: 'Create a new cart',
-        builder: (y) => y.positional('name', { type: 'string', describe: 'Cart name' }),
-        handler: async (a) => {
-          const cart = await new FomoPlayerClient().createCart(a.name)
+        builder: (y: Argv) => y.positional('name', { type: 'string', describe: 'Cart name' }),
+        handler: async (a: ArgumentsCamelCase<{ name: string | undefined }>) => {
+          const cart = await new FomoPlayerClient().createCart(a.name as string)
           console.log(JSON.stringify(cart, null, 2))
         },
       })
       .command({
         command: 'delete <id>',
         describe: 'Delete a cart',
-        builder: (y) => y.positional('id', { type: 'string', describe: 'Cart ID' }),
-        handler: async (a) => {
-          await new FomoPlayerClient().deleteCart(a.id)
+        builder: (y: Argv) => y.positional('id', { type: 'string', describe: 'Cart ID' }),
+        handler: async (a: ArgumentsCamelCase<{ id: string | undefined }>) => {
+          await new FomoPlayerClient().deleteCart(a.id as string)
           console.log('Done.')
         },
       })
       .command({
         command: 'tracks',
         describe: 'Manage cart tracks',
-        builder: (y) =>
+        builder: (y: Argv) =>
           y
             .command({
               command: 'list <cart-id>',
               describe: 'List tracks in a cart',
-              builder: (y) =>
+              builder: (y: Argv) =>
                 fieldsOption(
                   y
                     .positional('cart-id', { type: 'string', describe: 'Cart ID' })
@@ -58,8 +57,8 @@ module.exports = {
                     .option('limit', { type: 'number', describe: 'Pagination limit' })
                     .option('store', { type: 'string', describe: 'Filter by store' }),
                 ),
-              handler: async (a) => {
-                const tracks = await new FomoPlayerClient().getCartTracks(a['cart-id'], {
+              handler: async (a: ArgumentsCamelCase<{ 'cart-id': string | undefined; offset: number | undefined; limit: number | undefined; store: string | undefined; fields: string[] | undefined }>) => {
+                const tracks = await new FomoPlayerClient().getCartTracks(a['cart-id'] as string, {
                   offset: a.offset,
                   limit: a.limit,
                   store: a.store,
@@ -68,6 +67,6 @@ module.exports = {
               },
             })
             .demandCommand(),
-      })
+      } as CommandModule)
       .demandCommand(),
 }

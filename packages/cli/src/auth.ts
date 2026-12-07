@@ -1,8 +1,7 @@
-'use strict'
-
-const http = require('http')
-const { randomBytes, createHash } = require('crypto')
-const { URL } = require('url')
+import http from 'http'
+import { randomBytes, createHash } from 'crypto'
+import { URL } from 'url'
+import type { AddressInfo } from 'net'
 
 const LOGIN_TIMEOUT_MS = 120_000
 
@@ -20,16 +19,20 @@ const LOGIN_TIMEOUT_MS = 120_000
  *   copy-paste hint. Override in tests.
  * @returns {Promise<{ key: string }>}
  */
-async function login(apiUrl, openBrowser, printLine = (msg) => console.log(msg)) {
+async function login(
+  apiUrl: string,
+  openBrowser: ((url: string) => unknown) | null,
+  printLine: (msg: string) => void = (msg) => console.log(msg),
+): Promise<{ key: string }> {
   const codeVerifier = randomBytes(32).toString('base64url')
   const codeChallenge = createHash('sha256').update(codeVerifier).digest('base64url')
   const state = randomBytes(16).toString('base64url')
 
   return new Promise((resolve, reject) => {
     let settled = false
-    let timer = null
+    let timer: NodeJS.Timeout | null = null
 
-    const settle = (fn, value) => {
+    const settle = <T>(fn: (value: T) => void, value: T) => {
       if (settled) return
       settled = true
       if (timer !== null) clearTimeout(timer)
@@ -39,7 +42,7 @@ async function login(apiUrl, openBrowser, printLine = (msg) => console.log(msg))
 
     const server = http.createServer(async (req, res) => {
       try {
-        const reqUrl = new URL(req.url, 'http://localhost')
+        const reqUrl = new URL(req.url as string, 'http://localhost')
         const code = reqUrl.searchParams.get('code')
         const returnedState = reqUrl.searchParams.get('state')
 
@@ -56,7 +59,7 @@ async function login(apiUrl, openBrowser, printLine = (msg) => console.log(msg))
           return
         }
 
-        let key
+        let key: string
         try {
           const response = await fetch(`${apiUrl}/auth/cli-token`, {
             method: 'POST',
@@ -67,7 +70,7 @@ async function login(apiUrl, openBrowser, printLine = (msg) => console.log(msg))
             const text = await response.text()
             throw new Error(`Token exchange failed (${response.status}): ${text}`)
           }
-          const data = await response.json()
+          const data = (await response.json()) as { access_token: string }
           key = data.access_token
         } catch (fetchErr) {
           res.writeHead(500)
@@ -108,7 +111,7 @@ async function login(apiUrl, openBrowser, printLine = (msg) => console.log(msg))
     })
 
     server.listen(0, '127.0.0.1', () => {
-      const { port } = server.address()
+      const { port } = server.address() as AddressInfo
       const loginUrl = new URL(`${apiUrl}/auth/login/cli`)
       loginUrl.searchParams.set('callbackPort', String(port))
       loginUrl.searchParams.set('code_challenge', codeChallenge)
@@ -141,4 +144,4 @@ async function login(apiUrl, openBrowser, printLine = (msg) => console.log(msg))
   })
 }
 
-module.exports = { login }
+export { login }

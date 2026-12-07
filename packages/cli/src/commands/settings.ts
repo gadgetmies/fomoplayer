@@ -1,12 +1,11 @@
-'use strict'
+import type { Argv, ArgumentsCamelCase } from 'yargs'
+import { FomoPlayerClient } from '../client'
 
-const { FomoPlayerClient } = require('../client')
-
-module.exports = [
+export = [
   {
     command: 'settings',
     describe: 'Manage settings',
-    builder: (y) =>
+    builder: (y: Argv) =>
       y
         .command({
           command: 'get',
@@ -19,9 +18,9 @@ module.exports = [
         .command({
           command: 'set-email <email>',
           describe: 'Update email address',
-          builder: (y) => y.positional('email', { type: 'string', describe: 'New email address' }),
-          handler: async (a) => {
-            await new FomoPlayerClient().setEmail(a.email)
+          builder: (y: Argv) => y.positional('email', { type: 'string', describe: 'New email address' }),
+          handler: async (a: ArgumentsCamelCase<{ email: string | undefined }>) => {
+            await new FomoPlayerClient().setEmail(a.email as string)
             console.log('Done.')
           },
         })
@@ -30,7 +29,7 @@ module.exports = [
   {
     command: 'score-weights',
     describe: 'Manage score weights',
-    builder: (y) =>
+    builder: (y: Argv) =>
       y
         .command({
           command: 'get',
@@ -43,9 +42,9 @@ module.exports = [
         .command({
           command: 'set <json>',
           describe: 'Set score weights',
-          builder: (y) => y.positional('json', { type: 'string', describe: 'JSON array of weight objects' }),
-          handler: async (a) => {
-            const weights = JSON.parse(a.json)
+          builder: (y: Argv) => y.positional('json', { type: 'string', describe: 'JSON array of weight objects' }),
+          handler: async (a: ArgumentsCamelCase<{ json: string | undefined }>) => {
+            const weights = JSON.parse(a.json as string)
             await new FomoPlayerClient().setScoreWeights(weights)
             console.log('Done.')
           },
