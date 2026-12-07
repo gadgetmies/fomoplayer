@@ -1,6 +1,13 @@
 import React from 'react'
 
-export default function Progress({ percent, height, barColor, bgColor, ...props }) {
+interface ProgressProps extends React.HTMLAttributes<HTMLSpanElement> {
+  percent?: number
+  height?: unknown
+  barColor?: string
+  bgColor?: string
+}
+
+export default function Progress({ percent, height, barColor, bgColor, ...props }: ProgressProps) {
   return (
     <span
       {...props}

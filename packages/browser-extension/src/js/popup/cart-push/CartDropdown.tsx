@@ -13,8 +13,32 @@ import React from 'react'
 
 let listboxSeq = 0
 
-export default class CartDropdown extends React.Component {
-  constructor(props) {
+export interface DropdownCart {
+  id: number | string
+  name: string
+  isDefault?: boolean
+}
+
+interface CartDropdownProps {
+  carts?: DropdownCart[]
+  selectedCartId: string
+  onChange: (cartId: string) => void
+  disabled?: boolean
+  placeholder?: string
+}
+
+interface CartDropdownState {
+  open: boolean
+  activeIndex: number
+}
+
+export default class CartDropdown extends React.Component<CartDropdownProps, CartDropdownState> {
+  declare rootRef: React.RefObject<HTMLDivElement>
+  declare listRef: React.RefObject<HTMLUListElement>
+  declare toggleRef: React.RefObject<HTMLButtonElement>
+  declare listboxId: string
+
+  constructor(props: CartDropdownProps) {
     super(props)
     this.state = { open: false, activeIndex: -1 }
     this.toggle = this.toggle.bind(this)
@@ -35,7 +59,7 @@ export default class CartDropdown extends React.Component {
     document.removeEventListener('mousedown', this.handleDocClick)
   }
 
-  componentDidUpdate(prevProps, prevState) {
+  componentDidUpdate(prevProps: CartDropdownProps, prevState: CartDropdownState) {
     // Move real focus onto the list when it opens so the keydown handler
     // receives keys, and back to the toggle when it closes.
     if (!prevState.open && this.state.open && this.listRef.current) {
@@ -45,9 +69,9 @@ export default class CartDropdown extends React.Component {
     }
   }
 
-  handleDocClick(e) {
+  handleDocClick(e: MouseEvent) {
     if (!this.state.open) return
-    if (this.rootRef.current && this.rootRef.current.contains(e.target)) return
+    if (this.rootRef.current && this.rootRef.current.contains(e.target as Node)) return
     this.close()
   }
 
@@ -59,7 +83,7 @@ export default class CartDropdown extends React.Component {
     return this.carts().findIndex((c) => String(c.id) === String(this.props.selectedCartId))
   }
 
-  optionId(index) {
+  optionId(index: number) {
     return `${this.listboxId}-option-${index}`
   }
 
@@ -79,7 +103,7 @@ export default class CartDropdown extends React.Component {
     this.setState({ open: false, activeIndex: -1 })
   }
 
-  moveActive(delta) {
+  moveActive(delta: number) {
     const count = this.carts().length
     if (count === 0) return
     this.setState((s) => {
@@ -91,16 +115,16 @@ export default class CartDropdown extends React.Component {
     })
   }
 
-  setActive(index) {
+  setActive(index: number) {
     this.setState({ activeIndex: index })
   }
 
-  selectCart(cartId) {
+  selectCart(cartId: number | string) {
     this.props.onChange(String(cartId))
     this.close()
   }
 
-  handleKeyDown(e) {
+  handleKeyDown(e: React.KeyboardEvent) {
     const { open, activeIndex } = this.state
     const carts = this.carts()
 

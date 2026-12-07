@@ -4,7 +4,9 @@ import { normalizeAppUrl } from '../app-url'
 
 const BATCH_SIZE_KEY = 'bandcampCartPushBatchSize'
 
-const validateBatchSizeInput = (raw) => {
+type BatchSizeValidation = { ok: true; value: number | null } | { ok: false; error: string }
+
+const validateBatchSizeInput = (raw: unknown): BatchSizeValidation => {
   const trimmed = String(raw ?? '').trim()
   if (trimmed === '') return { ok: true, value: null }
   if (!/^\d+$/.test(trimmed)) return { ok: false, error: 'Enter a positive integer or leave blank.' }
@@ -13,14 +15,24 @@ const validateBatchSizeInput = (raw) => {
   return { ok: true, value: n }
 }
 
-const batchSizeInputValue = (stored) => {
+const batchSizeInputValue = (stored: number | null | undefined) => {
   if (stored === null) return ''
   if (stored === undefined) return '10'
   return String(stored)
 }
 
-export default class Root extends React.Component {
-  constructor(props) {
+interface RootState {
+  appUrl?: string
+  storedAppUrl?: string
+  enabledStores: Record<string, boolean>
+  hideBandcampNativePlay: boolean
+  batchSizeInput: string
+  batchSizeStored: number | null
+  batchSizeError: string | null
+}
+
+export default class Root extends React.Component<{}, RootState> {
+  constructor(props: {}) {
     super(props)
     this.state = {
       enabledStores: {},
@@ -32,7 +44,18 @@ export default class Root extends React.Component {
 
     browser.storage.local
       .get(['appUrl', 'enabledStores', 'hideBandcampNativePlay', BATCH_SIZE_KEY])
-      .then(({ appUrl, enabledStores, hideBandcampNativePlay, [BATCH_SIZE_KEY]: rawBatchSize }) => {
+      .then((stored) => {
+        const {
+          appUrl,
+          enabledStores,
+          hideBandcampNativePlay,
+          [BATCH_SIZE_KEY]: rawBatchSize,
+        } = stored as {
+          appUrl?: string
+          enabledStores?: Record<string, boolean>
+          hideBandcampNativePlay?: unknown
+          [BATCH_SIZE_KEY]?: number | null
+        }
         const resolvedAppUrl = appUrl || DEFAULT_APP_URL
         // The service worker init defaults `bandcampCartPushBatchSize` to 10
         // on first install. If we still see `undefined` here, the user
@@ -58,7 +81,7 @@ export default class Root extends React.Component {
     this.saveBatchSize = this.saveBatchSize.bind(this)
   }
 
-  toggleHideBandcampNativePlay(e) {
+  toggleHideBandcampNativePlay(e: React.ChangeEvent<HTMLInputElement>) {
     const hideBandcampNativePlay = !!e.target.checked
     this.setState({ hideBandcampNativePlay })
     browser.storage.local.set({ hideBandcampNativePlay })
@@ -76,19 +99,19 @@ export default class Root extends React.Component {
     this.setState({ appUrl, storedAppUrl: appUrl })
   }
 
-  updateAppUrl(e) {
+  updateAppUrl(e: React.ChangeEvent<HTMLInputElement>) {
     this.setState({ appUrl: e.target.value })
   }
 
-  toggleStore(store) {
-    return (e) => {
+  toggleStore(store: string) {
+    return (e: React.ChangeEvent<HTMLInputElement>) => {
       const enabledStores = { ...this.state.enabledStores, [store]: !!e.target.checked }
       this.setState({ enabledStores })
       browser.storage.local.set({ enabledStores })
     }
   }
 
-  updateBatchSizeInput(e) {
+  updateBatchSizeInput(e: React.ChangeEvent<HTMLInputElement>) {
     this.setState({ batchSizeInput: e.target.value, batchSizeError: null })
   }
 
@@ -119,7 +142,7 @@ export default class Root extends React.Component {
           <label>
             App URL:
             <br />
-            <input type="text" value={this.state.appUrl} onChange={this.updateAppUrl} size="40" />
+            <input type="text" value={this.state.appUrl} onChange={this.updateAppUrl} size={40} />
           </label>
           <button onClick={this.restoreAppUrl} disabled={this.state.appUrl === this.state.storedAppUrl}>
             Cancel

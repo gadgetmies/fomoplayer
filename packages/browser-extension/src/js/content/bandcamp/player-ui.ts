@@ -6,12 +6,21 @@ import browser from '../../browser'
 import { SPINNER_CSS, spinnerHTML } from './spinner'
 import { getPendingAdds, subscribePendingAdds } from './pending-adds'
 import { colors } from 'fomoplayer_shared/theme'
+import type { AudioState, AudioTrack } from '../../audio-types'
 
 const HOST_ID = 'fomoplayer-bandcamp-player-host'
 
-const sendToWorker = (message) => browser.runtime.sendMessage(message).catch(() => null)
+// The worker's answers are not modelled; only the fields read below are named.
+interface WorkerResponse {
+  state?: Partial<PlayerState>
+  data?: { state?: Partial<PlayerState> }
+  [key: string]: unknown
+}
 
-const formatTime = (seconds) => {
+const sendToWorker = (message: { type: string; [key: string]: unknown }): Promise<WorkerResponse | null | undefined> =>
+  browser.runtime.sendMessage(message).catch(() => null) as Promise<WorkerResponse | null | undefined>
+
+const formatTime = (seconds: number) => {
   if (!seconds || !Number.isFinite(seconds)) return '0:00'
   const m = Math.floor(seconds / 60)
   const s = Math.floor(seconds % 60)
@@ -89,7 +98,7 @@ const ICON = {
   close: '<svg viewBox="0 0 16 16"><path d="M3 3 L13 13 M13 3 L3 13" stroke="currentColor" stroke-width="2" fill="none"/></svg>',
 }
 
-const renderShell = (root) => {
+const renderShell = (root: ShadowRoot) => {
   const html = `
     <style>${STYLE}</style>
     <div class="queue-panel hidden" data-queue-panel>
@@ -124,7 +133,9 @@ const renderShell = (root) => {
   root.innerHTML = html
 }
 
-let state = {
+type PlayerState = Pick<AudioState, 'queue' | 'index' | 'playing' | 'position' | 'duration'>
+
+let state: PlayerState = {
   queue: [],
   index: -1,
   playing: false,
@@ -132,14 +143,45 @@ let state = {
   duration: 0,
 }
 
-let host
-let shadow
-let refs = {}
+// The elements of the shell, filled in by ensureHost() right after the shell is stamped.
+interface Refs {
+  player: HTMLElement
+  queuePanel: HTMLElement
+  queue: HTMLElement
+  queueToggle: HTMLButtonElement
+  queueClear: HTMLButtonElement
+  art: HTMLElement
+  title: HTMLElement
+  artist: HTMLElement
+  release: HTMLElement
+  releaseLink: HTMLAnchorElement
+  play: HTMLButtonElement
+  prev: HTMLButtonElement
+  next: HTMLButtonElement
+  current: HTMLElement
+  duration: HTMLElement
+  bar: HTMLElement
+  barFill: HTMLElement
+}
+
+let host: HTMLElement | undefined
+let shadow: ShadowRoot | undefined
+let refs = {} as Refs
 // Cache of last-rendered values so renderState can skip writes for fields
 // that haven't changed. The audio host pushes state once per playback
 // second, so without this guard the entire queue list gets rebuilt and its
 // listeners re-attached every tick.
-let lastRender = {}
+interface LastRender {
+  hasTrack: boolean | null
+  trackKey: string
+  playing: boolean | null
+  index: number
+  duration: number
+  positionSecond: number
+  queueSignature: string
+}
+
+let lastRender = {} as LastRender
 const resetRenderCache = () => {
   lastRender = {
     hasTrack: null,
@@ -158,7 +200,7 @@ const ensureHost = () => {
   const existing = document.getElementById(HOST_ID)
   if (existing) {
     host = existing
-    shadow = host.shadowRoot
+    shadow = host.shadowRoot as ShadowRoot
   } else {
     host = document.createElement('div')
     host.id = HOST_ID
@@ -169,24 +211,26 @@ const ensureHost = () => {
   // The DOM is freshly stamped — discard any stale diff cache so the first
   // renderState() actually paints initial values into it.
   resetRenderCache()
+  const root = shadow
+  const q = <T extends HTMLElement>(selector: string) => root.querySelector(selector) as T
   refs = {
-    player: shadow.querySelector('[data-player]'),
-    queuePanel: shadow.querySelector('[data-queue-panel]'),
-    queue: shadow.querySelector('[data-q]'),
-    queueToggle: shadow.querySelector('[data-queue-toggle]'),
-    queueClear: shadow.querySelector('[data-queue-clear]'),
-    art: shadow.querySelector('[data-art]'),
-    title: shadow.querySelector('[data-title]'),
-    artist: shadow.querySelector('[data-artist]'),
-    release: shadow.querySelector('[data-release]'),
-    releaseLink: shadow.querySelector('[data-release-link]'),
-    play: shadow.querySelector('[data-play]'),
-    prev: shadow.querySelector('[data-prev]'),
-    next: shadow.querySelector('[data-next]'),
-    current: shadow.querySelector('[data-current]'),
-    duration: shadow.querySelector('[data-duration]'),
-    bar: shadow.querySelector('[data-bar]'),
-    barFill: shadow.querySelector('[data-bar-fill]'),
+    player: q('[data-player]'),
+    queuePanel: q('[data-queue-panel]'),
+    queue: q('[data-q]'),
+    queueToggle: q('[data-queue-toggle]'),
+    queueClear: q('[data-queue-clear]'),
+    art: q('[data-art]'),
+    title: q('[data-title]'),
+    artist: q('[data-artist]'),
+    release: q('[data-release]'),
+    releaseLink: q('[data-release-link]'),
+    play: q('[data-play]'),
+    prev: q('[data-prev]'),
+    next: q('[data-next]'),
+    current: q('[data-current]'),
+    duration: q('[data-duration]'),
+    bar: q('[data-bar]'),
+    barFill: q('[data-bar-fill]'),
   }
   bindEvents()
 }
@@ -212,7 +256,7 @@ const bindEvents = () => {
     refs.queuePanel.classList.toggle('hidden')
     syncQueueToggleLabel()
   })
-  refs.bar.addEventListener('click', (e) => {
+  refs.bar.addEventListener('click', (e: MouseEvent) => {
     if (!state.duration) return
     const rect = refs.bar.getBoundingClientRect()
     const ratio = (e.clientX - rect.left) / rect.width
@@ -239,21 +283,21 @@ const renderEmptyState = () => {
 }
 
 const updateActiveRow = () => {
-  refs.queue.querySelectorAll('.qrow').forEach((row) => {
+  refs.queue.querySelectorAll<HTMLElement>('.qrow').forEach((row) => {
     const idx = Number(row.dataset.i)
     row.classList.toggle('active', idx === state.index)
   })
 }
 
-const pendingLabel = (count) => (count > 1 ? `Adding ${count} tracks…` : 'Adding…')
+const pendingLabel = (count: number) => (count > 1 ? `Adding ${count} tracks…` : 'Adding…')
 
-const renderPendingRow = (count) =>
+const renderPendingRow = (count: number) =>
   count > 0 ? `<div class="qpending" data-pending>${spinnerHTML(colors.brandPrimary)}<span>${pendingLabel(count)}</span></div>` : ''
 
-const buildLinkHtml = (url, label) =>
+const buildLinkHtml = (url: string | null | undefined, label: string) =>
   url ? `<a href="${escapeHtml(url)}">${label}</a>` : ''
 
-const buildQueueLinks = (q) =>
+const buildQueueLinks = (q: AudioTrack) =>
   [
     buildLinkHtml(q.trackUrl, 'Track'),
     buildLinkHtml(q.releaseUrl, 'Release'),
@@ -281,15 +325,16 @@ const rebuildQueue = () => {
     })
     .join('')
   refs.queue.innerHTML = rowsHtml + renderPendingRow(getPendingAdds())
-  refs.queue.querySelectorAll('.qrow').forEach((row) => {
+  refs.queue.querySelectorAll<HTMLElement>('.qrow').forEach((row) => {
     row.addEventListener('click', (e) => {
-      if (e.target.closest('[data-remove]')) return
-      if (e.target.closest('a')) return
+      const target = e.target as Element
+      if (target.closest('[data-remove]')) return
+      if (target.closest('a')) return
       const idx = Number(row.dataset.i)
       sendToWorker({ type: 'audio:play-at', index: idx })
     })
   })
-  refs.queue.querySelectorAll('[data-remove]').forEach((btn) => {
+  refs.queue.querySelectorAll<HTMLElement>('[data-remove]').forEach((btn) => {
     btn.addEventListener('click', (e) => {
       e.stopPropagation()
       const idx = Number(btn.dataset.remove)
@@ -385,10 +430,10 @@ const renderState = () => {
   }
 }
 
-const escapeHtml = (s) =>
-  String(s || '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]))
+const escapeHtml = (s: unknown) =>
+  String(s || '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' } as Record<string, string>)[c])
 
-export const setVisible = (visible) => {
+export const setVisible = (visible: boolean) => {
   if (visible) {
     ensureHost()
     renderState()
@@ -396,7 +441,7 @@ export const setVisible = (visible) => {
     host.remove()
     host = undefined
     shadow = undefined
-    refs = {}
+    refs = {} as Refs
   }
 }
 
@@ -420,7 +465,8 @@ export const installPlayerUi = async () => {
   }
   if (listenerInstalled) return
   listenerInstalled = true
-  browser.runtime.onMessage.addListener((message) => {
+  browser.runtime.onMessage.addListener((rawMessage: unknown) => {
+    const message = rawMessage as { type?: string; state?: Partial<PlayerState> } | undefined
     if (message?.type === 'audio:state') {
       state = { ...state, ...message.state }
       renderState()

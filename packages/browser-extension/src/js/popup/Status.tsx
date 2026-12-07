@@ -1,9 +1,14 @@
 import React from 'react'
-import Progress from './Progress.jsx'
+import Progress from './Progress'
 import { colors } from 'fomoplayer_shared/theme'
 
-export default class Status extends React.Component {
-  constructor(props) {
+interface StatusProps {
+  message?: string
+  progress?: number
+}
+
+export default class Status extends React.Component<StatusProps> {
+  constructor(props: StatusProps) {
     super(props)
   }
 

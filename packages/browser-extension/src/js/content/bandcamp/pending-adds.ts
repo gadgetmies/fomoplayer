@@ -6,7 +6,7 @@
 // UI it feeds.
 
 let count = 0
-const subscribers = new Set()
+const subscribers = new Set<(count: number) => void>()
 
 const notify = () => {
   for (const fn of subscribers) {
@@ -30,7 +30,7 @@ export const decrementPendingAdds = () => {
 
 export const getPendingAdds = () => count
 
-export const subscribePendingAdds = (fn) => {
+export const subscribePendingAdds = (fn: (count: number) => void) => {
   subscribers.add(fn)
   return () => subscribers.delete(fn)
 }

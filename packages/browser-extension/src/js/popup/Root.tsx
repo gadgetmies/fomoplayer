@@ -2,18 +2,52 @@ import * as R from 'ramda'
 import React from 'react'
 
 import browser from '../browser'
-import Login from './Login.jsx'
-import BeatportPanel from './BeatportPanel.jsx'
-import BandcampPanel from './BandcampPanel.jsx'
-import MultiStorePlayerPanel from './MultiStorePlayerPanel.jsx'
-import Error from './Error.jsx'
-import Status from './Status.jsx'
+import Login from './Login'
+import BeatportPanel from './BeatportPanel'
+import BandcampPanel from './BandcampPanel'
+import MultiStorePlayerPanel from './MultiStorePlayerPanel'
+import Error from './Error'
+import Status from './Status'
 import { RunStatus } from '../cart-push/state'
+import type { CartPushRun } from '../cart-push/state'
+import type { ErrorMessage, StorePanelProps } from './types'
 
-const getCurrentHostname = (tabArray) => (tabArray[0] && tabArray[0].url) || ''
+type PanelComponent = React.ComponentType<StorePanelProps>
 
-export default class Root extends React.Component {
-  constructor(props) {
+interface Panel {
+  storeName: string
+  matcher: RegExp
+  component: PanelComponent
+}
+
+interface RootState {
+  running?: boolean
+  loggedIn: boolean
+  currentHostname: string
+  enabledStores?: Record<string, boolean>
+  panels: Panel[]
+  error: ErrorMessage | null | undefined
+  appUrl?: string
+  operationStatus?: string
+  operationProgress?: number
+  cartPushRun?: CartPushRun
+}
+
+interface StoredPopupState {
+  running?: boolean
+  refreshToken?: unknown
+  enabledStores?: Record<string, boolean>
+  appUrl?: string
+  error?: ErrorMessage
+  operationStatus?: string
+  operationProgress?: number
+  cartPushRun?: CartPushRun
+}
+
+const getCurrentHostname = (tabArray: { url?: string }[]) => (tabArray[0] && tabArray[0].url) || ''
+
+export default class Root extends React.Component<{}, RootState> {
+  constructor(props: {}) {
     super(props)
     this.state = {
       running: true,
@@ -24,15 +58,16 @@ export default class Root extends React.Component {
       error: null,
     }
 
-    browser.runtime.onMessage.addListener((message) => {
+    browser.runtime.onMessage.addListener((rawMessage: unknown) => {
+      const message = rawMessage as { type: string; success?: boolean }
       if (message.type === 'login') {
-        this.setState({ loggedIn: message.success })
+        this.setState({ loggedIn: message.success as boolean })
       } else if (message.type === 'logout') {
         this.setState({ loggedIn: false })
       } else if (message.type === 'done') {
         this.setRunning(false)
       } else if (message.type === 'error') {
-        this.setState({ error: message })
+        this.setState({ error: message as ErrorMessage })
       }
       this.refresh()
     })
@@ -56,7 +91,7 @@ export default class Root extends React.Component {
     }
   }
 
-  handleStorageChanged(changes, areaName) {
+  handleStorageChanged(changes: Record<string, unknown>, areaName: string) {
     if (areaName !== 'local') return
     // Watch keys that affect what the top-level Status panel and panels render.
     const watched = ['running', 'operationStatus', 'operationProgress', 'cartPushRun', 'error']
@@ -65,7 +100,7 @@ export default class Root extends React.Component {
 
   async refresh() {
     const tabs = await browser.tabs.query({ active: true, currentWindow: true })
-    const stored = await browser.storage.local.get([
+    const stored = (await browser.storage.local.get([
       'running',
       'refreshToken',
       'enabledStores',
@@ -74,7 +109,7 @@ export default class Root extends React.Component {
       'operationStatus',
       'operationProgress',
       'cartPushRun',
-    ])
+    ])) as StoredPopupState
     const currentHostname = getCurrentHostname(tabs)
     const resolvedAppUrl = stored.appUrl || DEFAULT_APP_URL
 
@@ -98,7 +133,7 @@ export default class Root extends React.Component {
     })
   }
 
-  async setRunning(state) {
+  async setRunning(state: boolean) {
     await browser.storage.local.set({ running: state })
     this.setState({ running: state })
   }
@@ -123,11 +158,11 @@ export default class Root extends React.Component {
     const cartPushBusy = cartPushStatus === RunStatus.RUNNING || cartPushStatus === RunStatus.AWAITING_NEXT_BATCH
     const showStatusPanel = !!(this.state.running || cartPushBusy)
 
-    const panelProps = {
+    const panelProps: Omit<StorePanelProps, 'isCurrent'> = {
       setRunning: this.setRunning,
       running: this.state.running,
       cartPushBusy,
-      appUrl: this.state.appUrl,
+      appUrl: this.state.appUrl as string,
       operationStatus: this.state.operationStatus,
       operationProgress: this.state.operationProgress,
     }

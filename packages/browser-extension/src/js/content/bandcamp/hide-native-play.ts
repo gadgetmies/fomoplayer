@@ -11,7 +11,7 @@ const HIDDEN_SELECTORS = [
 
 const CSS_RULE = `${HIDDEN_SELECTORS} { display: none !important; }`
 
-const findStyleEl = () => document.head.querySelector(`style[${STYLE_MARKER}]`)
+const findStyleEl = () => document.head.querySelector<HTMLStyleElement>(`style[${STYLE_MARKER}]`)
 
 const ensureStyleEl = () => {
   let el = findStyleEl()
@@ -23,7 +23,7 @@ const ensureStyleEl = () => {
   return el
 }
 
-const apply = (hide) => {
+const apply = (hide: boolean) => {
   const el = ensureStyleEl()
   el.disabled = !hide
 }

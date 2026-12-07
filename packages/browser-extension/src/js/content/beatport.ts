@@ -1,21 +1,21 @@
 // Beatport content script. Runs on https://*.beatport.com/* pages and serves
 // scrape requests sent by the popup (and forwarded by the worker). Replaces
-// the MV2 `chrome.tabs.executeScript` pattern in src/js/popup/BeatportPanel.jsx.
+// the MV2 `chrome.tabs.executeScript` pattern in src/js/popup/BeatportPanel.tsx.
 import '../sentry'
 import browser from '../browser'
 
 const PER_PAGE = 150
-const MY_BEATPORT_PATH = (page) => `/my-beatport?page=${page}&per-page=${PER_PAGE}`
+const MY_BEATPORT_PATH = (page: number) => `/my-beatport?page=${page}&per-page=${PER_PAGE}`
 
-const reportError = (message, error) =>
+const reportError = (message: string, error: unknown) =>
   browser.runtime
-    .sendMessage({ type: 'error', message, stack: error?.stack || String(error) })
+    .sendMessage({ type: 'error', message, stack: (error as Error | undefined)?.stack || String(error) })
     .catch(() => {})
 
-const reportProgress = (text, progress) =>
+const reportProgress = (text: string, progress: number) =>
   browser.runtime.sendMessage({ type: 'operationStatus', text, progress }).catch(() => {})
 
-const fetchPlayablesForUrl = async (path) => {
+const fetchPlayablesForUrl = async (path: string) => {
   const response = await fetch(path, { credentials: 'include' })
   if (!response.ok) throw new Error(`Beatport request to ${path} failed: ${response.status}`)
   const html = await response.text()
@@ -24,7 +24,7 @@ const fetchPlayablesForUrl = async (path) => {
   return JSON.parse(match[1])
 }
 
-const scrapeMyBeatport = async ({ pageCount, type }) => {
+const scrapeMyBeatport = async ({ pageCount, type }: { pageCount: number; type: string }) => {
   for (let page = 1; page <= pageCount; page += 1) {
     await reportProgress('Fetching tracks', Math.round((page / pageCount) * 100))
     const playables = await fetchPlayablesForUrl(MY_BEATPORT_PATH(page))
@@ -37,7 +37,7 @@ const scrapeMyBeatport = async ({ pageCount, type }) => {
   }
 }
 
-const scrapeCurrentPage = async ({ type }) => {
+const scrapeCurrentPage = async ({ type }: { type: string }) => {
   await reportProgress('Fetching tracks', 50)
   const playables = await fetchPlayablesForUrl(window.location.pathname + window.location.search)
   await browser.runtime.sendMessage({
@@ -53,7 +53,7 @@ const scrapeArtistsAndLabels = async () => {
   const response = await fetch('https://www.beatport.com/api/my-beatport', { credentials: 'include' })
   if (!response.ok) throw new Error(`my-beatport API failed: ${response.status}`)
   const { artists = [], labels = [] } = await response.json()
-  const project = ({ id, url, name }) => ({ id, url, name })
+  const project = ({ id, url, name }: { id: unknown; url: unknown; name: unknown }) => ({ id, url, name })
   await browser.runtime.sendMessage({
     type: 'artists',
     store: 'beatport',
@@ -83,13 +83,13 @@ const getNextDataMeta = () => {
   return { buildId: data.buildId, locale: data.locale || 'en' }
 }
 
-const fetchLibraryPage = async ({ buildId, locale }, page) => {
+const fetchLibraryPage = async ({ buildId, locale }: { buildId: string; locale: string }, page: number) => {
   const url = `/_next/data/${encodeURIComponent(buildId)}/${locale}/library.json?page=${page}&per_page=${LIBRARY_PER_PAGE}`
   const response = await fetch(url, { credentials: 'include', cache: 'no-store' })
   if (!response.ok) throw new Error(`library.json page ${page} failed: ${response.status}`)
   const body = await response.json()
   const queries = body?.pageProps?.dehydratedState?.queries
-  const query = Array.isArray(queries) ? queries.find((q) => Array.isArray(q?.state?.data?.results)) : null
+  const query = Array.isArray(queries) ? queries.find((q: { state?: { data?: { results?: unknown } } }) => Array.isArray(q?.state?.data?.results)) : null
   if (!query) throw new Error(`library.json page ${page} missing dehydrated download results`)
   return query.state.data
 }
@@ -145,7 +145,7 @@ const LOGIN_CACHE_TTL_MS = 60_000
 const readLoginCache = async () => {
   try {
     const stored = await browser.storage.local.get(LOGIN_CACHE_KEY)
-    const entry = stored?.[LOGIN_CACHE_KEY]
+    const entry = stored?.[LOGIN_CACHE_KEY] as { ts?: unknown; loggedIn?: unknown } | undefined
     if (!entry || typeof entry.ts !== 'number') return null
     if (Date.now() - entry.ts > LOGIN_CACHE_TTL_MS) return null
     return Boolean(entry.loggedIn)
@@ -174,7 +174,14 @@ const probeHasPlayables = () => Boolean(document.querySelector('.playable-play')
 // answer waiting when the user clicks the toolbar icon.
 refreshLoginCache().catch(() => {})
 
-browser.runtime.onMessage.addListener(async (message) => {
+interface ContentMessage {
+  type?: string
+  trackType?: string
+  pageCount?: number
+}
+
+browser.runtime.onMessage.addListener(async (rawMessage: unknown) => {
+  const message = rawMessage as ContentMessage | undefined
   try {
     switch (message?.type) {
       case 'beatport:probe':
@@ -196,6 +203,6 @@ browser.runtime.onMessage.addListener(async (message) => {
     }
   } catch (e) {
     await reportError(`Beatport content script failed: ${message?.type}`, e)
-    return { ok: false, error: e?.message }
+    return { ok: false, error: (e as Error | undefined)?.message }
   }
 })

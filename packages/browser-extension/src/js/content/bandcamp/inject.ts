@@ -8,6 +8,7 @@ import { SPINNER_CSS, spinnerHTML } from './spinner'
 import { incrementPendingAdds, decrementPendingAdds } from './pending-adds'
 import { paintHeardIndicators } from './heard-indicator'
 import { colors } from 'fomoplayer_shared/theme'
+import type { BandcampRelease } from './types'
 
 // Marker attribute used to skip re-injection when the MutationObserver
 // re-fires. Lowercase + hyphenated so it round-trips through `dataset` and
@@ -16,14 +17,25 @@ import { colors } from 'fomoplayer_shared/theme'
 // loop.
 const INJECTED_ATTR = 'data-fp-injected'
 
-const sendToWorker = (message) => browser.runtime.sendMessage(message).catch(() => null)
+// The worker's answers are not modelled; callers read only the fields they need.
+interface WorkerResponse {
+  ok?: boolean
+  error?: string
+  lookup?: Record<string, { heard?: boolean } | undefined>
+  [key: string]: unknown
+}
+
+const sendToWorker = (message: { type: string; [key: string]: unknown }): Promise<WorkerResponse | null | undefined> =>
+  browser.runtime.sendMessage(message).catch(() => null) as Promise<WorkerResponse | null | undefined>
 
 const REQUEST_TIMEOUT_MS = 30000
 
-const withTimeout = (promise, ms = REQUEST_TIMEOUT_MS) =>
-  Promise.race([
-    promise,
-    new Promise((resolve) => setTimeout(() => resolve({ ok: false, error: 'Request timed out' }), ms)),
+const withTimeout = (
+  promise: Promise<WorkerResponse | null | undefined>,
+  ms = REQUEST_TIMEOUT_MS,
+): Promise<WorkerResponse | null | undefined> =>
+  Promise.race([promise,
+    new Promise<WorkerResponse>((resolve) => setTimeout(() => resolve({ ok: false, error: 'Request timed out' }), ms)),
   ])
 
 const ERROR_FLASH_MS = 1800
@@ -42,12 +54,19 @@ const onFeedPage = () => /\/feed\/?$/.test(location.pathname)
 // worker response from `bandcamp:enqueue`). The button shows a spinner and
 // disables itself for the lifetime of that promise, then either returns to
 // idle or briefly flashes an error indication. Pending counts are reported
-// to pending-adds.js so the embedded player can show an "Adding…" row.
+// to pending-adds.ts so the embedded player can show an "Adding…" row.
 //
 // The label stays in the DOM (visibility: hidden) while pending; the spinner
 // overlays absolutely. That keeps the button's footprint identical between
 // idle and loading so neighbouring controls don't shift.
-const cueButton = ({ onClick, label = 'Queue', iconOnly = false, icon = '' }) => {
+interface CueButtonOptions {
+  onClick: () => WorkerResponse | null | undefined | Promise<WorkerResponse | null | undefined>
+  label?: string
+  iconOnly?: boolean
+  icon?: string
+}
+
+const cueButton = ({ onClick, label = 'Queue', iconOnly = false, icon = '' }: CueButtonOptions) => {
   const host = document.createElement('span')
   const shadow = host.attachShadow({ mode: 'open' })
   const titleAttr = iconOnly ? ` title="${label.replace(/"/g, '&quot;')}"` : ''
@@ -85,9 +104,9 @@ const cueButton = ({ onClick, label = 'Queue', iconOnly = false, icon = '' }) =>
       <span data-spinner aria-hidden="true">${spinnerHTML('#fff')}</span>
     </button>
   `
-  const buttonEl = shadow.querySelector('button')
+  const buttonEl = shadow.querySelector('button') as HTMLButtonElement
   let pending = false
-  let resetTimer = null
+  let resetTimer: ReturnType<typeof setTimeout> | null = null
 
   const setIdle = () => {
     pending = false
@@ -96,7 +115,7 @@ const cueButton = ({ onClick, label = 'Queue', iconOnly = false, icon = '' }) =>
     buttonEl.title = ''
   }
 
-  const setError = (errorText) => {
+  const setError = (errorText: string | undefined) => {
     pending = false
     buttonEl.disabled = false
     buttonEl.dataset.state = 'error'
@@ -127,7 +146,7 @@ const cueButton = ({ onClick, label = 'Queue', iconOnly = false, icon = '' }) =>
       }
     } catch (err) {
       console.warn('Fomo Player queue add threw', err)
-      setError(err?.message)
+      setError((err as Error | undefined)?.message)
     } finally {
       decrementPendingAdds()
     }
@@ -147,7 +166,7 @@ const buttonContainer = () => {
 const injectReleaseLevelButtons = async () => {
   const release = await readTralbumData()
   if (!release || !Array.isArray(release.trackinfo)) return { release: null, newRowsByBandcampId: new Map() }
-  const newRowsByBandcampId = new Map()
+  const newRowsByBandcampId = new Map<string, Element>()
 
   const titleSection = document.querySelector('#name-section') || document.querySelector('h2.trackTitle')
   if (titleSection && !titleSection.querySelector(`[${INJECTED_ATTR}]`)) {
@@ -224,7 +243,7 @@ const injectReleaseLevelButtons = async () => {
   return { release, newRowsByBandcampId }
 }
 
-const extractTrackIdFromRow = (row, release) => {
+const extractTrackIdFromRow = (row: Element, release: BandcampRelease) => {
   // Bandcamp puts the track number on the row itself as `rel="tracknum=N"`.
   const rel = row.getAttribute('rel') || ''
   const relMatch = rel.match(/tracknum=(\d+)/)
@@ -240,7 +259,7 @@ const extractTrackIdFromRow = (row, release) => {
   }
   const titleEl = row.querySelector('.track-title, .title-col a')
   if (titleEl) {
-    const title = titleEl.textContent.trim().toLowerCase()
+    const title = (titleEl.textContent as string).trim().toLowerCase()
     const match = (release.trackinfo || []).find((t) => (t.title || '').trim().toLowerCase() === title)
     if (match?.id) return String(match.id)
   }
@@ -250,7 +269,7 @@ const extractTrackIdFromRow = (row, release) => {
 const OVERLAY_POSITION_CSS = 'position: absolute; top: 6px; right: 6px; z-index: 5;'
 
 const injectDiscographyButtons = () => {
-  const items = document.querySelectorAll('#music-grid > li, .music-grid-item')
+  const items = document.querySelectorAll<HTMLElement>('#music-grid > li, .music-grid-item')
   items.forEach((item) => {
     if (item.querySelector(`[${INJECTED_ATTR}]`)) return
     const link = item.querySelector('a[href*="/album/"], a[href*="/track/"]')
@@ -303,7 +322,7 @@ const PLUS_ICON_SVG =
 const FEED_TILE_ANCESTOR_SELECTOR =
   'li, .story-innards, .collection-item-container, .story-fan-collection-item, [data-tralbum-id]'
 
-const findFeedHrefForAux = (mount) => {
+const findFeedHrefForAux = (mount: HTMLElement) => {
   if (mount.tagName === 'A') {
     const h = mount.getAttribute('href') || ''
     if (h.includes('/album/') || h.includes('/track/')) return h
@@ -314,7 +333,7 @@ const findFeedHrefForAux = (mount) => {
 }
 
 const injectFeedButtons = () => {
-  const mounts = document.querySelectorAll('.track_play_auxiliary')
+  const mounts = document.querySelectorAll<HTMLElement>('.track_play_auxiliary')
   mounts.forEach((mount) => {
     if (mount.querySelector(`[${INJECTED_ATTR}]`)) return
     const href = findFeedHrefForAux(mount)
@@ -364,16 +383,16 @@ const injectFeedButtons = () => {
   })
 }
 
-let observer
+let observer: MutationObserver | undefined
 let scheduled = false
-const seenHeardLookupIds = new Set()
+const seenHeardLookupIds = new Set<string>()
 const reinjectSoon = () => {
   if (scheduled) return
   scheduled = true
   setTimeout(async () => {
     scheduled = false
     try {
-      let newRowsByBandcampId = new Map()
+      let newRowsByBandcampId = new Map<string, Element>()
       if (onReleasePage()) {
         const result = await injectReleaseLevelButtons()
         if (result?.newRowsByBandcampId) newRowsByBandcampId = result.newRowsByBandcampId

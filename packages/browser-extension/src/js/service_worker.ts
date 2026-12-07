@@ -29,6 +29,10 @@ import { startBandcampRun, openNextBandcampBatch } from './cart-push/bandcamp'
 import { readRun, clearRun, RunStatus, BANDCAMP_BATCH_SIZE_KEY } from './cart-push/state'
 import { normalizeAppUrl } from './app-url'
 import { fetchCartWithAllTracks } from './cart-tracks'
+import type { BandcampRelease } from './content/bandcamp/types'
+import type { BandcampFeedRelease } from './content/bandcamp/feed-parse'
+import type { AudioTrack } from './audio-types'
+import type { Runtime } from 'webextension-polyfill'
 // Importing audio-player has no effect in a service-worker (no DOM) but
 // installs the audio host inside the Firefox background page.
 import './audio-player'
@@ -41,16 +45,16 @@ const BEATPORT_STORE_URL = 'https://www.beatport.com'
 const BANDCAMP_STORE_URL = 'https://bandcamp.com'
 
 const getAppUrl = async () => {
-  const { appUrl } = await browser.storage.local.get(['appUrl'])
+  const { appUrl } = (await browser.storage.local.get(['appUrl'])) as { appUrl?: string }
   // Normalize on read too: strips a trailing slash from a value stored before
   // Options started normalizing, or from a DEFAULT_APP_URL baked from a
   // FRONTEND_URL that ends in a slash — otherwise `${appUrl}${path}` double-slashes.
   return normalizeAppUrl(appUrl || DEFAULT_APP_URL)
 }
 
-const broadcast = (message) => browser.runtime.sendMessage(message).catch(() => {})
+const broadcast = (message: { type: string; [key: string]: unknown }) => browser.runtime.sendMessage(message).catch(() => {})
 
-const setStatus = async (operationStatus, operationProgress) => {
+const setStatus = async (operationStatus: string, operationProgress: number) => {
   await browser.storage.local.set({ operationStatus, operationProgress })
   broadcast({ type: 'refresh' })
 }
@@ -60,19 +64,37 @@ const clearStatus = async () => {
   broadcast({ type: 'done' })
 }
 
-const handleError = async (error) => {
+interface ErrorPayload {
+  message?: string
+  stack?: string
+  [key: string]: unknown
+}
+
+const handleError = async (error: ErrorPayload) => {
   await clearStatus()
   await browser.storage.local.set({ error })
   broadcast({ type: 'error', ...error })
 }
 
-const reportFailure = (storeUrl, path, e) =>
+const reportFailure = (storeUrl: string, path: string, e: unknown) =>
   handleError({
     message: `Failed to send ${path} from ${storeUrl}`,
-    stack: JSON.stringify({ url: path, storeUrl, stack: e.stack, time: new Date().toUTCString() }),
+    stack: JSON.stringify({ url: path, storeUrl, stack: (e as Error).stack, time: new Date().toUTCString() }),
   })
 
-const postToFomoplayer = async ({ path, body, storeUrl, statusLabel, chunkSize }) => {
+const postToFomoplayer = async ({
+  path,
+  body,
+  storeUrl,
+  statusLabel,
+  chunkSize,
+}: {
+  path: string
+  body: unknown[]
+  storeUrl: string
+  statusLabel: string
+  chunkSize?: number
+}) => {
   const appUrl = await getAppUrl()
   try {
     const accessToken = await resolveAccessToken(appUrl)
@@ -80,7 +102,7 @@ const postToFomoplayer = async ({ path, body, storeUrl, statusLabel, chunkSize }
 
     const chunks = chunkSize ? R.splitEvery(chunkSize, body) : [body]
     for (let i = 0; i < chunks.length; i += 1) {
-      await setStatus(statusLabel, parseInt((i / chunks.length) * 100, 10))
+      await setStatus(statusLabel, parseInt(String((i / chunks.length) * 100), 10))
       const response = await fetch(`${appUrl}${path}`, {
         method: 'POST',
         headers: {
@@ -101,7 +123,7 @@ const postToFomoplayer = async ({ path, body, storeUrl, statusLabel, chunkSize }
   }
 }
 
-const sendTracks = (storeUrl, type, tracks) =>
+const sendTracks = (storeUrl: string, type: string, tracks: unknown[]) =>
   postToFomoplayer({
     path: `/api/me/${type}`,
     body: tracks,
@@ -110,7 +132,7 @@ const sendTracks = (storeUrl, type, tracks) =>
     chunkSize: 100,
   })
 
-const sendArtists = (storeUrl, artists) =>
+const sendArtists = (storeUrl: string, artists: unknown[]) =>
   postToFomoplayer({
     path: `/api/me/follows/artists`,
     body: artists,
@@ -118,7 +140,7 @@ const sendArtists = (storeUrl, artists) =>
     statusLabel: 'Sending artists',
   })
 
-const sendLabels = (storeUrl, labels) =>
+const sendLabels = (storeUrl: string, labels: unknown[]) =>
   postToFomoplayer({
     path: `/api/me/follows/labels`,
     body: labels,
@@ -126,13 +148,13 @@ const sendLabels = (storeUrl, labels) =>
     statusLabel: 'Sending labels',
   })
 
-let bandcampTracksCache = []
+let bandcampTracksCache: unknown[] = []
 let currentBandcampReleaseIndex = 0
-let bandcampReleases = []
-let bandcampTabId
-let beatportTracksCache = []
+let bandcampReleases: BandcampFeedRelease[] = []
+let bandcampTabId: number | undefined
+let beatportTracksCache: unknown[] = []
 
-const ingestBandcampFeedReleases = async ({ data, done }) => {
+const ingestBandcampFeedReleases = async ({ data, done }: { data: BandcampFeedRelease[]; done: boolean }) => {
   bandcampReleases = bandcampReleases.concat(data)
   if (done) await fetchNextBandcampItem()
 }
@@ -142,7 +164,8 @@ const ingestBandcampFeedReleases = async ({ data, done }) => {
 // the worker fetch produces a typed error in the popup but no way to
 // inspect what Bandcamp actually returned — which is the only useful
 // signal when the endpoint silently changes shape on us.
-const fetchJsonForLogging = async (response, label) => {
+// Bandcamp's JSON is untrusted and read defensively by the caller.
+const fetchJsonForLogging = async (response: Response, label: string): Promise<any> => {
   const contentType = response.headers.get('content-type')
   const rawBody = await response.text()
   try {
@@ -216,7 +239,7 @@ const scrapeFeedFromWorker = async ({ pageCount = 5 } = {}) => {
       // redirect carries the username we need.
       'https://bandcamp.com/login',
     ]
-    const probeReports = []
+    const probeReports: Record<string, unknown>[] = []
     for (const candidateUrl of dashboardCandidates) {
       try {
         const candidateResponse = await fetch(candidateUrl, { credentials: 'include' })
@@ -240,7 +263,7 @@ const scrapeFeedFromWorker = async ({ pageCount = 5 } = {}) => {
           break
         }
       } catch (e) {
-        const report = { url: candidateUrl, error: (e && e.message) || String(e) }
+        const report = { url: candidateUrl, error: (e && (e as Error).message) || String(e) }
         probeReports.push(report)
         console.warn('[bandcamp:scrape-feed] username probe threw:', report)
       }
@@ -268,7 +291,7 @@ const scrapeFeedFromWorker = async ({ pageCount = 5 } = {}) => {
     throw new Error(`${panelUrl} (followed-artists panel) failed: ${panelResponse.status}`)
   }
   const panelHtml = await panelResponse.text()
-  let panelReleases
+  let panelReleases: BandcampFeedRelease[]
   try {
     panelReleases = parseFollowedArtistsPanel(panelHtml)
   } catch (e) {
@@ -302,7 +325,7 @@ const scrapeFeedFromWorker = async ({ pageCount = 5 } = {}) => {
     }
     const feed = await fetchJsonForLogging(feedResponse, `fan_dash_feed_updates page=${page}`)
     await setStatus('Fetching releases', Math.round((page / pageCount) * 100))
-    let parseResult
+    let parseResult: ReturnType<typeof parseFeedPage>
     try {
       parseResult = parseFeedPage(feed)
     } catch (e) {
@@ -326,7 +349,8 @@ const scrapeFeedFromWorker = async ({ pageCount = 5 } = {}) => {
     accumulated = mergeReleases(accumulated, fanDashPartition.kept)
     const newOnly = accumulated.slice(beforeMerge)
     await ingestBandcampFeedReleases({ data: newOnly, done: page === pageCount })
-    olderThan = parseResult.nextOlderThan
+    // TODO(types): `nextOlderThan` is undefined when the feed has no `oldest_story_date`; the next request then sends `older_than=undefined`.
+    olderThan = parseResult.nextOlderThan as number
   }
 }
 
@@ -356,16 +380,16 @@ const fetchBandcampReleaseInTab = async () => {
       type: 'tracks',
       store: 'bandcamp',
       data: { type: 'tracks', tracks: result },
-    })
+    } as WorkerMessage)
   } catch (e) {
-    await handleError({ message: 'Failed to scrape Bandcamp release in tab', stack: e?.stack || String(e) })
+    await handleError({ message: 'Failed to scrape Bandcamp release in tab', stack: (e as Error | undefined)?.stack || String(e) })
   }
 }
 
 const fetchNextBandcampItem = async () => {
   await setStatus(
     'Fetching tracks',
-    parseInt((currentBandcampReleaseIndex / bandcampReleases.length) * 100, 10),
+    parseInt(String((currentBandcampReleaseIndex / bandcampReleases.length) * 100), 10),
   )
   const itemUrl = bandcampReleases[currentBandcampReleaseIndex].item_url
   if (typeof bandcampTabId === 'number') {
@@ -379,7 +403,15 @@ const fetchNextBandcampItem = async () => {
   await fetchBandcampReleaseInTab()
 }
 
-const apiFetch = async (path, { method = 'GET', body, query, storeUrl } = {}) => {
+interface ApiFetchOptions {
+  method?: string
+  body?: unknown
+  query?: Record<string, unknown>
+  storeUrl?: string
+}
+
+// API responses are untyped JSON; callers read only the fields they need.
+const apiFetch = async (path: string, { method = 'GET', body, query, storeUrl }: ApiFetchOptions = {}): Promise<any> => {
   const appUrl = await getAppUrl()
   const accessToken = await resolveAccessToken(appUrl)
   if (!accessToken) throw new Error('Not authenticated')
@@ -407,7 +439,7 @@ const apiFetch = async (path, { method = 'GET', body, query, storeUrl } = {}) =>
   return contentType.includes('application/json') ? response.json() : response.text()
 }
 
-const ingestBandcampReleases = async (releases) => {
+const ingestBandcampReleases = async (releases: BandcampRelease[]) => {
   const transformed = bandcampReleasesTransform(releases)
   if (transformed.length === 0) return { tracks: [], mapping: {} }
   const result = await apiFetch('/api/me/tracks', {
@@ -419,9 +451,9 @@ const ingestBandcampReleases = async (releases) => {
   return { tracks: transformed, mapping: result?.mapping || {} }
 }
 
-const buildQueueItemsFromReleases = async (releases) => {
+const buildQueueItemsFromReleases = async (releases: BandcampRelease[]) => {
   const { mapping } = await ingestBandcampReleases(releases)
-  const items = []
+  const items: AudioTrack[] = []
   for (const release of releases) {
     const releaseUrl = release.url || release.item_url || ''
     const releaseTitle = release.current?.title || release.album_title || release.title || ''
@@ -471,7 +503,7 @@ const buildQueueItemsFromReleases = async (releases) => {
   return items
 }
 
-const reportTrackHeard = async (track) => {
+const reportTrackHeard = async (track: Pick<AudioTrack, 'fomoplayerTrackId'> | null | undefined) => {
   if (!track || !track.fomoplayerTrackId) return
   try {
     await apiFetch(`/api/me/tracks/${track.fomoplayerTrackId}`, {
@@ -479,16 +511,24 @@ const reportTrackHeard = async (track) => {
       body: { heard: true },
     })
   } catch (e) {
-    console.warn('Failed to mark track heard', e?.message)
+    console.warn('Failed to mark track heard', (e as Error | undefined)?.message)
   }
 }
 
-const getUserCarts = () => apiFetch('/api/me/carts')
+interface FomoCart {
+  id: number
+  name: string
+  deleted?: boolean
+  isPurchased?: boolean
+  [key: string]: unknown
+}
 
-const updateCartContents = (cartId, operations) =>
+const getUserCarts = (): Promise<FomoCart[]> => apiFetch('/api/me/carts')
+
+const updateCartContents = (cartId: number, operations: unknown[]) =>
   apiFetch(`/api/me/carts/${cartId}/tracks`, { method: 'PATCH', body: operations })
 
-const createUserCart = (name) => apiFetch('/api/me/carts', { method: 'POST', body: { name } })
+const createUserCart = (name: string) => apiFetch('/api/me/carts', { method: 'POST', body: { name } })
 
 const findOrCreateWishlistCart = async () => {
   const carts = await getUserCarts()
@@ -497,7 +537,7 @@ const findOrCreateWishlistCart = async () => {
   return createUserCart('Bandcamp wishlist')
 }
 
-const reconcileWishlistCart = async (wishlistReleases) => {
+const reconcileWishlistCart = async (wishlistReleases: BandcampRelease[]) => {
   const { mapping } = await ingestBandcampReleases(wishlistReleases)
   const wishlistTrackIds = [...new Set(Object.values(mapping).filter(Boolean))]
   const cart = await findOrCreateWishlistCart()
@@ -506,7 +546,38 @@ const reconcileWishlistCart = async (wishlistReleases) => {
   return { cartId: cart.id, addedCount: added, removedCount: removed }
 }
 
-const handleMessage = async (message) => {
+// Messages from the popup, content scripts and audio host; which fields are present depends on `type`.
+interface WorkerMessage {
+  type: string
+  url: string
+  releases?: BandcampRelease[]
+  playNow?: boolean
+  startIndex?: number
+  autoplay?: boolean
+  track?: Pick<AudioTrack, 'fomoplayerTrackId'>
+  ids?: unknown
+  name: string
+  cartId: number
+  trackIds?: (number | string)[]
+  pageCount?: number
+  store: string
+  fomoplayerCartId: number
+  text: string
+  progress: number
+  done?: boolean
+  // Scraped store payloads (tracks, artists, labels); shape depends on `type` and `store`.
+  data: any
+  // `error` messages
+  message?: string
+  stack?: string
+  // `auth-callback` messages
+  code?: string
+  state: string
+  error?: string
+  [key: string]: unknown
+}
+
+const handleMessage = async (message: WorkerMessage): Promise<unknown> => {
   if (message.type && message.type.startsWith('audio:')) {
     if (hasOwnDocument()) {
       // Firefox background page hosts audio-player; that handler responds.
@@ -534,7 +605,7 @@ const handleMessage = async (message) => {
       const html = await response.text()
       return { ok: true, html }
     } catch (e) {
-      return { ok: false, error: e?.message || 'fetch failed' }
+      return { ok: false, error: (e as Error | undefined)?.message || 'fetch failed' }
     }
   }
   if (message.type === 'bandcamp:enqueue' || message.type === 'bandcamp:set-queue') {
@@ -571,10 +642,10 @@ const handleMessage = async (message) => {
       })
       return { ok: true, lookup: result?.lookup || {} }
     } catch (e) {
-      if (/Not authenticated/.test(e?.message || '')) {
+      if (/Not authenticated/.test((e as Error | undefined)?.message || '')) {
         return { ok: true, lookup: {} }
       }
-      return { ok: false, error: e?.message || 'Heard lookup failed' }
+      return { ok: false, error: (e as Error | undefined)?.message || 'Heard lookup failed' }
     }
   }
   if (message.type === 'bandcamp:get-carts') {
@@ -597,7 +668,7 @@ const handleMessage = async (message) => {
             .filter((id) => requestedIds.has(id))
           return { ...cart, containsTrackIds }
         } catch (e) {
-          console.warn('Failed to fetch cart detail', cart?.id, e?.message)
+          console.warn('Failed to fetch cart detail', cart?.id, (e as Error | undefined)?.message)
           return { ...cart, containsTrackIds: [] }
         }
       }),
@@ -631,8 +702,8 @@ const handleMessage = async (message) => {
       await scrapeFeedFromWorker({ pageCount: message.pageCount || 5 })
       return { ok: true }
     } catch (e) {
-      await handleError({ message: e?.message || 'Bandcamp feed sync failed', stack: e?.stack || String(e) })
-      return { ok: false, error: e?.message }
+      await handleError({ message: (e as Error | undefined)?.message || 'Bandcamp feed sync failed', stack: (e as Error | undefined)?.stack || String(e) })
+      return { ok: false, error: (e as Error | undefined)?.message }
     }
   }
   if (message.type === 'cart-push:list-fomo-carts') {
@@ -643,7 +714,7 @@ const handleMessage = async (message) => {
       const filtered = carts.filter((c) => !c.deleted && !c.isPurchased)
       return { ok: true, carts: filtered }
     } catch (e) {
-      return { ok: false, error: e?.message || 'Failed to list carts' }
+      return { ok: false, error: (e as Error | undefined)?.message || 'Failed to list carts' }
     }
   }
   if (message.type === 'cart-push:start') {
@@ -665,7 +736,7 @@ const handleMessage = async (message) => {
       }
       return { ok: false, error: `Unknown store: ${store}` }
     } catch (e) {
-      return { ok: false, error: e?.message || 'Cart-push start failed' }
+      return { ok: false, error: (e as Error | undefined)?.message || 'Cart-push start failed' }
     }
   }
   if (message.type === 'cart-push:open-next-batch') {
@@ -734,7 +805,7 @@ const handleMessage = async (message) => {
       await startExtensionLogin(appUrl)
     } catch (e) {
       console.warn('Extension login could not be started', e)
-      broadcast({ type: 'login', success: false, error: e?.message })
+      broadcast({ type: 'login', success: false, error: (e as Error | undefined)?.message })
     }
   } else if (message.type === 'auth-callback') {
     try {
@@ -743,7 +814,7 @@ const handleMessage = async (message) => {
       broadcast({ type: 'login', success: true })
     } catch (e) {
       console.warn('Extension login failed', e)
-      broadcast({ type: 'login', success: false, error: e?.message })
+      broadcast({ type: 'login', success: false, error: (e as Error | undefined)?.message })
     }
   }
 }
@@ -753,7 +824,7 @@ const handleMessage = async (message) => {
 // publishes its state via runtime.sendMessage, so we relay state pushes to
 // every bandcamp tab via tabs.sendMessage so the in-page player UI repaints
 // on timeupdate, queue mutations, seek, and track-change.
-const relayAudioStateToBandcampTabs = async (message) => {
+const relayAudioStateToBandcampTabs = async (message: unknown) => {
   try {
     const tabs = await browser.tabs.query({ url: 'https://*.bandcamp.com/*' })
     await Promise.all(
@@ -766,7 +837,8 @@ const relayAudioStateToBandcampTabs = async (message) => {
   } catch (_) {}
 }
 
-browser.runtime.onMessage.addListener((message, _sender, sendResponse) => {
+browser.runtime.onMessage.addListener(((rawMessage: unknown, _sender, sendResponse) => {
+  const message = rawMessage as WorkerMessage | undefined
   // The audio host emits `audio:state` broadcasts; relay them out to
   // content scripts (which can't receive runtime.sendMessage) and stop —
   // they aren't request/response.
@@ -781,7 +853,7 @@ browser.runtime.onMessage.addListener((message, _sender, sendResponse) => {
     return false
   }
   Promise.resolve()
-    .then(() => handleMessage(message))
+    .then(() => handleMessage(message as WorkerMessage))
     .then((result) => {
       if (result === undefined) return sendResponse({ ok: true })
       if (result && typeof result === 'object' && 'ok' in result) return sendResponse(result)
@@ -789,10 +861,10 @@ browser.runtime.onMessage.addListener((message, _sender, sendResponse) => {
     })
     .catch((e) => {
       console.error('Message handler failed', e)
-      sendResponse({ ok: false, error: e?.message })
+      sendResponse({ ok: false, error: (e as Error | undefined)?.message })
     })
   return true
-})
+}) as Runtime.OnMessageListenerCallback) // the typings insist on `true`, but returning `false` is how a listener declines
 
 const onServiceWorkerStart = async () => {
   const stored = await browser.storage.local.get([
@@ -800,7 +872,7 @@ const onServiceWorkerStart = async () => {
     'appUrl',
     BANDCAMP_BATCH_SIZE_KEY,
   ])
-  const updates = {
+  const updates: Record<string, unknown> = {
     enabledStores: stored.enabledStores || { beatport: true, bandcamp: true },
     appUrl: stored.appUrl || DEFAULT_APP_URL,
   }

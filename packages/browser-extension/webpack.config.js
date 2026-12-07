@@ -60,13 +60,13 @@ const isPlainObject = (value) =>
 const options = {
   mode: nodeEnv === 'development' ? 'development' : 'production',
   entry: {
-    popup: path.join(__dirname, 'src', 'js', 'popup.js'),
-    options: path.join(__dirname, 'src', 'js', 'options.js'),
-    background: path.join(__dirname, 'src', 'js', 'service_worker.js'),
-    'auth-callback': path.join(__dirname, 'src', 'js', 'auth-callback.js'),
-    'audio-player': path.join(__dirname, 'src', 'js', 'audio-player.js'),
-    'content-beatport': path.join(__dirname, 'src', 'js', 'content', 'beatport.js'),
-    'content-bandcamp': path.join(__dirname, 'src', 'js', 'content', 'bandcamp.js'),
+    popup: path.join(__dirname, 'src', 'js', 'popup.ts'),
+    options: path.join(__dirname, 'src', 'js', 'options.ts'),
+    background: path.join(__dirname, 'src', 'js', 'service_worker.ts'),
+    'auth-callback': path.join(__dirname, 'src', 'js', 'auth-callback.ts'),
+    'audio-player': path.join(__dirname, 'src', 'js', 'audio-player.ts'),
+    'content-beatport': path.join(__dirname, 'src', 'js', 'content', 'beatport.ts'),
+    'content-bandcamp': path.join(__dirname, 'src', 'js', 'content', 'bandcamp.ts'),
   },
   output: {
     path: path.join(__dirname, 'build', browser),

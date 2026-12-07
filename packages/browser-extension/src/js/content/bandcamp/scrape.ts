@@ -1,4 +1,5 @@
 import browser from '../../browser'
+import type { BandcampRelease } from './types'
 // Helpers for extracting bandcamp release / track data from the page.
 //
 // Modern bandcamp pages serialize the full release payload (trackinfo,
@@ -9,7 +10,7 @@ import browser from '../../browser'
 const BRIDGE_EVENT = 'fomoplayer:bandcamp:bridge-result'
 const BRIDGE_REQUEST = 'fomoplayer:bandcamp:bridge-request'
 
-const readTralbumFromDom = () => {
+const readTralbumFromDom = (): BandcampRelease | null => {
   // Pages that aren't release pages (/music, fan pages, etc.) still carry a
   // `data-tralbum` attribute, but it's a stub like `{"url": "..."}` without
   // `trackinfo`. Those should resolve to null so callers don't try to act
@@ -27,7 +28,7 @@ const readTralbumFromDom = () => {
   }
 }
 
-const enrichWithBandData = (script, tralbum) => {
+const enrichWithBandData = (script: Element, tralbum: BandcampRelease): BandcampRelease => {
   // The legacy `window.TralbumData` exposed `artist` and `current.band_id`;
   // when reading from the data-attribute we sometimes need to back-fill
   // these from the sibling `data-band` payload on the same script tag.
@@ -54,14 +55,14 @@ const enrichWithBandData = (script, tralbum) => {
 // artist. Label accounts carry an `/artists` roster link, but many labels run
 // on plain band accounts — so we also treat a page as a label when its page
 // data has is_label=true or its discography lists 2+ distinct artists.
-const getPageMeta = (doc) => {
+const getPageMeta = (doc: Document): { pageType: 'label' | 'artist'; pageName: string | null } => {
   const siteName = doc.querySelector('[property="og:site_name"]')
   const nameFromTitle = doc.title && doc.title.split(' | ')[1]
   const pageName = (siteName && siteName.getAttribute('content')) || nameFromTitle || null
   const blob = doc.getElementById('pagedata')?.getAttribute('data-blob')
   const distinctOverrideArtists = new Set(
     Array.from(doc.querySelectorAll('#music-grid .artist-override'))
-      .map((el) => el.textContent.trim().toLowerCase())
+      .map((el) => (el.textContent as string).trim().toLowerCase())
       .filter(Boolean),
   ).size
   const isLabel =
@@ -71,7 +72,7 @@ const getPageMeta = (doc) => {
   return { pageType: isLabel ? 'label' : 'artist', pageName }
 }
 
-const withPageMeta = (doc, tralbum) => (tralbum ? { ...tralbum, ...getPageMeta(doc) } : tralbum)
+const withPageMeta = (doc: Document, tralbum: BandcampRelease | null) => (tralbum ? { ...tralbum, ...getPageMeta(doc) } : tralbum)
 
 let bridgeInstalled = false
 
@@ -103,14 +104,15 @@ const installBridge = () => {
 }
 
 let bridgeId = 0
-const askBridge = (kind) =>
-  new Promise((resolve) => {
+const askBridge = (kind: string) =>
+  new Promise<BandcampRelease | null>((resolve) => {
     installBridge()
     const id = ++bridgeId
-    const handler = (event) => {
-      if (event?.detail?.id !== id) return
+    const handler = (event: Event) => {
+      const detail = (event as CustomEvent<{ id?: number; payload?: BandcampRelease | null }>).detail
+      if (detail?.id !== id) return
       window.removeEventListener(BRIDGE_EVENT, handler)
-      resolve(event.detail.payload)
+      resolve(detail.payload as BandcampRelease | null)
     }
     window.addEventListener(BRIDGE_EVENT, handler)
     window.dispatchEvent(new CustomEvent(BRIDGE_REQUEST, { detail: { id, kind } }))
@@ -131,21 +133,22 @@ export const readTralbumData = async () => {
 // directly from the content script trips page-origin CORS, so we delegate
 // to the worker (which has *.bandcamp.com host permission) and parse the
 // returned HTML locally where DOMParser is available.
-const releaseFetchCache = new Map()
+const releaseFetchCache = new Map<string, Promise<BandcampRelease | null>>()
 
 // The worker's response wrapper preserves `{ ok, ... }` shapes verbatim and
 // wraps bare values as `{ ok: true, data: ... }`. Tolerate both shapes so
 // future wrapper changes can't silently break this path.
-const sendToWorker = (message) => browser.runtime.sendMessage(message).catch(() => null)
+const sendToWorker = (message: { type: string; [key: string]: unknown }) => browser.runtime.sendMessage(message).catch(() => null)
 
-export const fetchReleaseTralbum = async (relativeUrl) => {
+export const fetchReleaseTralbum = async (relativeUrl: string | null | undefined): Promise<BandcampRelease | null> => {
   if (!relativeUrl) return null
   const absolute = new URL(relativeUrl, location.origin).toString()
-  if (releaseFetchCache.has(absolute)) return releaseFetchCache.get(absolute)
+  if (releaseFetchCache.has(absolute)) return releaseFetchCache.get(absolute) as Promise<BandcampRelease | null>
   const promise = (async () => {
     try {
       const response = await sendToWorker({ type: 'bandcamp:fetch-html', url: absolute })
-      const html = response?.html || response?.data?.html
+      const html = (response as { html?: string; data?: { html?: string } } | null)?.html ||
+        (response as { data?: { html?: string } } | null)?.data?.html
       if (!html) return null
       const doc = new DOMParser().parseFromString(html, 'text/html')
       const script = doc.querySelector('script[data-tralbum]')
@@ -165,7 +168,7 @@ export const fetchReleaseTralbum = async (relativeUrl) => {
 // Single track filter — given a TralbumData and a track id from the page,
 // return a release-shaped object containing only that one trackinfo. Lets
 // us re-use bandcampReleasesTransform for a per-track add-to-cart click.
-export const releaseWithSingleTrack = (release, trackId) => {
+export const releaseWithSingleTrack = (release: BandcampRelease | null | undefined, trackId: number | string) => {
   if (!release || !Array.isArray(release.trackinfo)) return null
   const filtered = release.trackinfo.filter((t) => String(t.id) === String(trackId))
   if (filtered.length === 0) return null

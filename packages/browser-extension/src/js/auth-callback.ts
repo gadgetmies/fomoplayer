@@ -5,8 +5,8 @@ const params = new URLSearchParams(window.location.search)
 const code = params.get('code')
 const state = params.get('state')
 const error = params.get('error')
-const heading = document.getElementById('auth-callback-heading')
-const message = document.getElementById('auth-callback-message')
+const heading = document.getElementById('auth-callback-heading') as HTMLElement
+const message = document.getElementById('auth-callback-message') as HTMLElement
 
 const finish = async () => {
   try {
@@ -32,7 +32,7 @@ const finish = async () => {
     setTimeout(() => window.close(), 500)
   } catch (e) {
     heading.textContent = 'Sign-in failed'
-    message.textContent = e?.message || String(e)
+    message.textContent = (e as Error | undefined)?.message || String(e)
   }
 }
 

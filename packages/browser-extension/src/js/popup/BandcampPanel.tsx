@@ -1,13 +1,15 @@
 import React from 'react'
 import browser from '../browser'
-import CartPushSection from './cart-push/CartPushSection.jsx'
+import CartPushSection from './cart-push/CartPushSection'
+import type { StorePanelProps } from './types'
 
 const getActiveTab = async () => {
   const [tab] = await browser.tabs.query({ active: true, currentWindow: true })
   return tab
 }
 
-const sendToActiveContent = async (message) => {
+// What the content script answers is not modelled here; callers read only the fields they need.
+const sendToActiveContent = async (message: { type: string; [key: string]: unknown }): Promise<any> => {
   const tab = await getActiveTab()
   if (!tab || typeof tab.id !== 'number') return null
   try {
@@ -32,8 +34,13 @@ const readTralbumDataFromActive = async () => {
   }
 }
 
-export default class BandcampPanel extends React.Component {
-  constructor(props) {
+interface BandcampPanelState {
+  loggedIn: boolean
+  hasPlayables: boolean
+}
+
+export default class BandcampPanel extends React.Component<StorePanelProps, BandcampPanelState> {
+  constructor(props: StorePanelProps) {
     super(props)
     this.state = { loggedIn: false, hasPlayables: false }
   }
@@ -63,7 +70,7 @@ export default class BandcampPanel extends React.Component {
       browser.runtime.sendMessage({
         type: 'error',
         message: 'Sending tracks from current Bandcamp page failed!',
-        stack: e?.stack || String(e),
+        stack: (e as Error | undefined)?.stack || String(e),
       })
       this.props.setRunning(false)
     }
@@ -77,7 +84,7 @@ export default class BandcampPanel extends React.Component {
       browser.runtime.sendMessage({
         type: 'error',
         message: 'Sending tracks from Bandcamp feed failed!',
-        stack: e?.stack || String(e),
+        stack: (e as Error | undefined)?.stack || String(e),
       })
       this.props.setRunning(false)
     }
@@ -92,7 +99,7 @@ export default class BandcampPanel extends React.Component {
       browser.runtime.sendMessage({
         type: 'error',
         message: 'Bandcamp wishlist sync failed',
-        stack: e?.stack || String(e),
+        stack: (e as Error | undefined)?.stack || String(e),
       })
     } finally {
       this.props.setRunning(false)

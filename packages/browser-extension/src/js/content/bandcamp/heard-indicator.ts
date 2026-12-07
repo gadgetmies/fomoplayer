@@ -32,10 +32,13 @@ export const renderHeardIndicator = () => {
   return host
 }
 
-export const hasHeardIndicator = (container) =>
+export const hasHeardIndicator = (container: Element | null | undefined) =>
   Boolean(container && container.querySelector(`[${INDICATOR_ATTR}]`))
 
-export const paintHeardIndicators = (containersByBandcampId, lookup) => {
+export const paintHeardIndicators = (
+  containersByBandcampId: Map<string, Element>,
+  lookup: Record<string, { heard?: boolean } | undefined> | null | undefined,
+) => {
   for (const [bandcampId, container] of containersByBandcampId.entries()) {
     if (!container || !container.isConnected) continue
     if (hasHeardIndicator(container)) continue

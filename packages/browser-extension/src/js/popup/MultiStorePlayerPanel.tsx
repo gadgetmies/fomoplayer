@@ -1,8 +1,10 @@
 import React from 'react'
 import browser from '../browser'
 
-export default class MultiStorePlayerPanel extends React.Component {
-  constructor(props) {
+import type { StorePanelProps } from './types'
+
+export default class MultiStorePlayerPanel extends React.Component<StorePanelProps> {
+  constructor(props: StorePanelProps) {
     super(props)
   }
 

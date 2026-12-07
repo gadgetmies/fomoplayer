@@ -1,7 +1,7 @@
 // Bandcamp content script. Runs on https://*.bandcamp.com/* and is
 // responsible for:
 //  - serving scrape requests from the popup/worker (legacy path used by
-//    sync features in src/js/popup/BandcampPanel.jsx),
+//    sync features in src/js/popup/BandcampPanel.tsx),
 //  - bootstrapping the embedded Fomo Player player UI and per-track buttons,
 //  - triggering wishlist sync when the user is viewing their wishlist.
 import '../sentry'
@@ -11,12 +11,13 @@ import { installInjections, removeInjections } from './bandcamp/inject'
 import { install as installHideNativePlay } from './bandcamp/hide-native-play'
 import { collectWishlistReleases, isOnWishlist } from './bandcamp/wishlist'
 
-const reportError = (message, error) =>
+const reportError = (message: string, error: unknown) =>
   browser.runtime
-    .sendMessage({ type: 'error', message, stack: error?.stack || String(error) })
+    .sendMessage({ type: 'error', message, stack: (error as Error | undefined)?.stack || String(error) })
     .catch(() => {})
 
-const sendToWorker = (message) => browser.runtime.sendMessage(message).catch(() => null)
+// What the worker answers is not modelled; callers read only the fields they need.
+const sendToWorker = (message: { type: string; [key: string]: unknown }): Promise<any> => browser.runtime.sendMessage(message).catch(() => null)
 
 // Bandcamp's hydrated menubar exposes a "Log in" link
 // (`a[href*="/login?from=menubar"]`) only when no fan is signed in. The
@@ -48,7 +49,13 @@ const syncWishlistFromPage = async () => {
   return sendToWorker({ type: 'bandcamp:wishlist-sync', releases })
 }
 
-browser.runtime.onMessage.addListener(async (message) => {
+interface ContentMessage {
+  type?: string
+  pageCount?: number
+}
+
+browser.runtime.onMessage.addListener(async (rawMessage: unknown) => {
+  const message = rawMessage as ContentMessage | undefined
   try {
     switch (message?.type) {
       case 'bandcamp:probe':
@@ -68,7 +75,7 @@ browser.runtime.onMessage.addListener(async (message) => {
     }
   } catch (e) {
     await reportError(`Bandcamp content script failed: ${message?.type}`, e)
-    return { ok: false, error: e?.message }
+    return { ok: false, error: (e as Error | undefined)?.message }
   }
 })
 
@@ -88,10 +95,11 @@ const refreshAuthVisibility = async () => {
 }
 
 ;(async () => {
-  installHideNativePlay().catch((e) => reportError('Bandcamp hide-native-play install failed', e))
+  installHideNativePlay().catch((e: unknown) => reportError('Bandcamp hide-native-play install failed', e))
   await refreshAuthVisibility()
   // Re-check when the worker reports a login or when storage tokens change.
-  browser.runtime.onMessage.addListener((message) => {
+  browser.runtime.onMessage.addListener((rawMessage: unknown) => {
+    const message = rawMessage as ContentMessage | undefined
     if (message?.type === 'login' || message?.type === 'logout' || message?.type === 'refresh') {
       refreshAuthVisibility()
     }

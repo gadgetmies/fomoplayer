@@ -3,23 +3,38 @@
 // monochrome typography. Mirrors the spirit of the frontend
 // CartDropDownButton component without dragging React onto bandcamp.com.
 //
-// Sole consumer: ./inject.js (release-title, per-track, discography call
+// Sole consumer: ./inject.ts (release-title, per-track, discography call
 // sites). Item 009's "remove from cart" rows will reuse `setRowState` and
 // the `pending` re-entry guard below — only the worker message and the
 // success microcopy differ for that path.
 import browser from '../../browser'
 import { SPINNER_CSS, spinnerHTML } from './spinner'
 import { colors } from 'fomoplayer_shared/theme'
+import type { BandcampRelease } from './types'
 
-const sendToWorker = (message) => browser.runtime.sendMessage(message).catch(() => null)
+// The worker's answers are not modelled; only the fields read below are named.
+interface WorkerResponse {
+  ok?: boolean
+  error?: string
+  addedTrackIds?: (number | string)[]
+  carts?: { id: number | string; name: string; containsTrackIds?: (number | string)[] }[]
+  cart?: { id?: number | string }
+  [key: string]: unknown
+}
+
+const sendToWorker = (message: { type: string; [key: string]: unknown }): Promise<WorkerResponse | null | undefined> =>
+  browser.runtime.sendMessage(message).catch(() => null) as Promise<WorkerResponse | null | undefined>
 
 const REQUEST_TIMEOUT_MS = 15000
 const SUCCESS_HOLD_MS = 900
 
-const withTimeout = (promise, ms = REQUEST_TIMEOUT_MS) =>
+const withTimeout = (
+  promise: Promise<WorkerResponse | null | undefined>,
+  ms = REQUEST_TIMEOUT_MS,
+): Promise<WorkerResponse | null | undefined> =>
   Promise.race([
     promise,
-    new Promise((resolve) => setTimeout(() => resolve({ ok: false, error: 'Request timed out' }), ms)),
+    new Promise<WorkerResponse>((resolve) => setTimeout(() => resolve({ ok: false, error: 'Request timed out' }), ms)),
   ])
 
 const STYLE = `
@@ -76,7 +91,7 @@ const MINUS_ICON = '<svg viewBox="0 0 16 16"><path d="M3 8 h10" stroke="currentC
 const CHECK_ICON = '<svg viewBox="0 0 16 16"><path d="M3 8 l4 4 l6 -8" stroke="currentColor" stroke-width="2" fill="none" stroke-linecap="round" stroke-linejoin="round"/></svg>'
 const WARN_ICON = '<svg viewBox="0 0 16 16"><path d="M8 2 L15 14 H1 Z M8 6 v4 M8 12 v0.5" stroke="currentColor" stroke-width="1.4" fill="none" stroke-linecap="round" stroke-linejoin="round"/></svg>'
 
-let openHost = null
+let openHost: HTMLElement | null = null
 
 const closeOpen = () => {
   if (openHost && openHost.shadowRoot) {
@@ -92,7 +107,22 @@ document.addEventListener('click', (e) => {
   closeOpen()
 })
 
-export const renderCartButton = ({ getReleases, label = 'Add to Fomo', iconOnly = false }) => {
+type ContainsTrackIds = (number | string)[]
+
+// A cart row of the popup: a div that carries its own cart membership and state setters.
+interface CartRow extends HTMLDivElement {
+  containsTrackIds: ContainsTrackIds
+  setRowState: (state: string, errorText?: string) => void
+  setMembership: (trackIds: unknown) => void
+}
+
+interface CartButtonOptions {
+  getReleases: () => BandcampRelease[] | Promise<BandcampRelease[]>
+  label?: string
+  iconOnly?: boolean
+}
+
+export const renderCartButton = ({ getReleases, label = 'Add to Fomo', iconOnly = false }: CartButtonOptions) => {
   const host = document.createElement('span')
   const shadow = host.attachShadow({ mode: 'open' })
   const titleAttr = iconOnly ? ` title="${label.replace(/"/g, '&quot;')}"` : ''
@@ -112,37 +142,47 @@ export const renderCartButton = ({ getReleases, label = 'Add to Fomo', iconOnly 
     </div>
   `
 
-  const popup = shadow.querySelector('[data-popup]')
-  const list = shadow.querySelector('[data-list]')
-  const newInput = shadow.querySelector('[data-new]')
-  const createBtn = shadow.querySelector('[data-create]')
-  const newRow = shadow.querySelector('.new')
-  const statusBox = shadow.querySelector('[data-status]')
+  const popup = shadow.querySelector('[data-popup]') as HTMLElement
+  const list = shadow.querySelector('[data-list]') as HTMLElement
+  const newInput = shadow.querySelector('[data-new]') as HTMLInputElement
+  const createBtn = shadow.querySelector('[data-create]') as HTMLButtonElement
+  const newRow = shadow.querySelector('.new') as HTMLElement
+  const statusBox = shadow.querySelector('[data-status]') as HTMLElement
 
   // Re-entry guard for in-flight cart requests. Cart rows key by cart id;
   // the create-and-add control keys by '__create__'. Item 009's remove
   // path will reuse this Set with the same cart-id keys.
-  const pending = new Set()
+  const pending = new Set<number | string>()
 
-  const setStatus = (text, type = 'status') => {
+  const setStatus = (text: string, type = 'status') => {
     statusBox.innerHTML = text ? `<div class="${type}">${text}</div>` : ''
     if (text) setTimeout(() => (statusBox.innerHTML = ''), 4000)
   }
 
-  const makeRow = ({ cartId, name, containsTrackIds = [], spinnerColor = '#0687f5' }) => {
-    const row = document.createElement('div')
+  const makeRow = ({
+    cartId,
+    name,
+    containsTrackIds = [],
+    spinnerColor = '#0687f5',
+  }: {
+    cartId: number
+    name: string
+    containsTrackIds?: unknown
+    spinnerColor?: string
+  }) => {
+    const row = document.createElement('div') as CartRow
     row.className = 'row'
     row.dataset.cartId = String(cartId)
     row.dataset.state = 'idle'
-    row.containsTrackIds = Array.isArray(containsTrackIds) ? containsTrackIds.slice() : []
+    row.containsTrackIds = Array.isArray(containsTrackIds) ? (containsTrackIds.slice() as ContainsTrackIds) : []
     row.dataset.membership = row.containsTrackIds.length > 0 ? 'in-cart' : 'not-in-cart'
     const initialIcon = row.containsTrackIds.length > 0 ? MINUS_ICON : PLUS_ICON
     row.innerHTML = `<span class="row-icon">${initialIcon}</span><span class="row-text">${escapeHtml(name)}</span>`
 
-    const iconEl = row.querySelector('.row-icon')
+    const iconEl = row.querySelector('.row-icon') as HTMLElement
     const textEl = row.querySelector('.row-text')
 
-    const renderError = (errorText) => {
+    const renderError = (errorText: string) => {
       let errorEl = row.querySelector('.row-error')
       if (errorText) {
         if (!errorEl) {
@@ -159,7 +199,7 @@ export const renderCartButton = ({ getReleases, label = 'Add to Fomo', iconOnly 
     const idleIconForMembership = () =>
       row.containsTrackIds.length > 0 ? MINUS_ICON : PLUS_ICON
 
-    row.setRowState = (state, errorText) => {
+    row.setRowState = (state: string, errorText?: string) => {
       row.dataset.state = state
       if (state === 'loading') iconEl.innerHTML = spinnerHTML(spinnerColor)
       else if (state === 'success') iconEl.innerHTML = CHECK_ICON
@@ -169,8 +209,8 @@ export const renderCartButton = ({ getReleases, label = 'Add to Fomo', iconOnly 
       void textEl
     }
 
-    row.setMembership = (trackIds) => {
-      row.containsTrackIds = Array.isArray(trackIds) ? trackIds.slice() : []
+    row.setMembership = (trackIds: unknown) => {
+      row.containsTrackIds = Array.isArray(trackIds) ? (trackIds.slice() as ContainsTrackIds) : []
       row.dataset.membership = row.containsTrackIds.length > 0 ? 'in-cart' : 'not-in-cart'
       if (row.dataset.state === 'idle') iconEl.innerHTML = idleIconForMembership()
     }
@@ -178,7 +218,7 @@ export const renderCartButton = ({ getReleases, label = 'Add to Fomo', iconOnly 
     return row
   }
 
-  const setCreateState = (state, errorText) => {
+  const setCreateState = (state: string, errorText?: string) => {
     if (state === 'loading') {
       createBtn.dataset.state = 'loading'
       createBtn.disabled = true
@@ -199,7 +239,7 @@ export const renderCartButton = ({ getReleases, label = 'Add to Fomo', iconOnly 
     renderCreateError(state === 'error' ? errorText || '' : '')
   }
 
-  const renderCreateError = (errorText) => {
+  const renderCreateError = (errorText: string) => {
     let errorEl = newRow.querySelector('.create-error')
     if (errorText) {
       if (!errorEl) {
@@ -213,7 +253,7 @@ export const renderCartButton = ({ getReleases, label = 'Add to Fomo', iconOnly 
     }
   }
 
-  const runAdd = async (row, cartId) => {
+  const runAdd = async (row: CartRow, cartId: number) => {
     if (pending.has(cartId)) return
     if (row.dataset.state === 'error') row.setRowState('idle')
     pending.add(cartId)
@@ -235,7 +275,7 @@ export const renderCartButton = ({ getReleases, label = 'Add to Fomo', iconOnly 
     }
   }
 
-  const runRemove = async (row, cartId) => {
+  const runRemove = async (row: CartRow, cartId: number) => {
     if (pending.has(cartId)) return
     if (row.dataset.state === 'error') row.setRowState('idle')
     pending.add(cartId)
@@ -261,7 +301,7 @@ export const renderCartButton = ({ getReleases, label = 'Add to Fomo', iconOnly 
 
   const loadCarts = async () => {
     list.innerHTML = '<div class="empty">Loading carts…</div>'
-    let releases = []
+    let releases: BandcampRelease[] = []
     try {
       releases = await getReleases()
     } catch (_) {
@@ -294,7 +334,7 @@ export const renderCartButton = ({ getReleases, label = 'Add to Fomo', iconOnly 
     }
   }
 
-  shadow.querySelector('[data-toggle]').addEventListener('click', async (e) => {
+  (shadow.querySelector('[data-toggle]') as HTMLElement).addEventListener('click', async (e) => {
     e.preventDefault()
     e.stopPropagation()
     if (openHost === host) {
@@ -353,5 +393,5 @@ export const renderCartButton = ({ getReleases, label = 'Add to Fomo', iconOnly 
   return host
 }
 
-const escapeHtml = (s) =>
-  String(s || '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]))
+const escapeHtml = (s: unknown) =>
+  String(s || '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' } as Record<string, string>)[c])

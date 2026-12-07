@@ -10,6 +10,8 @@ import './sentry'
 // an offscreen document loaded with this same bundle that has a real DOM.
 import browser from './browser'
 import { attachHeardReporting } from './heard-reporting'
+import type { AudioState, AudioTrack } from './audio-types'
+import type { Runtime } from 'webextension-polyfill'
 
 const STATE_KEY = 'bandcampAudioState'
 
@@ -17,7 +19,7 @@ const hasDocument = typeof document !== 'undefined' && Boolean(document?.body ||
 
 const audio = (() => {
   if (!hasDocument) return null
-  const existing = document.getElementById('fomoplayer-audio')
+  const existing = document.getElementById('fomoplayer-audio') as HTMLAudioElement | null
   if (existing) return existing
   const element = document.createElement('audio')
   element.id = 'fomoplayer-audio'
@@ -30,7 +32,7 @@ const audio = (() => {
   return element
 })()
 
-const state = {
+const state: AudioState = {
   queue: [],
   index: -1,
   playing: false,
@@ -47,7 +49,7 @@ const state = {
 // host runs in the background page and we can fan out directly.
 const tabsApiAvailable = () => Boolean(browser.tabs && typeof browser.tabs.query === 'function')
 
-const broadcastToBandcampTabs = async (message) => {
+const broadcastToBandcampTabs = async (message: { type: string; state: AudioState }) => {
   if (!tabsApiAvailable()) return
   try {
     const tabs = await browser.tabs.query({ url: 'https://*.bandcamp.com/*' })
@@ -76,7 +78,7 @@ const persist = async () => {
 const restore = async () => {
   try {
     const stored = await browser.storage.local.get([STATE_KEY])
-    const saved = stored?.[STATE_KEY]
+    const saved = stored?.[STATE_KEY] as AudioState | undefined
     if (saved && Array.isArray(saved.queue)) {
       Object.assign(state, saved, { playing: false, loading: false, error: null })
     }
@@ -97,7 +99,7 @@ const loadCurrent = async ({ resumePosition = false } = {}) => {
   audio.src = track.audioUrl
   if (resumePosition && state.position > 0) {
     try {
-      await new Promise((resolve) => {
+      await new Promise<void>((resolve) => {
         const onLoaded = () => {
           audio.removeEventListener('loadedmetadata', onLoaded)
           try {
@@ -122,13 +124,25 @@ const playCurrent = async () => {
     state.error = null
   } catch (e) {
     state.playing = false
-    state.error = e?.message || String(e)
+    state.error = (e as Error | undefined)?.message || String(e)
   }
   broadcast()
   await persist()
 }
 
-const setQueue = async ({ tracks, startIndex = 0, autoplay = true }) => {
+interface QueueMessage {
+  tracks: AudioTrack[]
+  startIndex?: number
+  autoplay?: boolean
+}
+
+interface EnqueueMessage {
+  tracks: AudioTrack[]
+  playIfIdle?: boolean
+  playNow?: boolean
+}
+
+const setQueue = async ({ tracks, startIndex = 0, autoplay = true }: QueueMessage) => {
   state.queue = tracks
   state.index = Math.max(0, Math.min(startIndex, tracks.length - 1))
   state.position = 0
@@ -141,7 +155,7 @@ const setQueue = async ({ tracks, startIndex = 0, autoplay = true }) => {
   }
 }
 
-const enqueue = async ({ tracks, playIfIdle = true, playNow = false }) => {
+const enqueue = async ({ tracks, playIfIdle = true, playNow = false }: EnqueueMessage) => {
   const insertAt = state.queue.length
   state.queue = state.queue.concat(tracks)
   if (playNow && tracks && tracks.length > 0) {
@@ -159,7 +173,7 @@ const enqueue = async ({ tracks, playIfIdle = true, playNow = false }) => {
   }
 }
 
-const playAt = async (index) => {
+const playAt = async (index: number) => {
   if (index < 0 || index >= state.queue.length) return
   state.index = index
   state.position = 0
@@ -196,14 +210,14 @@ const togglePlay = async () => {
   }
 }
 
-const seek = (positionSeconds) => {
+const seek = (positionSeconds: number) => {
   if (!audio) return
   try {
     audio.currentTime = Math.max(0, positionSeconds)
   } catch (_) {}
 }
 
-const removeAt = async (index) => {
+const removeAt = async (index: number) => {
   if (index < 0 || index >= state.queue.length) return
   state.queue.splice(index, 1)
   if (state.queue.length === 0) {
@@ -282,9 +296,16 @@ if (audio) {
   })
 }
 
-const messageHandlers = {
-  'audio:set-queue': (msg) => setQueue(msg),
-  'audio:enqueue': (msg) => enqueue(msg),
+interface AudioMessage extends Partial<QueueMessage>, Partial<EnqueueMessage> {
+  type: string
+  index: number
+  position: number
+  [AUDIO_FORWARD_FLAG]?: boolean
+}
+
+const messageHandlers: Record<string, (msg: AudioMessage) => unknown> = {
+  'audio:set-queue': (msg) => setQueue(msg as QueueMessage),
+  'audio:enqueue': (msg) => enqueue(msg as EnqueueMessage),
   'audio:play-at': (msg) => playAt(msg.index),
   'audio:toggle': () => togglePlay(),
   'audio:play': () => playCurrent(),
@@ -303,20 +324,21 @@ const isOffscreenContext =
   typeof window !== 'undefined' && /audio-player\.html$/.test(window.location?.pathname || '')
 
 if (audio) {
-  browser.runtime.onMessage.addListener((message, _sender, sendResponse) => {
+  browser.runtime.onMessage.addListener(((rawMessage: unknown, _sender, sendResponse) => {
+    const message = rawMessage as AudioMessage | undefined
     // In Chromium offscreen context: only handle forwarded messages so the
     // direct broadcast doesn't double-fire (the worker forwards it).
     // In Firefox / Safari background pages: handle direct broadcasts since
     // the worker bows out of audio:* messages there.
     if (isOffscreenContext && !message?.[AUDIO_FORWARD_FLAG]) return undefined
-    const handler = messageHandlers[message?.type]
+    const handler = messageHandlers[message?.type as string]
     if (!handler) return undefined
     Promise.resolve()
-      .then(() => handler(message))
+      .then(() => handler(message as AudioMessage))
       .then((result) => sendResponse(result || { ok: true }))
-      .catch((e) => sendResponse({ ok: false, error: e?.message }))
+      .catch((e: Error | undefined) => sendResponse({ ok: false, error: e?.message }))
     return true
-  })
+  }) as Runtime.OnMessageListenerCallback) // the typings insist on `true`, but returning `undefined` is how a listener declines
 
   ;(async () => {
     await restore()
@@ -324,5 +346,5 @@ if (audio) {
       await loadCurrent({ resumePosition: true })
     }
     broadcast()
-  })().catch((e) => console.warn('audio-player init failed', e))
+  })().catch((e: unknown) => console.warn('audio-player init failed', e))
 }

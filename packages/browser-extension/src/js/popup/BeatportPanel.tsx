@@ -1,13 +1,15 @@
 import React from 'react'
 import browser from '../browser'
-import CartPushSection from './cart-push/CartPushSection.jsx'
+import CartPushSection from './cart-push/CartPushSection'
+import type { StorePanelProps } from './types'
 
 const getActiveTabId = async () => {
   const [tab] = await browser.tabs.query({ active: true, currentWindow: true })
   return tab?.id
 }
 
-const sendToActiveContent = async (message) => {
+// What the content script answers is not modelled here; callers read only the fields they need.
+const sendToActiveContent = async (message: { type: string; [key: string]: unknown }): Promise<any> => {
   const tabId = await getActiveTabId()
   if (typeof tabId !== 'number') return null
   try {
@@ -24,7 +26,7 @@ const LOGIN_CACHE_TTL_MS = 60_000
 const readCachedLoggedIn = async () => {
   try {
     const stored = await browser.storage.local.get(LOGIN_CACHE_KEY)
-    const entry = stored?.[LOGIN_CACHE_KEY]
+    const entry = stored?.[LOGIN_CACHE_KEY] as { ts?: unknown; loggedIn?: unknown } | undefined
     if (!entry || typeof entry.ts !== 'number') return null
     if (Date.now() - entry.ts > LOGIN_CACHE_TTL_MS) return null
     return Boolean(entry.loggedIn)
@@ -33,8 +35,13 @@ const readCachedLoggedIn = async () => {
   }
 }
 
-export default class BeatportPanel extends React.Component {
-  constructor(props) {
+interface BeatportPanelState {
+  loggedIn: boolean
+  hasPlayables: boolean
+}
+
+export default class BeatportPanel extends React.Component<StorePanelProps, BeatportPanelState> {
+  constructor(props: StorePanelProps) {
     super(props)
     this.state = { loggedIn: false, hasPlayables: false }
   }
@@ -46,7 +53,7 @@ export default class BeatportPanel extends React.Component {
     if (probe) this.setState({ loggedIn: !!probe.loggedIn, hasPlayables: !!probe.hasPlayables })
   }
 
-  async withRunning(action) {
+  async withRunning(action: () => Promise<unknown>) {
     this.props.setRunning(true)
     try {
       await action()
@@ -54,7 +61,7 @@ export default class BeatportPanel extends React.Component {
       browser.runtime.sendMessage({
         type: 'error',
         message: 'Beatport panel action failed',
-        stack: e?.stack || String(e),
+        stack: (e as Error | undefined)?.stack || String(e),
       })
     }
   }

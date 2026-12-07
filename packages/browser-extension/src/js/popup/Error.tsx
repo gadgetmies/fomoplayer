@@ -2,8 +2,14 @@ import React from 'react'
 import newGithubIssueUrl from 'new-github-issue-url'
 import browser from '../browser'
 
-export default class Error extends React.Component {
-  constructor(props) {
+import type { ErrorMessage } from './types'
+
+interface ErrorProps {
+  error: ErrorMessage
+}
+
+export default class Error extends React.Component<ErrorProps> {
+  constructor(props: ErrorProps) {
     super(props)
 
     this.createIssue = this.createIssue.bind(this)
