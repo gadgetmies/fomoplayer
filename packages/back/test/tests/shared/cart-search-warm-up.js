@@ -7,7 +7,7 @@
 const assert = require('assert')
 const { test } = require('cascade-test')
 
-const { createCartSearchWarmer } = require('../../../routes/shared/cart-similarity')
+const { createCartSearchWarmer, hasDefaultCartSearchOptions } = require('../../../routes/shared/cart-similarity')
 const { NotFound } = require('../../../routes/shared/httpErrors')
 
 const CART_A = '41196143-6a17-4150-b5e3-e5de35766505'
@@ -50,6 +50,24 @@ const setup = ({ outcomes = [] } = {}) => {
 }
 
 test({
+  'the front end’s plain Find similar request has the default options': () => {
+    assert.strictEqual(hasDefaultCartSearchOptions({ onlyNew: 'true' }), true)
+    assert.strictEqual(hasDefaultCartSearchOptions({ onlyNew: 'true', addedSince: '', misses: '' }), true)
+    assert.strictEqual(hasDefaultCartSearchOptions({}), true)
+  },
+
+  'a search with changed options does not have the default options': () => {
+    for (const options of [
+      { onlyNew: 'false' },
+      { onlyNew: 'true', k: '3' },
+      { onlyNew: 'true', newArtistsOnly: 'true' },
+      { onlyNew: 'true', misses: '12,13' },
+      { onlyNew: 'true', addedSince: '2026-12-01' },
+    ]) {
+      assert.strictEqual(hasDefaultCartSearchOptions(options), false, JSON.stringify(options))
+    }
+  },
+
   'runs the cart search with the same query as Find similar': async () => {
     const { warm, calls, finishAll } = setup()
     warm(2, CART_A, { stores: STORES })

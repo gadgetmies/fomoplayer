@@ -30,6 +30,19 @@ const parseIdList = (value) =>
   )
 
 const parseBoolean = (value) => value === true || value === 'true' || value === '1'
+// Heard tracks are hidden unless onlyNew is turned off explicitly (they were always hidden before the option existed).
+const parseHideHeard = (onlyNew) => !(onlyNew === false || onlyNew === 'false' || onlyNew === '0')
+const isMissing = (value) => value === undefined || value === null || value === ''
+
+// True when the options are the ones a search gets by default: the groups chosen automatically, heard tracks hidden,
+// known artists shown, no "Not this" tracks and no added-since limit. The background search started on opening a cart
+// (warmCartSearch) runs with these.
+module.exports.hasDefaultCartSearchOptions = ({ k, newArtistsOnly, onlyNew, misses, addedSince } = {}) =>
+  isMissing(k) &&
+  !parseBoolean(newArtistsOnly) &&
+  parseHideHeard(onlyNew) &&
+  (isMissing(misses) || (Array.isArray(misses) && misses.length === 0)) &&
+  isMissing(addedSince)
 
 // Group label: the two artists that appear most often among the group's tracks.
 const groupName = (trackIds, detailsById) => {
@@ -78,6 +91,7 @@ const findCandidateTrackIds = async ({ cartId, queries, poolSize, query, stores,
  * @param {string} options.cartUuid
  * @param {number} [options.k] number of groups; defaults to the best-separated split
  * @param {boolean} [options.newArtistsOnly] hide tracks by followed or purchased artists
+ * @param {boolean|string} [options.onlyNew] hide heard tracks; on unless 'false' (heard tracks were always hidden)
  * @param {number[]|string} [options.misses] session "Not this" track ids; the search is pushed away from them
  * @param {number} [options.limit] results per group
  * @param {string} [options.query] the whole search query: its other terms (text, artist, label, …) filter the results
@@ -89,6 +103,7 @@ module.exports.searchSimilarToCart = async ({
   cartUuid,
   k,
   newArtistsOnly,
+  onlyNew,
   misses,
   limit,
   query = '',
@@ -173,13 +188,15 @@ module.exports.searchSimilarToCart = async ({
   })
 
   const showNewOnly = parseBoolean(newArtistsOnly)
+  const hideHeard = parseHideHeard(onlyNew)
   const excluded = { heard: 0, ignored: 0, purchased: 0, knownArtists: 0 }
   const visible = []
   for (const c of candidates) {
-    if (c.heard) excluded.heard++
+    const heard = hideHeard && c.heard
+    if (heard) excluded.heard++
     if (c.ignored) excluded.ignored++
     if (c.purchased) excluded.purchased++
-    if (c.heard || c.ignored || c.purchased) continue
+    if (heard || c.ignored || c.purchased) continue
     if (showNewOnly && (c.artist_followed || c.artist_purchased)) {
       excluded.knownArtists++
       continue

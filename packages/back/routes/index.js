@@ -46,8 +46,10 @@ router.get('/tracks/:id', ({ user: { id: userId }, params: { id } }, res) => {
   res.send(JSON.stringify({}))
 })
 
-// Track search, in the same envelope as the user's track lists: { tracks, page, meta }. Cart search (cart:~<uuid>)
-// options: k (number of groups), newArtistsOnly and misses (comma-separated "Not this" track ids of the session).
+// Track search, in the same envelope as the user's track lists: { tracks, page, meta }. onlyNew=true leaves heard
+// tracks out. Track similarity search (track:~<id>) also takes newArtistsOnly. Cart search (cart:~<uuid>) options:
+// k (number of groups), newArtistsOnly, onlyNew (on unless 'false') and misses (comma-separated "Not this" track ids
+// of the session).
 router.get('/tracks/', async (req, res) => {
   const {
     query: { q, store: stores },
