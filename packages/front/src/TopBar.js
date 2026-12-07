@@ -10,7 +10,7 @@ import GlobalSearchBar from './GlobalSearchBar'
 import DropDownButton from './DropDownButton'
 import { isMobile } from 'react-device-detect'
 import Popup from './Popup'
-import { searchTermsToString } from './searchTerms'
+import { searchTermsToQueryString, searchTermsToString } from './searchTerms'
 import { requestJSONwithCredentials } from './request-json-with-credentials'
 
 class TopBar extends Component {
@@ -20,7 +20,6 @@ class TopBar extends Component {
     this.state = {
       committedTerms: props.searchTerms || [],
       inputValue: '',
-      searchDebounce: undefined,
       supportMenuOpen: false,
       emailVerificationDismissed: localStorage.getItem('emailVerificationDismissed') === 'true',
       discoverMenuOpen: false,
@@ -34,15 +33,23 @@ class TopBar extends Component {
     this.setState({ emailVerificationDismissed: true })
   }
 
+  // The search typing starts after a pause. Its timer is not React state: Enter right after a change must cancel the
+  // timer that change started, before React has applied it, or the search runs twice (two history entries).
+  cancelPendingSearch() {
+    clearTimeout(this.searchDebounce)
+    this.searchDebounce = undefined
+  }
+
+  componentWillUnmount() {
+    this.cancelPendingSearch()
+  }
+
   // Called by SearchBar on every change (typing, commit, remove).
   // committedTerms — pills that have been fully committed
   // inputValue     — text currently being typed (not yet a pill)
   handleChange(committedTerms, inputValue) {
     this.setState({ committedTerms, inputValue })
-
-    if (this.state.searchDebounce) {
-      clearTimeout(this.state.searchDebounce)
-    }
+    this.cancelPendingSearch()
 
     const partialTerms = inputValue.trim() ? [{ type: 'text', value: inputValue.trim() }] : []
     const effectiveTerms = [...committedTerms, ...partialTerms]
@@ -52,19 +59,19 @@ class TopBar extends Component {
       return
     }
 
-    const timeout = setTimeout(async () => {
-      this.setState({ searchDebounce: undefined })
+    // The bar already shows the search on screen (a name filled in, a word typed and deleted again): nothing to search
+    const shownQuery = searchTermsToQueryString(this.props.searchTerms || [])
+    if (this.props.searchActive && searchTermsToQueryString(effectiveTerms) === shownQuery) return
+
+    this.searchDebounce = setTimeout(async () => {
+      this.searchDebounce = undefined
       await this.props.onSearch(effectiveTerms, { onlyNew: false })
     }, 1000)
-    this.setState({ searchDebounce: timeout })
   }
 
   // Called by SearchBar on Enter — triggers an immediate search.
   handleSearch(committedTerms, inputValue) {
-    if (this.state.searchDebounce) {
-      clearTimeout(this.state.searchDebounce)
-      this.setState({ searchDebounce: undefined })
-    }
+    this.cancelPendingSearch()
     const partialTerms = inputValue.trim() ? [{ type: 'text', value: inputValue.trim() }] : []
     const effectiveTerms = [...committedTerms, ...partialTerms]
     return this.props.onSearch(effectiveTerms, { onlyNew: false })
@@ -84,8 +91,8 @@ class TopBar extends Component {
   componentDidUpdate(prevProps) {
     // A reset (e.g. "Find similar" on a cart) replaces everything in the search bar, typed text included.
     if (prevProps.searchBarResetCount !== this.props.searchBarResetCount) {
-      if (this.state.searchDebounce) clearTimeout(this.state.searchDebounce)
-      this.setState({ committedTerms: this.props.searchTerms || [], inputValue: '', searchDebounce: undefined })
+      this.cancelPendingSearch()
+      this.setState({ committedTerms: this.props.searchTerms || [], inputValue: '' })
       return
     }
     if (prevProps.searchTerms !== this.props.searchTerms) {
