@@ -127,8 +127,14 @@ backend's `fingerprint-matching.js`, checked against the same golden file
   full database the covering hash index takes hours to build).
 - **Settings** (in `analyser/.env`): `SAMPLE_MATCH_DEFAULT_THRESHOLD` is
   required (production used `0.008`); `SAMPLE_MATCH_BUCKET_SECONDS` (0.5),
-  `SAMPLE_MATCH_PEAK_BUCKET_MIN` (3) and `SAMPLE_MATCH_MAX_TEMPO_DEVIATION`
-  (0.08) are optional.
+  `SAMPLE_MATCH_PEAK_BUCKET_MIN` (code default 3, set to 10 in `.env`, see
+  below) and `SAMPLE_MATCH_MAX_TEMPO_DEVIATION` (0.08) are optional.
+- **Minimum score 10 (2026-12-07).** With 3, rematching all samples on
+  2026-12-06 notified 25 chance matches: on today's corpus unrelated previews
+  score 3–7 against every sample. In the fixtures a recording whose section is
+  in the preview scores 34–262, so 10 keeps those and drops the noise. It also
+  drops recordings that only graze a Beatport excerpt (`nitepunk.mp3` against
+  its 2-minute preview scores 5), which the noise now outranks anyway.
 - The workers check the database and the threshold before downloading
   anything and stop with a message when either is missing. A failed local
   write also stops them: production never records a preview whose
