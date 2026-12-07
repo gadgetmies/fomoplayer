@@ -27,6 +27,7 @@ const SearchBarBase = ({
   inputRef,
   onContainerClick,
   onInputClick,
+  onInputFocusChange,
   inputClassName,
   childrenBeforeInput,
   childrenAfterInput,
@@ -43,6 +44,8 @@ const SearchBarBase = ({
         onKeyDown={onKeyDown}
         placeholder={placeholder}
         onClick={onInputClick}
+        onFocus={onInputFocusChange}
+        onBlur={onInputFocusChange}
         autoComplete="off"
         spellCheck={false}
       />
