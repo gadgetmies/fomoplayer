@@ -7,6 +7,5 @@
 // when saving the user-configured URL in Options and when reading it back
 // (getAppUrl), so an already-stored trailing slash — or a DEFAULT_APP_URL baked
 // from a FRONTEND_URL that ends in a slash — is normalized too.
-const normalizeAppUrl = (url) => String(url ?? '').trim().replace(/\/+$/, '')
+export const normalizeAppUrl = (url: unknown): string => String(url ?? '').trim().replace(/\/+$/, '')
 
-module.exports = { normalizeAppUrl }
