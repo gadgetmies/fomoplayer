@@ -12,7 +12,8 @@ separate ones on the same data.
   ten fingerprints per second of the WAV it is given (so the duration cap is
   visible), optionally burning CPU per file like the real one.
 - `write_fake_minio(dir)`: a `minio` package whose client copies uploads into
-  `$FAKE_MINIO_DIR`, for the waveform worker's spawned processes.
+  `$FAKE_MINIO_DIR`, for the waveform worker's spawned processes; with
+  `FAKE_MINIO_NO_BUCKET` set, it reports the bucket missing.
 """
 
 import json
@@ -218,7 +219,7 @@ class Minio:
         pass
 
     def bucket_exists(self, bucket):
-        return True
+        return not os.environ.get('FAKE_MINIO_NO_BUCKET')
 
     def fput_object(self, bucket, name, path):
         shutil.copyfile(path, os.path.join(os.environ['FAKE_MINIO_DIR'], name))

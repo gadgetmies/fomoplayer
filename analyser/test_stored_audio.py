@@ -128,6 +128,9 @@ def waveform(monkeypatch):
 
     fake_minio.Minio = FakeMinio
     monkeypatch.setitem(sys.modules, "minio", fake_minio)
+    for name in ('WAVEFORM_STORAGE_HOST', 'WAVEFORM_STORAGE_BUCKET_NAME',
+                 'WAVEFORM_STORAGE_BUCKET_ACCESS_KEY', 'WAVEFORM_STORAGE_BUCKET_SECRET_KEY'):
+        monkeypatch.setenv(name, 'test')
     monkeypatch.delitem(sys.modules, "waveform", raising=False)
     import waveform as module
     return module
