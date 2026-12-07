@@ -1,4 +1,4 @@
 {
-  "presets": [["@babel/react", { "runtime": "classic" }]],
+  "presets": [["@babel/react", { "runtime": "classic" }], "@babel/preset-typescript"],
   "plugins": ["react-hot-loader/babel"]
 }
