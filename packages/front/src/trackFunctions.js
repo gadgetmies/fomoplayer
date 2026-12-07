@@ -9,12 +9,21 @@ export const namesToString = (entities, separator = ', ', lastSeparator = ' & ')
   const tail = names.splice(-1)
   return `${names.join(separator)}${tail.map((name) => `${lastSeparator || separator} ${name}`).join('')}`
 }
-export const followableNameLinks = (followable, follows, type, separator = ', ', lastSeparator = ' & ', onEntityClick = null) => {
+export const followableNameLinks = (
+  followable,
+  follows,
+  type,
+  separator = ', ',
+  lastSeparator = ' & ',
+  onEntityClick = null,
+) => {
   const links = followable.map(({ id, name }) => (
     <Link
       className={follows && follows[`${type}s`]?.some(({ id: followableId }) => id === followableId) ? 'followed' : ''}
       key={`${type}-${id}`}
       to={`/search?q=${type}:${id}`}
+      // Shift-click adds the entity to the current search; the tooltip is the only place that says so.
+      title={onEntityClick ? `Search for ${name}. Shift-click to add to the search.` : undefined}
       onClick={(e) => {
         e.stopPropagation()
         if (onEntityClick && e.button === 0 && !e.metaKey && !e.ctrlKey && !e.altKey) {
@@ -32,7 +41,8 @@ export const followableNameLinks = (followable, follows, type, separator = ', ',
   const tail = links.splice(-1)
   return (
     <>
-      {R.intersperse(separator, links)}{lastSeparator || separator} {tail[0]}
+      {R.intersperse(separator, links)}
+      {lastSeparator || separator} {tail[0]}
     </>
   )
 }

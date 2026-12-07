@@ -222,11 +222,13 @@ class App extends Component {
       onlyNew: searchParams.get('onlyNew') || '',
     }
 
+    // A search started outside the search bar (the player's "Find similar"): `names` gives the display names of its
+    // entity terms in the URL's `names` format, so the bar need not look them up.
     this.searchEventHandler = async function (params) {
-      const { q, ...rest } = params.detail
-      const searchTerms = parseSearchTerms(q)
-      this.setState({ searchTerms, searchFilters: rest })
-      await this.search(searchTerms, { ...filters, ...rest })
+      const { q, names, ...rest } = params.detail
+      const searchTerms = applyEntityNamesFromUrlParam(parseSearchTerms(q), names || '')
+      this.setState({ searchFilters: rest })
+      await this.replaceSearch(searchTerms, { ...filters, ...rest })
     }.bind(this)
 
     const searchQuery = searchParams.get('q') || ''
@@ -558,6 +560,8 @@ class App extends Component {
       const currentQuery = searchTermsToQueryString(this.state.searchTerms || [])
       if (currentQuery !== query || this.state.listState !== 'search') {
         nextState.searchTerms = searchTerms
+        // A search from the URL (back, forward, a link) replaces what the search bar shows.
+        if (currentQuery !== query) nextState.searchBarResetCount = this.state.searchBarResetCount + 1
         nextState.searchFilters = filters
         nextState.listState = 'search'
         shouldSetState = true
@@ -1066,8 +1070,17 @@ class App extends Component {
   addEntityToSearch(entityType, entityId, entityName, append = false) {
     const baseSearchTerms = append ? this.state.searchTerms || [] : []
     const newSearchTerms = addEntityTerm(baseSearchTerms, entityType, entityId, entityName)
+    if (!append) return this.replaceSearch(newSearchTerms, this.state.searchFilters)
     this.setState({ searchTerms: newSearchTerms })
-    this.search(newSearchTerms, this.state.searchFilters)
+    return this.search(newSearchTerms, this.state.searchFilters)
+  }
+
+  // Starts a search that replaces the current one from outside the search bar ("Find similar", an artist or label
+  // link, a URL): the bar then shows exactly these terms, without the words typed for the previous search. The terms
+  // and the reset go in one state update, so the bar never resets to the previous terms.
+  replaceSearch(searchTerms, filters) {
+    this.setState({ searchTerms, searchBarResetCount: this.state.searchBarResetCount + 1 })
+    return this.search(searchTerms, filters)
   }
 
   async search(searchTerms, filters = {}, append = false) {
@@ -1265,8 +1278,7 @@ class App extends Component {
   findSimilarToCart(cart) {
     if (!cart?.uuid) return
     const term = { type: 'cart', value: `cart:~${cart.uuid}`, id: cart.uuid, similar: true, name: cart.name }
-    this.setState({ searchBarResetCount: this.state.searchBarResetCount + 1 })
-    this.search([term], this.state.searchFilters)
+    this.replaceSearch([term], this.state.searchFilters)
   }
 
   logout = async () => {

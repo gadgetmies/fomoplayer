@@ -9,7 +9,8 @@ import { requestWithCredentials } from './request-json-with-credentials'
 import Collection from './Collection'
 import Spinner from './Spinner'
 import StoreIcon from './StoreIcon'
-import { artistsAndTitle, followableNameLinks, namesToString, trackArtistsAndTitle } from './trackFunctions'
+import { artistsAndTitle, followableNameLinks, namesToString, trackArtistsAndTitle, trackTitle } from './trackFunctions'
+import { entityNamesToUrlParam } from './searchTerms'
 import { getWaveformTimeline } from './waveformTimeline'
 import CopyToClipboardButton from './CopyToClipboardButton'
 import ShareLink from './ShareLink'
@@ -643,7 +644,15 @@ class Preview extends Component {
         )}
         <button
           disabled={this.state.embeddingMissing}
-          onClick={() => search({ q: `track:~${currentTrack?.id}`, onlyNew: true })}
+          onClick={() =>
+            search({
+              q: `track:~${currentTrack?.id}`,
+              names: entityNamesToUrlParam([
+                { type: 'track', value: `track:~${currentTrack?.id}`, name: trackTitle(currentTrack).trim() },
+              ]),
+              onlyNew: true,
+            })
+          }
           aria-label="Find similar"
           title="Find similar"
           className={
