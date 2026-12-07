@@ -2,6 +2,7 @@ import React, { useEffect, useState } from 'react'
 import { FontAwesomeIcon } from '@fortawesome/react-fontawesome'
 import './CartSearchControls.css'
 import TabSelector from './TabSelector'
+import SimilarityFilters from './SimilarityFilters'
 
 // Group colours: warm tones that sit with the grey UI and stay clear of the brand purple and the blue used for the
 // playing row and active toggles.
@@ -67,7 +68,7 @@ const CartSearchMap = ({ result, tracks, chip, highlightedTrackId, onPointClick 
 }
 
 /**
- * Header rows for the cart similarity search results: group-count slider, New artists only, Map toggle, counts,
+ * Header rows for the cart similarity search results: group-count slider, the filters, Map toggle, counts,
  * the session's "Not this" list, group chips with Save group as cart, and the map. Rendered inside the track
  * table's <thead>, so every row is a <tr> with a single cell.
  */
@@ -80,7 +81,7 @@ const CartSearchControls = ({
   onSaveGroup,
   onPointClick,
 }) => {
-  const { result, chip, k, newArtistsOnly, misses, mapOpen, saved, toast } = cartSearch
+  const { result, chip, k, newArtistsOnly, onlyNew, misses, mapOpen, saved, toast } = cartSearch
   const [saving, setSaving] = useState(null)
   const [saveName, setSaveName] = useState('')
   const [saveInProgress, setSaveInProgress] = useState(false)
@@ -164,15 +165,12 @@ const CartSearchControls = ({
                 <FontAwesomeIcon icon="plus" />
               </button>
             </span>
-            <label className="cart-search-control">
-              <input
-                type="checkbox"
-                checked={newArtistsOnly}
-                data-testid="cart-search-new-only"
-                onChange={(e) => onChange({ newArtistsOnly: e.target.checked })}
-              />
-              New artists only
-            </label>
+            <SimilarityFilters
+              onlyNew={onlyNew}
+              newArtistsOnly={newArtistsOnly}
+              onChange={onChange}
+              testIdPrefix="cart-search"
+            />
             <span className="select-button--container cart-search-toggle">
               <button
                 type="button"
@@ -188,7 +186,7 @@ const CartSearchControls = ({
           </div>
           <span
             className="cart-search-counts"
-            title={`Always left out: ${excluded.heard} heard, ${excluded.ignored} ignored (artist, label, release or artist on label), ${excluded.purchased} purchased`}
+            title={`Always left out: ${excluded.ignored} ignored (artist, label, release or artist on label), ${excluded.purchased} purchased${onlyNew ? `. Unheard only left out ${excluded.heard} heard` : ''}`}
           >
             {!searchInProgress && result && (
               <>
@@ -197,7 +195,8 @@ const CartSearchControls = ({
                   <span> ({excluded.knownArtists} by known artists hidden)</span>
                 )}{' '}
                 <span>
-                  · left out {excluded.heard} heard, {excluded.ignored} ignored, {excluded.purchased} purchased
+                  · left out {onlyNew ? `${excluded.heard} heard, ` : ''}
+                  {excluded.ignored} ignored, {excluded.purchased} purchased
                 </span>
               </>
             )}

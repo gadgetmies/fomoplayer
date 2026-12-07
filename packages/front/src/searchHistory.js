@@ -19,6 +19,7 @@ export const searchKeyOf = (search) => {
     String(params.get('limit') || 100),
     params.get('addedSince') || '',
     onlyNew === 'true' ? 'true' : '',
+    params.get('newArtistsOnly') === 'true' ? 'true' : '',
   ])
 }
 
@@ -35,6 +36,7 @@ export const searchFromLocation = ({ pathname, search }) => {
       limit: params.get('limit') || 100,
       addedSince: params.get('addedSince') || '',
       onlyNew: params.get('onlyNew') || '',
+      newArtistsOnly: params.get('newArtistsOnly') || '',
     },
     key: searchKeyOf(search),
   }
