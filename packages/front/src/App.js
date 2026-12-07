@@ -1,6 +1,6 @@
 import React, { Component } from 'react'
 import * as R from 'ramda'
-import { BrowserRouter as Router, Redirect, Route, withRouter } from 'react-router-dom'
+import { Router, Redirect, Route, withRouter } from 'react-router-dom'
 import { ErrorBoundary } from 'react-error-boundary'
 import { CrashTest, ErrorFallback, reportRenderError } from './ErrorFallback.js'
 import ErrorNotice from './ErrorNotice'
@@ -63,6 +63,7 @@ import {
   applyEntityNamesFromUrlParam,
   findCartSearchTerm,
 } from './searchTerms'
+import { SearchViewCache, browserHistory, searchFromLocation, searchKeyOf, writeSearchAddress } from './searchHistory'
 
 library.add(fas, far, fab)
 
@@ -235,6 +236,13 @@ class App extends Component {
     const searchTerms = applyEntityNamesFromUrlParam(parseSearchTerms(searchQuery), searchParams.get('names') || '')
     const isSearchPath = window.location.pathname.match(/^\/search\/?$/)
     const initialListState = searchTerms.length > 0 && isSearchPath ? 'search' : listState || 'new'
+
+    // The search on screen: { key, searchTerms, loaded } (see searchHistory.js). The one in the address is searched
+    // once the user is known (componentDidMount).
+    const initialSearch = searchFromLocation(window.location)
+    this.shownSearch = initialSearch && { key: initialSearch.key, searchTerms: initialSearch.searchTerms, loaded: false }
+    // The searches left in this page load, shown again at once on Back and Forward.
+    this.searchViews = new SearchViewCache()
 
     this.state = {
       launchMessage: launchMessages[Math.floor(Math.random() * launchMessages.length)],
@@ -503,18 +511,10 @@ class App extends Component {
         this.startUnreadNotificationCountPolling(),
       )
 
-      const searchParams = new URLSearchParams(window.location.search)
-      const searchQuery = searchParams.get('q') || ''
-      const searchTerms = applyEntityNamesFromUrlParam(parseSearchTerms(searchQuery), searchParams.get('names') || '')
-      const isSearchPath = window.location.pathname.match(/^\/search\/?$/)
-      if (searchTerms.length > 0 && isSearchPath) {
-        const filters = {
-          sort: searchParams.get('sort') || '-released',
-          limit: searchParams.get('limit') || 100,
-          addedSince: searchParams.get('addedSince') || '',
-          onlyNew: searchParams.get('onlyNew') || '',
-        }
-        await this.search(searchTerms, filters)
+      // The address already names this search: replacing it keeps Back leading to the page before.
+      const initialSearch = searchFromLocation(window.location)
+      if (initialSearch) {
+        await this.search(initialSearch.searchTerms, initialSearch.filters, false, { history: 'replace' })
       }
     } catch (e) {
       if (e.response?.status === 401 && isCartPath) {
@@ -535,40 +535,32 @@ class App extends Component {
     this.syncStateWithLocation()
   }
 
+  // The address is the search: Back, Forward and links show the search their address names (see
+  // showSearchFromHistory), and an address without one empties the search bar.
   syncStateWithLocation(location = window.location) {
     const { pathname, search } = location
     const locationSignature = `${pathname}${search}`
     if (locationSignature === this.lastLocationSignature) return
     this.lastLocationSignature = locationSignature
 
-    const pathParts = pathname.slice(1).split('/')
-    const searchParams = new URLSearchParams(search)
-    const query = searchParams.get('q') || ''
-    const isSearchPath = pathname.match(/^\/search\/?$/)
+    const target = searchFromLocation(location)
+    if (target) {
+      if (target.key !== this.shownSearch?.key) this.showSearchFromHistory(target)
+      return
+    }
 
+    const pathParts = pathname.slice(1).split('/')
     const nextState = {}
     let shouldSetState = false
 
-    if (isSearchPath && query) {
-      const searchTerms = applyEntityNamesFromUrlParam(parseSearchTerms(query), searchParams.get('names') || '')
-      const filters = {
-        sort: searchParams.get('sort') || '-released',
-        limit: searchParams.get('limit') || 100,
-        addedSince: searchParams.get('addedSince') || '',
-        onlyNew: searchParams.get('onlyNew') || '',
-      }
-      const currentQuery = searchTermsToQueryString(this.state.searchTerms || [])
-      if (currentQuery !== query || this.state.listState !== 'search') {
-        nextState.searchTerms = searchTerms
-        // A search from the URL (back, forward, a link) replaces what the search bar shows.
-        if (currentQuery !== query) nextState.searchBarResetCount = this.state.searchBarResetCount + 1
-        nextState.searchFilters = filters
-        nextState.listState = 'search'
-        shouldSetState = true
-        this.search(searchTerms, filters)
-      }
-    } else if (this.state.searchTerms.length > 0) {
+    if (this.shownSearch || this.state.searchTerms.length > 0) {
+      this.saveShownSearch()
+      this.shownSearch = null
+      // A search still running would otherwise show its results on the page left for
+      this.searchRequestId = (this.searchRequestId || 0) + 1
       nextState.searchTerms = []
+      nextState.searchInProgress = false
+      nextState.searchBarResetCount = this.state.searchBarResetCount + 1
       shouldSetState = true
     }
 
@@ -734,6 +726,9 @@ class App extends Component {
       partialState.currentTrack = patchTrackCarts(this.state.currentTrack, cartUuid, op)
     }
     if (patched.searchResults !== this.state.searchResults) partialState.searchResults = patched.searchResults
+    this.searchViews.patchResults(
+      (searchResults) => patchTrackCartMembership({ searchResults }, trackId, cartUuid, op).searchResults,
+    )
     // Next steps through the snapshot once the list playback started from is off screen; in a cart under review it
     // steps over the tracks removed from the cart, so the snapshot's rows need the change as well.
     const playingFrom = this.state.playingFrom
@@ -1083,15 +1078,57 @@ class App extends Component {
     return this.search(searchTerms, filters)
   }
 
-  async search(searchTerms, filters = {}, append = false) {
+  // Keeps the search on screen, as the user leaves it, for Back and Forward to show again (see searchHistory.js).
+  saveShownSearch() {
+    const shown = this.shownSearch
+    if (!shown?.loaded || this.state.listState !== 'search') return
+    this.searchViews.set(shown.key, {
+      searchTerms: shown.searchTerms,
+      searchResults: this.state.searchResults,
+      searchError: this.state.searchError,
+      cartSearch: this.state.cartSearch,
+      page: this.state.pages.search,
+      offset: this.state.trackOffsets.search,
+    })
+  }
+
+  // Back, Forward or a link landed on a search address: its terms replace the search bar's at once, and its results
+  // too when it was shown before in this page load; otherwise it is searched without adding a history entry.
+  showSearchFromHistory({ key, searchTerms, filters }) {
+    const view = this.searchViews.get(key)
+    const reset = { searchFilters: filters, searchBarResetCount: this.state.searchBarResetCount + 1 }
+    if (!view) {
+      this.setState(reset)
+      this.search(searchTerms, filters, false, { history: 'none' })
+      return
+    }
+    this.saveShownSearch()
+    this.shownSearch = { key, searchTerms: view.searchTerms, loaded: true }
+    // The results of a search still running belong to the page left
+    this.searchRequestId = (this.searchRequestId || 0) + 1
+    this.setState({
+      ...reset,
+      listState: 'search',
+      searchTerms: view.searchTerms,
+      searchResults: view.searchResults,
+      searchError: view.searchError,
+      cartSearch: view.cartSearch,
+      searchInProgress: false,
+      loadingMore: false,
+      pages: { ...this.state.pages, search: view.page },
+      trackOffsets: { ...this.state.trackOffsets, search: view.offset },
+    })
+  }
+
+  // `history`: how the search's address goes into the browser history, see writeSearchAddress.
+  async search(searchTerms, filters = {}, append = false, { history = 'push' } = {}) {
     const { sort = '-released', limit = 100, addedSince = null, onlyNew = null } = filters
-    console.log({ onlyNew, filters })
 
     const query = searchTermsToQueryString(searchTerms)
     if (query === '') return
     const cartTerm = findCartSearchTerm(searchTerms)
     if (cartTerm) {
-      if (!append) await this.startCartSearch(searchTerms, cartTerm, filters)
+      if (!append) await this.startCartSearch(searchTerms, cartTerm, filters, { history })
       return
     }
     if (this.state.cartSearch) this.setState({ cartSearch: null })
@@ -1099,6 +1136,15 @@ class App extends Component {
     const requestId = (this.searchRequestId = (this.searchRequestId || 0) + 1)
     const { trackOffsets } = this.state
     const offset = append ? trackOffsets.search : 0
+    const names = entityNamesToUrlParam(searchTerms)
+    const parameters = `q=${encodeURIComponent(query)}${names ? `&names=${encodeURIComponent(names)}` : ''}&sort=${sort || ''}&addedSince=${addedSince || ''}&onlyNew=${onlyNew || ''}&limit=${limit || ''}&offset=${offset}`
+    const shown = append ? this.shownSearch : { key: searchKeyOf(parameters), searchTerms, loaded: false }
+    // The address first: the state update below re-renders, and the app then reads the address
+    if (!append) {
+      this.saveShownSearch()
+      this.shownSearch = shown
+      writeSearchAddress(`/search?${parameters}`, history)
+    }
     if (!append) {
       this.setState({
         listState: 'search',
@@ -1109,11 +1155,6 @@ class App extends Component {
       })
     } else {
       this.setState({ loadingMore: true })
-    }
-    const names = entityNamesToUrlParam(searchTerms)
-    const parameters = `q=${encodeURIComponent(query)}${names ? `&names=${encodeURIComponent(names)}` : ''}&sort=${sort || ''}&addedSince=${addedSince || ''}&onlyNew=${onlyNew || ''}&limit=${limit || ''}&offset=${offset}`
-    if (!append) {
-      window.history.pushState(undefined, undefined, `/search?${parameters}`)
     }
     try {
       const { tracks: searchResults, page } = await (
@@ -1141,6 +1182,7 @@ class App extends Component {
           trackOffsets: { ...this.state.trackOffsets, search: page.offset + searchResults.length },
           pages: { ...this.state.pages, search: page },
         })
+        if (shown) shown.loaded = true
       }
       return undefined
     } catch (e) {
@@ -1161,17 +1203,16 @@ class App extends Component {
   // It runs through the track search like any other query, so the other search terms (text, artist, label, …) filter
   // the results. The settings below live only in this browser session; "Not this" tracks are sent with every request
   // and never stored on the server.
-  async startCartSearch(searchTerms, cartTerm, filters = {}) {
+  async startCartSearch(searchTerms, cartTerm, filters = {}, { history = 'push' } = {}) {
     const cart = this.state.carts.find(({ uuid }) => uuid === cartTerm.id)
     const name = cartTerm.name || cart?.name
     const terms = searchTerms.map((term) => (term === cartTerm && name ? { ...term, name } : term))
     const query = searchTermsToQueryString(terms)
     const names = entityNamesToUrlParam(terms)
-    window.history.pushState(
-      undefined,
-      undefined,
-      `/search?q=${encodeURIComponent(query)}${names ? `&names=${encodeURIComponent(names)}` : ''}`,
-    )
+    const parameters = `q=${encodeURIComponent(query)}${names ? `&names=${encodeURIComponent(names)}` : ''}`
+    this.saveShownSearch()
+    this.shownSearch = { key: searchKeyOf(parameters), searchTerms: terms, loaded: false }
+    writeSearchAddress(`/search?${parameters}`, history)
     const cartSearch = {
       uuid: cartTerm.id,
       name,
@@ -1200,6 +1241,7 @@ class App extends Component {
 
   async fetchCartSearch(cartSearch) {
     const requestId = (this.searchRequestId = (this.searchRequestId || 0) + 1)
+    const shown = this.shownSearch
     const params = new URLSearchParams({ q: cartSearch.query })
     if (cartSearch.k !== null && cartSearch.k !== undefined) params.set('k', cartSearch.k)
     if (cartSearch.newArtistsOnly) params.set('newArtistsOnly', 'true')
@@ -1221,6 +1263,7 @@ class App extends Component {
         trackOffsets: { ...this.state.trackOffsets, search: page.offset + tracks.length },
         pages: { ...this.state.pages, search: page },
       })
+      if (shown) shown.loaded = true
     } catch (e) {
       if (requestId !== this.searchRequestId) return
       console.error('Cart search failed', e)
@@ -1584,6 +1627,8 @@ class App extends Component {
   }
 
   async refreshListAndClosePopups() {
+    // A follow or ignore can change what the searches left would show
+    this.searchViews.clear()
     await this.updateTracks()
     this.closePopups()
   }
@@ -1608,7 +1653,7 @@ class App extends Component {
               alignItems: 'stretch',
             }}
           >
-            <Router>
+            <Router history={browserHistory}>
               <LocationWatcher onLocationChange={this.syncStateWithLocation.bind(this)} />
               {!(this.state.loggedIn && !this.state.loading) && errorNotice}
               {this.state.loading ? (
