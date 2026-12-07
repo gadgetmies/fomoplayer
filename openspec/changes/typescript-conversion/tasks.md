@@ -1,11 +1,11 @@
 ## 0. Foundation (`ts-foundation`, coordinator)
 
-- [ ] 0.1 Add `typescript`, `tsx`, `@types/*` packages; `tsconfig.base.json` and a `tsconfig.json` per package; `yarn typecheck` (root and per package)
-- [ ] 0.2 Switch back-end and CLI scripts (start, start:prod, tests, scripts) and the Dockerfile start to `tsx`
-- [ ] 0.3 Web app: TypeScript with `react-scripts` (build and Jest); extension: Babel TypeScript preset and `.ts`/`.tsx` in webpack
-- [ ] 0.4 ESLint parses `.ts`/`.tsx`
-- [ ] 0.5 CI runs `yarn typecheck`
-- [ ] 0.6 Convert one small file per package as a smoke test; full suites green
+- [x] 0.1 Add `typescript`, `tsx`, `@types/*` packages; `tsconfig.base.json` and a `tsconfig.json` per package; `yarn typecheck` (root and per package)
+- [x] 0.2 Switch back-end and CLI scripts (start, start:prod, tests, scripts) and the Dockerfile start to `tsx`
+- [x] 0.3 Web app: TypeScript with `react-scripts` (build and Jest); extension: Babel TypeScript preset and `.ts`/`.tsx` in webpack
+- [x] 0.4 ESLint parses `.ts`/`.tsx`: nothing to do. CI runs no ESLint; the web app's build lints `.ts`/`.tsx` with `eslint-config-react-app`, which includes the TypeScript parser, and `packages/back/eslint.config.js` only covers migrations, which stay JavaScript
+- [x] 0.5 CI runs `yarn typecheck`
+- [x] 0.6 Convert one small file per package as a smoke test; full suites green
 
 ## 1. Wave 1 (workers)
 
