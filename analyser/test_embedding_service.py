@@ -112,6 +112,13 @@ class EmbeddingServiceTest(unittest.TestCase):
                 self.assertEqual(self.request('POST', '/embed', self.read(self.mp3), token=token),
                                  (401, {'error': 'unauthorized'}))
 
+    def test_wrong_token_with_a_large_upload_is_401(self):
+        # The refusal must reach a client that is still sending: closing the socket
+        # with the upload unread resets the connection instead.
+        for _ in range(3):
+            self.assertEqual(self.request('POST', '/embed', b'\0' * 4_000_000, token='wrong-token'),
+                             (401, {'error': 'unauthorized'}))
+
     def test_undecodable_body_is_422(self):
         status, body = self.request('POST', '/embed', b'not audio at all')
         self.assertEqual(status, 422)

@@ -114,8 +114,9 @@ backend's `fingerprint-matching.js`, checked against the same golden file
 
 - **Where:** `LOCAL_FINGERPRINT_DATABASE_URL`, default
   `postgresql://localhost:55451/fomoplayer_fingerprints` (the cluster in
-  `/Volumes/DJ/fomoplayer-fingerprints/pg`). It does not start by itself;
-  after a reboot:
+  `/Volumes/DJ/fomoplayer-fingerprints/pg`). It does not start with the
+  machine; `start_production_analyser.sh` starts it when it is down. To start
+  it by hand:
 
   ```bash
   /opt/homebrew/opt/postgresql@17/bin/pg_ctl -D /Volumes/DJ/fomoplayer-fingerprints/pg \
@@ -174,6 +175,31 @@ the existing Python entry points until the backend queue is empty.
 # without attaching to the session:
 ./analyse_all.sh --previews --purchased --batch-size 20 --no-attach
 ```
+
+### Against production: `start_production_analyser.sh`
+
+`start_production_analyser.sh` runs `./analyse_all.sh --previews
+--skip-sanity-confirmation` against production. It reads the bucket and Spotify
+credentials and the API URL (`API_URL`) from Railway's `fomoplayer` service at
+launch and exports them only to the analyser's processes; nothing is written to
+disk or printed. Before launching it starts the local fingerprint Postgres
+(see "Local fingerprint database and sample matching") if it is down, and stops
+with a message when its data directory is missing (drive not mounted). The
+workers run in their own tmux server (`TMUX_TMPDIR=~/.fomo-analyser-tmux`), so
+they do not mix with other tmux sessions.
+
+```bash
+railway link                                # once per checkout
+./start_production_analyser.sh              # extra arguments go to analyse_all.sh
+./start_production_analyser.sh --no-attach
+TMUX_TMPDIR=~/.fomo-analyser-tmux tmux attach -t analyser
+```
+
+Optional settings: `ANALYSER_RAILWAY_SERVICE` (default `fomoplayer`),
+`ANALYSER_RAILWAY_ENVIRONMENT` (`production`), `FOMOPLAYER_API_URL` (overrides
+Railway's `API_URL`), `LOCAL_FINGERPRINT_PGDATA`
+(`/Volumes/DJ/fomoplayer-fingerprints/pg`) and `POSTGRES_BIN_DIR`
+(`/opt/homebrew/opt/postgresql@17/bin`).
 
 ### Flags
 
