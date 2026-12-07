@@ -1,6 +1,6 @@
-const interceptor = require('./interceptor.js')
+import * as interceptor from './interceptor'
 
-module.exports.init = () => {
+export const init = () => {
   return interceptor.init({
     proxies: [],
     mocks: [],

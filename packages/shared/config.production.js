@@ -1,3 +1,5 @@
+// @ts-check
+/** @type {import('./config').EnvConfig} */
 module.exports = {
   IP: undefined,
   API_PORT: process.env.PORT || process.env.API_PORT || process.env.REACT_APP_API_PORT,

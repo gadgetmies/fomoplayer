@@ -1,4 +1,7 @@
-const logger = require('../logger')(__filename)
+import createPgrm from 'pg-using-bluebird'
+import loggerFactory = require('../logger')
+
+const logger = loggerFactory(__filename)
 
 const env = {
   dbUrl: process.env.DATABASE_URL_PRIVATE || process.env.DATABASE_URL,
@@ -10,9 +13,9 @@ const env = {
     : false,
 }
 
-const redactUrl = (url) => {
+const redactUrl = (url: string | undefined) => {
   try {
-    const u = new URL(url)
+    const u = new URL(url as string)
     if (u.password) u.password = '***'
     return u.toString()
   } catch {
@@ -20,4 +23,4 @@ const redactUrl = (url) => {
   }
 }
 logger.info('Initiating database connection', { dbUrl: redactUrl(env.dbUrl), ssl: env.ssl, statementTimeout: env.statementTimeout })
-module.exports = require('pg-using-bluebird')(env)
+export = createPgrm(env)

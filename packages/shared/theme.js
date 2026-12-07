@@ -1,3 +1,4 @@
+// @ts-check
 // Fomo Player brand-primary token cluster.
 //
 // Mirror file: ./theme.css — keep these values and the CSS custom
