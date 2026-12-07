@@ -212,7 +212,7 @@ Railway's `API_URL`), `LOCAL_FINGERPRINT_PGDATA`
 | `--model NAME`          | Pass `-m NAME` to `main.py`. Default `discogs_multi_embeddings-effnet-bs64-1`.        |
 | `--session NAME`        | tmux session name. Default `analyser`.                                                |
 | `--layout L`            | `windows` (default) — one tmux window per worker. `panes` — all workers as tiled panes in a single `workers` window with per-pane title bars. |
-| `--no-waveform`         | Skip the `waveform-previews` worker (useful when the `WAVEFORM_STORAGE_*` object storage env vars are not configured; the bucket must be the backend's `AUDIO_SAMPLE_STORAGE_BUCKET_NAME`, see "Combined preview worker" for setting them from Railway). |
+| `--no-waveform`         | Skip the `waveform-previews` worker (useful when the `WAVEFORM_STORAGE_*` object storage env vars are not configured; the bucket must be the backend's `AUDIO_SAMPLE_STORAGE_BUCKET_NAME`, `start_production_analyser.sh` sets them from Railway). |
 | `--direct-download`     | Pass `--direct-download` to the preview workers: download from the stores instead of only taking previews whose audio the backend's `prefetchPreviewAudio` job stored in the bucket. Implies `--separate-workers`. |
 | `--separate-workers`    | Run the three separate preview workers instead of `analyse-previews`. |
 | `--fingerprint-workers N` | Parallel Panako processes: `--fingerprint-workers` of `analyse-previews`, `--workers` of `fingerprint-previews`. Default 4. |
@@ -328,12 +328,7 @@ The analyses run at the same time, each at its own pace, not in lockstep:
   `AUDIO_SAMPLE_STORAGE_*` ones (`HOST` may be the backend's `https://` URL).
   The worker checks them and the bucket at start and refuses to start, naming
   what is missing, before any download; pass `--no-waveform` to run without
-  waveforms. From Railway:
-
-  ```bash
-  eval "$(railway variables -s fomoplayer -e production --kv | sed -n -E \
-    "s/^AUDIO_SAMPLE_STORAGE_(HOST|BUCKET_NAME|BUCKET_ACCESS_KEY|BUCKET_SECRET_KEY|REGION)=(.*)$/export WAVEFORM_STORAGE_\1='\2'/p")"
-  ```
+  waveforms. `start_production_analyser.sh` sets them from Railway.
 - fingerprints: `--fingerprint-workers` processes (default 4). A free
   process takes every WAV ready for fingerprinting, up to
   `--fingerprint-chunk` (default 8), into one Panako run, so Java starts
