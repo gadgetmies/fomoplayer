@@ -815,7 +815,7 @@ class Tracks extends Component {
                           title="Find tracks that sound like this cart, group by group"
                           onClick={() => this.props.onFindSimilarToCart(this.props.selectedCart)}
                         >
-                          <FontAwesomeIcon icon="magnifying-glass" /> Find similar
+                          <FontAwesomeIcon icon="circle-nodes" /> Find similar
                         </button>
                       )}
                     </>

@@ -27,6 +27,8 @@ module.exports.openCartAndFindSimilar = async (page, cart) => {
     () => page.waitForSelector('[data-testid="cart-find-similar"]', { timeout: 20000 }),
     'Show the "Find similar" button in the header of the seeded demo cart.',
   )
+  const icon = await page.$eval('[data-testid="cart-find-similar"] svg', (svg) => svg.dataset.icon)
+  expect(icon, 'the cart’s Find similar has the same icon as the player’s').to.equal('circle-nodes')
   await pause(page)
   await page.click('[data-testid="cart-find-similar"]')
   await waitForWithTimeoutMessage(
