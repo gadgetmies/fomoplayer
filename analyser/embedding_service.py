@@ -83,24 +83,30 @@ def create_server(token, model, port=0, host=None, max_bytes=DEFAULT_MAX_BYTES):
             else:
                 self._json(404, {'error': 'not found'})
 
+        def _refuse(self, status, body, length, limit):
+            # Read the unread upload (up to `limit` bytes) before answering: closing the
+            # socket with data still unread resets the connection, and a client that is
+            # still sending then sees "connection reset" instead of this status.
+            remaining = min(length, limit)
+            while remaining > 0:
+                chunk = self.rfile.read(min(remaining, 1024 * 1024))
+                if not chunk:
+                    break
+                remaining -= len(chunk)
+            return self._json(status, body)
+
         def do_POST(self):
+            length = int(self.headers.get('Content-Length') or 0)
             if self.path != '/embed':
-                return self._json(404, {'error': 'not found'})
+                return self._refuse(404, {'error': 'not found'}, length, max_bytes)
             given = (self.headers.get('Authorization') or '').encode()
             if not hmac.compare_digest(given, expected):
-                return self._json(401, {'error': 'unauthorized'})
-            length = int(self.headers.get('Content-Length') or 0)
+                # Bounded: an unauthenticated client cannot make the service read more than max_bytes.
+                return self._refuse(401, {'error': 'unauthorized'}, length, max_bytes)
             if length <= 0:
                 return self._json(422, {'error': 'empty body'})
             if length > max_bytes:
-                # Drain in bounded chunks so the client reads the 413 instead of a broken pipe.
-                remaining = length
-                while remaining > 0:
-                    chunk = self.rfile.read(min(remaining, 1024 * 1024))
-                    if not chunk:
-                        break
-                    remaining -= len(chunk)
-                return self._json(413, {'error': f'body over {max_bytes} bytes'})
+                return self._refuse(413, {'error': f'body over {max_bytes} bytes'}, length, length)
 
             with tempfile.TemporaryDirectory(prefix='embed_') as work_dir:
                 # FFmpeg detects the format from the content, whatever the Content-Type says.
