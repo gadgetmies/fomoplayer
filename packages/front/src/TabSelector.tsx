@@ -4,7 +4,35 @@ import React from 'react'
 // A row of tabs of which one is selected, on a dark background: the app's select-button row as one component.
 // `options` are `{ key, label, count, suffix, testId, title, className }`; `label` may be any content, `count` is
 // shown small after it and `suffix` after the count.
-const TabSelector = ({ name, label, options, selected, onSelect, disabled = false, className = '' }) => (
+export interface TabOption {
+  key: string
+  label?: React.ReactNode
+  count?: number | null
+  suffix?: React.ReactNode
+  testId?: string
+  title?: string
+  className?: string
+}
+
+interface TabSelectorProps {
+  name: string
+  label?: string
+  options: TabOption[]
+  selected: string
+  onSelect: (key: string) => void
+  disabled?: boolean
+  className?: string
+}
+
+const TabSelector = ({
+  name,
+  label,
+  options,
+  selected,
+  onSelect,
+  disabled = false,
+  className = '',
+}: TabSelectorProps) => (
   <div
     className={`select-button select-button--container state-select-button--container noselect tab-selector ${className}`}
     role="radiogroup"

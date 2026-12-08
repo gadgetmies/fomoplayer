@@ -3,7 +3,18 @@ import './ToggleButton.css'
 
 // A switch. By default `checked` only sets the starting position; with `controlled` the switch always shows `checked`
 // and the parent changes it in `onChange`.
-class ToggleButton extends Component {
+interface ToggleButtonProps {
+  controlled?: boolean
+  checked?: boolean
+  title?: string
+  id?: string
+  disabled?: boolean
+  ariaLabel?: string
+  testId?: string
+  onChange: (checked: boolean) => void
+}
+
+class ToggleButton extends Component<ToggleButtonProps> {
   render() {
     const checkedProps = this.props.controlled
       ? { checked: Boolean(this.props.checked) }

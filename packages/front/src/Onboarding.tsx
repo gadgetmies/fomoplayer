@@ -1,8 +1,20 @@
-import { ACTIONS, Joyride } from 'react-joyride'
+import { ACTIONS, Joyride, type Controls, type EventData, type Step } from 'react-joyride'
 import React, { Component } from 'react'
 
-class Onboarding extends Component {
-  constructor(props) {
+interface OnboardingProps {
+  active: boolean
+  newUser?: boolean
+  onOnboardingEnd: () => void
+}
+
+interface OnboardingState {
+  onboardingIndex: number
+  onboardingHelpers: Controls | null
+  run?: boolean
+}
+
+class Onboarding extends Component<OnboardingProps, OnboardingState> {
+  constructor(props: OnboardingProps) {
     super(props)
     this.state = {
       onboardingIndex: 0,
@@ -152,24 +164,26 @@ class Onboarding extends Component {
         last: <strong aria-label="skip">Done</strong>,
       },
     },
-  }
+  } satisfies Record<string, Step>
 
-  static isCurrentStep(step) {
+  static isCurrentStep(step: Step) {
     return Onboarding.state?.step.target === step.target
   }
 
-  static moveToNextWhenItemVisible(itemSelector) {
+  static moveToNextWhenItemVisible(itemSelector: string) {
     const item = document.querySelector(itemSelector)
     if (item) {
-      Onboarding.helpers.next()
+      Onboarding.helpers!.next()
     } else {
       setTimeout(() => Onboarding.moveToNextWhenItemVisible(itemSelector), 100)
     }
   }
 
-  static helpers = null
-  static state = null
+  static helpers: Controls | null = null
+  static state: EventData | null = null
   static onboarding = false
+  // Set by the Joyride `onEvent` handler below; read by Menu and others.
+  static active?: boolean
 
   render() {
     return (
@@ -189,7 +203,7 @@ class Onboarding extends Component {
           buttons: ['close', 'primary'],
         }}
         locale={{ nextWithProgress: 'Next (Step {current} of {total})' }}
-        onEvent={(state, controls) => {
+        onEvent={(state: EventData, controls: Controls) => {
           // Other components advance the tour (e.g. when the highlighted button is clicked).
           Onboarding.helpers = controls
           Onboarding.state = state

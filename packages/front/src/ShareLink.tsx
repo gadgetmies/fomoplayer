@@ -2,8 +2,16 @@ import React, { Component } from 'react'
 import * as R from 'ramda'
 import { FontAwesomeIcon } from '@fortawesome/react-fontawesome'
 
-class ShareLink extends Component {
-  constructor(props) {
+interface ShareLinkProps {
+  href: string
+  size?: string
+  style?: React.CSSProperties
+  icon?: React.ReactNode
+  label?: React.ReactNode
+}
+
+class ShareLink extends Component<ShareLinkProps> {
+  constructor(props: ShareLinkProps) {
     super(props)
   }
 

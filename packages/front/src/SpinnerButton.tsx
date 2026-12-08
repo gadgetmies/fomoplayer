@@ -1,9 +1,19 @@
 import React, { Component } from 'react'
 import Spinner from './Spinner'
+import type { IconProp } from '@fortawesome/fontawesome-svg-core'
 import { FontAwesomeIcon } from '@fortawesome/react-fontawesome'
 import './buttons.css'
 
-class SpinnerButton extends Component {
+interface SpinnerButtonProps extends Omit<React.ButtonHTMLAttributes<HTMLButtonElement>, 'children'> {
+  label?: React.ReactNode
+  loading?: boolean
+  loadingLabel?: React.ReactNode
+  icon?: IconProp
+  children?: React.ReactNode
+  size?: string
+}
+
+class SpinnerButton extends Component<SpinnerButtonProps> {
   static defaultProps = {
     size: 'small',
   }

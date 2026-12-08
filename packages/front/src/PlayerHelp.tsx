@@ -1,8 +1,15 @@
 import React, { Component } from 'react'
+import type { Step } from 'react-joyride'
 import Help from './Help'
 
-export class PlayerHelp extends Component {
-  static steps = {
+interface PlayerHelpProps {
+  active: boolean
+  onStateChanged?: () => void
+  onActiveChanged?: (active: boolean) => void
+}
+
+export class PlayerHelp extends Component<PlayerHelpProps> {
+  static steps: Record<string, Step> = {
     Following: {
       target: '[data-help-id=new-tracks]',
       placement: 'bottom',
@@ -69,7 +76,7 @@ export class PlayerHelp extends Component {
     },
   }
 
-  constructor(props) {
+  constructor(props: PlayerHelpProps) {
     super(props)
   }
 

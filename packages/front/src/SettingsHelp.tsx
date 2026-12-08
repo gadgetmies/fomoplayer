@@ -1,8 +1,15 @@
 import React, { Component } from 'react'
+import type { Step } from 'react-joyride'
 import Help from './Help'
 
-export class SettingsHelp extends Component {
-  static steps = {
+interface SettingsHelpProps {
+  active: boolean
+  onStateChanged?: () => void
+  onActiveChanged?: (active: boolean) => void
+}
+
+export class SettingsHelp extends Component<SettingsHelpProps> {
+  static steps: Record<string, Step> = {
     Following: {
       target: '[data-help-id=following-tab]',
       placement: 'bottom',
@@ -112,7 +119,7 @@ export class SettingsHelp extends Component {
     },
   }
 
-  constructor(props) {
+  constructor(props: SettingsHelpProps) {
     super(props)
   }
 

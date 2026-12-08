@@ -1,8 +1,18 @@
 import './buttons.css'
 import { FontAwesomeIcon } from '@fortawesome/react-fontawesome'
+import type { IconProp } from '@fortawesome/fontawesome-svg-core'
 import React from 'react'
 
-const PushButton = (props) => (
+interface PushButtonProps {
+  disabled?: boolean
+  className?: string
+  styles: string
+  onClick: (e: React.MouseEvent<HTMLButtonElement>, ...rest: unknown[]) => unknown
+  icon: IconProp
+  label?: React.ReactNode
+}
+
+const PushButton = (props: PushButtonProps) => (
   <button
     disabled={props.disabled}
     className={`${props.className} button button-push_button cart-button ${props.styles

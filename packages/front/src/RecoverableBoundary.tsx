@@ -1,6 +1,6 @@
 import './RecoverableBoundary.css'
 import React from 'react'
-import ErrorNoticeContext from './ErrorNoticeContext'
+import ErrorNoticeContext, { type ShowErrorNotice } from './ErrorNoticeContext'
 import { CrashTest, reportRenderError } from './ErrorFallback'
 import { shouldRestore } from './frontErrors'
 
@@ -9,21 +9,34 @@ import { shouldRestore } from './frontErrors'
 // state; only the part's own component state is lost, the rest of the page keeps going. A part that fails again soon
 // after it was restored is replaced by a message with Try again, and the notice offers Reload page.
 // `part` names it in tests (?crashTest=<part>), `label` in the notice ("The track list").
-class RecoverableBoundary extends React.Component {
+interface RecoverableBoundaryProps {
+  part: string
+  label: string
+  placeholderClassName?: string
+  children?: React.ReactNode
+}
+
+interface RecoverableBoundaryState {
+  failed: boolean
+  gaveUp: boolean
+  generation: number
+}
+
+class RecoverableBoundary extends React.Component<RecoverableBoundaryProps, RecoverableBoundaryState> {
   static contextType = ErrorNoticeContext
 
   state = { failed: false, gaveUp: false, generation: 0 }
 
-  lastRestoredAt = null
+  lastRestoredAt: number | null = null
 
   static getDerivedStateFromError() {
     return { failed: true }
   }
 
-  componentDidCatch(error, info) {
+  componentDidCatch(error: Error, info: React.ErrorInfo) {
     reportRenderError(error, info)
     const now = Date.now()
-    const showErrorNotice = this.context
+    const showErrorNotice = this.context as ShowErrorNotice
     if (shouldRestore({ lastRestoredAt: this.lastRestoredAt, now })) {
       this.lastRestoredAt = now
       showErrorNotice({ message: `${this.props.label} hit an error and was restored.` })

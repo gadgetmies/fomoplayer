@@ -1,10 +1,32 @@
 import React, { Component } from 'react'
 import { requestWithCredentials } from './request-json-with-credentials'
 import * as R from 'ramda'
-import SpinnerButton from './SpinnerButton.js'
+import SpinnerButton from './SpinnerButton'
 
-export default class SessionLogin extends Component {
-  constructor(props) {
+interface SessionLoginProps {
+  loginPath: string
+  logoutPath: string
+  /** Property name to label of the login form's fields. */
+  sessionProperties: Record<string, string>
+  loggedIn?: boolean
+  loggedInContent?: React.ReactNode
+  className?: string
+  size?: string
+  onLoginDone: () => void
+  onLogoutDone: () => void
+}
+
+interface SessionLoginState {
+  loggingIn: boolean
+  loggingOut: boolean
+  loginError: boolean
+  logoutError?: boolean
+  // The values of the login form's fields, by property name.
+  [property: string]: unknown
+}
+
+export default class SessionLogin extends Component<SessionLoginProps, SessionLoginState> {
+  constructor(props: SessionLoginProps) {
     super(props)
     this.state = {
       loggingIn: false,
@@ -78,7 +100,7 @@ export default class SessionLogin extends Component {
               type="text"
               name={key}
               disabled={this.state.loggingIn}
-              onInput={(e) => this.setState({ [key]: e.target.value })}
+              onInput={(e) => this.setState({ [key]: (e.target as HTMLInputElement).value })}
               className={`text-input login-input text-input-${this.props.size} text-input-light`}
             />
           </label>

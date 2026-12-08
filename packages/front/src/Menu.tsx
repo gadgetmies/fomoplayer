@@ -5,8 +5,12 @@ import './Menu.css'
 import ExternalLink from './ExternalLink'
 import Onboarding from './Onboarding'
 
-export default class Menu extends Component {
-  constructor(props) {
+interface MenuProps {
+  onNavButtonClicked: () => void
+}
+
+export default class Menu extends Component<MenuProps> {
+  constructor(props: MenuProps) {
     super(props)
   }
 
@@ -25,7 +29,7 @@ export default class Menu extends Component {
               onClick={() => {
                 this.props.onNavButtonClicked()
                 if (Onboarding.active && Onboarding.isCurrentStep(Onboarding.steps.Settings)) {
-                  setTimeout(() => Onboarding.helpers.next(), 500)
+                  setTimeout(() => Onboarding.helpers!.next(), 500)
                 }
               }}
               data-onboarding-id="settings-button"
@@ -34,6 +38,8 @@ export default class Menu extends Component {
             </MenuNavButton>
             <button
               className={`button menu-item button-push_button-large button-push_button-menu`}
+              // TODO(types): `logout` is not defined on Menu, so the Logout button's handler is undefined
+              // @ts-expect-error Menu has no `logout` member (TODO above)
               onClick={this.logout}
             >
               Logout

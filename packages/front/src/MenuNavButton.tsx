@@ -1,12 +1,21 @@
 import React from 'react'
-import { NavLink } from 'react-router-dom'
+import { NavLink, type NavLinkProps } from 'react-router-dom'
 import * as R from 'ramda'
 import './buttons.css'
 
-export default (props) => (
+interface MenuNavButtonProps extends Omit<NavLinkProps, 'onClick' | 'onFocus'> {
+  selected?: boolean
+  icon?: React.ReactNode
+  label?: React.ReactNode
+  disabled?: boolean
+  onClick?: () => void
+  onFocus?: () => void
+  'data-onboarding-id'?: string
+}
+
+export default (props: MenuNavButtonProps) => (
   <NavLink
     className={`no-style-link button button-top_bar_button ${props.selected ? 'button-top_bar_button--selected' : ''}`}
-    to={props.to}
     onFocus={(e) => {
       e.target.blur()
       props.onFocus && props.onFocus()

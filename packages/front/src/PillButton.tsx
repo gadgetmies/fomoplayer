@@ -1,7 +1,16 @@
 import './PillButton.css'
 import './buttons.css'
 import React, { Component } from 'react'
-class PillButton extends Component {
+interface PillButtonProps {
+  className?: string
+  onClick?: (e: React.MouseEvent<HTMLButtonElement>) => void
+  disabled?: boolean
+  style?: React.CSSProperties
+  title?: string
+  children?: React.ReactNode
+}
+
+class PillButton extends Component<PillButtonProps> {
   onClick() {}
   render() {
     return (

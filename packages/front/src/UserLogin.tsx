@@ -5,8 +5,31 @@ import SpinnerButton from './SpinnerButton'
 import ExternalLink from './ExternalLink'
 import config from './config'
 
-export default class Login extends Component {
-  constructor(props) {
+interface LoginProps {
+  loggedIn?: boolean
+  logoutPath: string
+  googleLoginPath: string
+  className?: string
+  size?: string
+  onLoginDone?: () => void
+  onLogoutDone: () => void
+}
+
+interface LoginState {
+  loggingIn: boolean
+  loggingOut: boolean
+  loginError: boolean
+  logoutError: boolean
+  loggedIn: boolean
+  signUpAvailable: boolean | null
+  waitingListEmail: string
+  joiningWaitingList: boolean
+  joinedWaitingList: boolean
+  joinWaitingListFailed: boolean
+}
+
+export default class Login extends Component<LoginProps, LoginState> {
+  constructor(props: LoginProps) {
     super(props)
     this.state = {
       loggingIn: false,
@@ -73,8 +96,8 @@ export default class Login extends Component {
         <div className={this.props.className}>
           <h2>Login failed</h2>
           <p>
-            Your login attempt was not successful. This can happen when registration is closed and no
-            invite code was provided, or if there was a problem during authentication.
+            Your login attempt was not successful. This can happen when registration is closed and no invite code was
+            provided, or if there was a problem during authentication.
           </p>
           <a href="/" className="button button-push_button button-push_button-large button-push_button-primary">
             ← Back to login

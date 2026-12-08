@@ -5,7 +5,18 @@ const NOTICE_SECONDS = 8
 
 // A one-line notice under the cart bar, with Undo when the action can be undone. It goes away by itself after a few
 // seconds, or when Undo or the close button is pressed.
-const UndoNotice = ({ notice, onDismiss }) => {
+export interface UndoNoticeData {
+  id: number
+  message: React.ReactNode
+  onUndo?: () => unknown
+}
+
+interface UndoNoticeProps {
+  notice?: UndoNoticeData | null
+  onDismiss: (id: UndoNoticeData['id']) => void
+}
+
+const UndoNotice = ({ notice, onDismiss }: UndoNoticeProps) => {
   // The parent passes a new callback on every render; the timer restarts only for a new notice.
   const dismiss = useRef(onDismiss)
   dismiss.current = onDismiss
@@ -26,7 +37,7 @@ const UndoNotice = ({ notice, onDismiss }) => {
           data-testid="undo-notice-undo"
           onClick={async () => {
             onDismiss(notice.id)
-            await notice.onUndo()
+            await notice.onUndo!()
           }}
         >
           Undo

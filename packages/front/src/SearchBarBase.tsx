@@ -3,13 +3,34 @@ import { FontAwesomeIcon } from '@fortawesome/react-fontawesome'
 import React from 'react'
 import Spinner from './Spinner'
 
-const getInputClassName = (styles, inputClassName = 'search') => {
+const getInputClassName = (styles?: string, inputClassName = 'search') => {
   const styleClasses = (styles || '')
     .split(/\s/)
     .filter(Boolean)
     .map((style) => `text-input-${style}`)
     .join(' ')
   return `text-input ${inputClassName} ${styleClasses}`.trim()
+}
+
+interface SearchBarBaseProps {
+  className?: string
+  barClassName?: string
+  styles?: string
+  disabled?: boolean
+  value?: string
+  onChange?: React.ChangeEventHandler<HTMLInputElement>
+  onKeyDown?: React.KeyboardEventHandler<HTMLInputElement>
+  placeholder?: string
+  loading?: boolean
+  hasContent?: boolean
+  onClearSearch?: () => void
+  inputRef?: React.Ref<HTMLInputElement>
+  onContainerClick?: React.MouseEventHandler<HTMLDivElement>
+  onInputClick?: React.MouseEventHandler<HTMLInputElement>
+  onInputFocusChange?: React.FocusEventHandler<HTMLInputElement>
+  inputClassName?: string
+  childrenBeforeInput?: React.ReactNode
+  childrenAfterInput?: React.ReactNode
 }
 
 const SearchBarBase = ({
@@ -31,7 +52,7 @@ const SearchBarBase = ({
   inputClassName,
   childrenBeforeInput,
   childrenAfterInput,
-}) => (
+}: SearchBarBaseProps) => (
   <div className={`search_container ${className || ''}`} onClick={onContainerClick}>
     <div className={barClassName}>
       {childrenBeforeInput}

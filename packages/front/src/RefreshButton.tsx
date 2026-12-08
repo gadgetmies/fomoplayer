@@ -1,9 +1,25 @@
 import React, { Component } from 'react'
 import { requestJSONwithCredentials } from './request-json-with-credentials'
-import SpinnerButton from './SpinnerButton.js'
+import SpinnerButton from './SpinnerButton'
 
-class RefreshButton extends Component {
-  constructor(props) {
+interface RefreshButtonProps {
+  store: string
+  className?: string
+  size?: string
+  onUpdateTracks: () => void
+}
+
+interface RefreshButtonState {
+  refreshing: boolean
+  refreshError: boolean
+  refreshDone: boolean
+  updatingTracks: boolean
+  updateError?: boolean
+  uuid: string | undefined
+}
+
+class RefreshButton extends Component<RefreshButtonProps, RefreshButtonState> {
+  constructor(props: RefreshButtonProps) {
     super(props)
 
     this.state = {
@@ -50,7 +66,7 @@ class RefreshButton extends Component {
       })
       return finished
         ? this.setState({ refreshing: false, uuid: undefined, refreshDone: true })
-        : setTimeout(() => this.updateRefreshStatus(this.state.uuid), 1000)
+        : setTimeout(() => this.updateRefreshStatus(), 1000)
     } catch (e) {
       console.error('Refresh update failed', e)
       this.setState({ refreshing: false, uuid: undefined, refreshError: true })

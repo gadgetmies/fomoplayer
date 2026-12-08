@@ -1,7 +1,13 @@
 import React, { Component } from 'react'
 import './SpinnerButton.css'
 
-class Spinner extends Component {
+interface SpinnerProps {
+  size?: string
+  color?: string
+  className?: string
+}
+
+class Spinner extends Component<SpinnerProps> {
   static defaultProps = {
     size: 'small',
     color: '#fff',
