@@ -3,10 +3,48 @@ import { requestJSONwithCredentials } from './request-json-with-credentials'
 import { apiURL } from './config'
 import './AdminDuplicates.css'
 import { withRouter } from 'react-router-dom'
-import AdminTabs from './AdminTabs.js'
+import AdminTabs from './AdminTabs'
+import type { RouteComponentProps } from 'react-router-dom'
 
-class AdminDuplicates extends Component {
-  constructor(props) {
+type DuplicateType = 'artist' | 'track' | 'release'
+
+// A pair of suspected duplicates of GET /admin/duplicates/:type; the fields depend on the type.
+interface DuplicatePair {
+  id: number | string
+  id1: number
+  id2: number
+}
+
+interface ArtistDuplicate extends DuplicatePair {
+  name1: string
+  name2: string
+}
+
+interface TrackDuplicate extends DuplicatePair {
+  title1: string
+  title2: string
+  version1?: string | null
+  version2?: string | null
+  artists1: { name: string; role: string }[]
+  artists2: { name: string; role: string }[]
+}
+
+interface ReleaseDuplicate extends ArtistDuplicate {
+  artists1?: string[] | null
+  artists2?: string[] | null
+}
+
+type Duplicate = ArtistDuplicate | TrackDuplicate | ReleaseDuplicate
+
+interface AdminDuplicatesState {
+  loading: boolean
+  processing: boolean
+  duplicates: Duplicate[]
+  type: DuplicateType
+}
+
+class AdminDuplicates extends Component<RouteComponentProps, AdminDuplicatesState> {
+  constructor(props: RouteComponentProps) {
     super(props)
     this.state = {
       loading: true,
@@ -16,10 +54,10 @@ class AdminDuplicates extends Component {
     }
   }
 
-  async fetchDuplicates(type) {
+  async fetchDuplicates(type: DuplicateType) {
     this.setState({ loading: true, type })
     try {
-      const duplicates = await requestJSONwithCredentials({ url: `${apiURL}/admin/duplicates/${type}` })
+      const duplicates = await requestJSONwithCredentials<Duplicate[]>({ url: `${apiURL}/admin/duplicates/${type}` })
       this.setState({ duplicates, loading: false })
     } catch (e) {
       console.error(e)
@@ -31,7 +69,7 @@ class AdminDuplicates extends Component {
     await this.fetchDuplicates('artist')
   }
 
-  async merge(keptId, deletedId, keptName, deletedName) {
+  async merge(keptId: number, deletedId: number, keptName: string, deletedName: string) {
     if (!window.confirm(`Merge "${deletedName}" (${deletedId}) into "${keptName}" (${keptId})?`)) return
     this.setState({ processing: true })
     try {
@@ -46,7 +84,7 @@ class AdminDuplicates extends Component {
     }
   }
 
-  async ignore(id1, id2) {
+  async ignore(id1: number, id2: number) {
     this.setState({ processing: true })
     try {
       await requestJSONwithCredentials({
@@ -60,7 +98,7 @@ class AdminDuplicates extends Component {
     }
   }
 
-  renderArtist(duplicate) {
+  renderArtist(duplicate: ArtistDuplicate) {
     return (
       <div key={duplicate.id} className="duplicate-item">
         <div className="duplicate-details">
@@ -86,8 +124,8 @@ class AdminDuplicates extends Component {
     )
   }
 
-  renderTrack(duplicate) {
-    const formatArtists = (artists) => artists.map((a) => `${a.name} (${a.role})`).join(', ')
+  renderTrack(duplicate: TrackDuplicate) {
+    const formatArtists = (artists: { name: string; role: string }[]) => artists.map((a) => `${a.name} (${a.role})`).join(', ')
     const title1 = `${duplicate.title1}${duplicate.version1 ? ` (${duplicate.version1})` : ''}`
     const title2 = `${duplicate.title2}${duplicate.version2 ? ` (${duplicate.version2})` : ''}`
     return (
@@ -119,8 +157,8 @@ class AdminDuplicates extends Component {
     )
   }
 
-  renderRelease(duplicate) {
-    const formatArtists = (artists) => (artists ? artists.join(', ') : 'Unknown')
+  renderRelease(duplicate: ReleaseDuplicate) {
+    const formatArtists = (artists?: string[] | null) => (artists ? artists.join(', ') : 'Unknown')
     return (
       <div key={duplicate.id} className="duplicate-item">
         <div className="duplicate-details">
@@ -177,9 +215,9 @@ class AdminDuplicates extends Component {
           <div className="duplicate-list">
             {this.state.duplicates.length === 0 && <div>No suspected duplicates found.</div>}
             {this.state.duplicates.map((d) => {
-              if (this.state.type === 'artist') return this.renderArtist(d)
-              if (this.state.type === 'track') return this.renderTrack(d)
-              if (this.state.type === 'release') return this.renderRelease(d)
+              if (this.state.type === 'artist') return this.renderArtist(d as ArtistDuplicate)
+              if (this.state.type === 'track') return this.renderTrack(d as TrackDuplicate)
+              if (this.state.type === 'release') return this.renderRelease(d as ReleaseDuplicate)
               return null
             })}
           </div>

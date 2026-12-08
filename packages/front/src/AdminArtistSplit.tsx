@@ -2,9 +2,54 @@ import React, { useCallback, useEffect, useState } from 'react'
 import { requestJSONwithCredentials } from './request-json-with-credentials'
 import { apiURL } from './config'
 import './AdminArtistSplit.css'
-import AdminTabs from './AdminTabs.js'
+import AdminTabs from './AdminTabs'
 
-const BandcampLink = ({ url, children }) =>
+// A new artist (`{ name }`) or an existing one (`{ artistId, name }`) to credit or split into.
+interface ArtistTarget {
+  artistId?: number
+  name: string
+}
+
+interface SplitCandidate {
+  id: number
+  name: string
+  detectedName?: string | null
+  suggestions?: string[] | null
+  trackCount: number
+}
+
+// The artist under inspection.
+type SplitSubject = Pick<SplitCandidate, 'id' | 'name'>
+
+interface Credit {
+  artistId: number
+  name: string
+  role: string
+}
+
+interface SplitTrack {
+  id: number
+  title: string
+  version?: string | null
+  trackUrl?: string | null
+  releaseUrl?: string | null
+  releaseName?: string | null
+  credits?: Credit[]
+}
+
+interface AddCreditState {
+  target: ArtistTarget
+  role: string
+}
+
+interface SplitResult {
+  trackCount: number
+  targetArtistIds: number[]
+  followerCount?: number
+  deleted?: boolean
+}
+
+const BandcampLink = ({ url, children }: { url?: string | null; children?: React.ReactNode }) =>
   url ? (
     <a href={url} target="_blank" rel="noopener noreferrer">
       {children}
@@ -13,13 +58,20 @@ const BandcampLink = ({ url, children }) =>
     <>{children}</>
   )
 
-const formatCredit = (credit) => `${credit.name} (${credit.role})`
+const formatCredit = (credit: Credit) => `${credit.name} (${credit.role})`
 
 // A single artist input: type a name to create a new artist, or pick an
 // existing one from the autocomplete. `value` is { name } for a new artist or
 // { artistId, name } for an existing one; the badge shows which.
-function ArtistField({ value, onChange, processing, placeholder }) {
-  const [results, setResults] = useState([])
+interface ArtistFieldProps {
+  value?: ArtistTarget
+  onChange: (value: ArtistTarget) => void
+  processing: boolean
+  placeholder?: string
+}
+
+function ArtistField({ value, onChange, processing, placeholder }: ArtistFieldProps) {
+  const [results, setResults] = useState<{ id: number; name: string }[]>([])
   const [open, setOpen] = useState(false)
   const name = (value && value.name) || ''
 
@@ -32,7 +84,7 @@ function ArtistField({ value, onChange, processing, placeholder }) {
     let active = true
     const timer = setTimeout(async () => {
       try {
-        const rows = await requestJSONwithCredentials({
+        const rows = await requestJSONwithCredentials<{ id: number; name: string }[]>({
           url: `${apiURL}/entities/search?type=artist&q=${encodeURIComponent(q)}`,
         })
         if (active) setResults(rows)
@@ -89,20 +141,20 @@ function ArtistField({ value, onChange, processing, placeholder }) {
 }
 
 function AdminArtistSplit() {
-  const [candidates, setCandidates] = useState([])
+  const [candidates, setCandidates] = useState<SplitCandidate[]>([])
   const [loading, setLoading] = useState(true)
   const [processing, setProcessing] = useState(false)
-  const [selected, setSelected] = useState(null)
-  const [tracks, setTracks] = useState([])
+  const [selected, setSelected] = useState<SplitSubject | null>(null)
+  const [tracks, setTracks] = useState<SplitTrack[]>([])
   const [tracksLoading, setTracksLoading] = useState(false)
-  const [targets, setTargets] = useState([])
-  const [addState, setAddState] = useState({})
-  const [manualArtist, setManualArtist] = useState({ name: '' })
+  const [targets, setTargets] = useState<ArtistTarget[]>([])
+  const [addState, setAddState] = useState<Record<number, AddCreditState>>({})
+  const [manualArtist, setManualArtist] = useState<ArtistTarget>({ name: '' })
 
   const fetchCandidates = useCallback(async () => {
     setLoading(true)
     try {
-      const rows = await requestJSONwithCredentials({ url: `${apiURL}/admin/artist-split-candidates` })
+      const rows = await requestJSONwithCredentials<SplitCandidate[]>({ url: `${apiURL}/admin/artist-split-candidates` })
       setCandidates(rows)
     } catch (e) {
       console.error(e)
@@ -115,10 +167,10 @@ function AdminArtistSplit() {
     fetchCandidates()
   }, [fetchCandidates])
 
-  const loadTracks = useCallback(async (artistId) => {
+  const loadTracks = useCallback(async (artistId: number) => {
     setTracksLoading(true)
     try {
-      const rows = await requestJSONwithCredentials({ url: `${apiURL}/admin/artists/${artistId}/tracks` })
+      const rows = await requestJSONwithCredentials<SplitTrack[]>({ url: `${apiURL}/admin/artists/${artistId}/tracks` })
       setTracks(rows)
     } catch (e) {
       console.error(e)
@@ -127,7 +179,7 @@ function AdminArtistSplit() {
     }
   }, [])
 
-  const inspect = async (artist, suggestions) => {
+  const inspect = async (artist: SplitSubject, suggestions: string[] | null | undefined) => {
     setSelected(artist)
     setAddState({})
     const initialTargets =
@@ -143,7 +195,7 @@ function AdminArtistSplit() {
     setManualArtist({ name: '' })
   }
 
-  const ignore = async (artist) => {
+  const ignore = async (artist: SplitSubject) => {
     if (!window.confirm(`Ignore "${artist.name}" (${artist.id})? It will be hidden until it is detected again.`)) return
     setProcessing(true)
     try {
@@ -160,9 +212,9 @@ function AdminArtistSplit() {
     }
   }
 
-  const updateTarget = (index, value) => setTargets((prev) => prev.map((t, i) => (i === index ? value : t)))
+  const updateTarget = (index: number, value: ArtistTarget) => setTargets((prev) => prev.map((t, i) => (i === index ? value : t)))
   const addTargetRow = () => setTargets((prev) => [...prev, { name: '' }])
-  const removeTargetRow = (index) => setTargets((prev) => prev.filter((_, i) => i !== index))
+  const removeTargetRow = (index: number) => setTargets((prev) => prev.filter((_, i) => i !== index))
 
   const validTargets = targets
     .map((t) => (t.artistId ? { artistId: t.artistId, name: t.name } : { name: (t.name || '').trim() }))
@@ -176,14 +228,14 @@ function AdminArtistSplit() {
     const summary = validTargets.map((t) => (t.artistId ? `${t.name} (#${t.artistId})` : `${t.name} (new)`)).join(', ')
     if (
       !window.confirm(
-        `Split "${selected.name}" (${selected.id}) into: ${summary}?\n\nEvery track credited to "${selected.name}" will be re-credited to each of these artists, and the combined artist retired.`,
+        `Split "${selected!.name}" (${selected!.id}) into: ${summary}?\n\nEvery track credited to "${selected!.name}" will be re-credited to each of these artists, and the combined artist retired.`,
       )
     )
       return
     setProcessing(true)
     try {
-      const res = await requestJSONwithCredentials({
-        url: `${apiURL}/admin/artists/${selected.id}/split`,
+      const res = await requestJSONwithCredentials<SplitResult>({
+        url: `${apiURL}/admin/artists/${selected!.id}/split`,
         method: 'POST',
         body: { targets: validTargets.map((t) => (t.artistId ? { artistId: t.artistId } : { name: t.name })) },
       })
@@ -195,7 +247,7 @@ function AdminArtistSplit() {
             ? ' The combined artist was retired.'
             : ' The combined artist was kept (its followers could not be moved to any target with a store page).'),
       )
-      setCandidates((prev) => prev.filter((c) => c.id !== selected.id))
+      setCandidates((prev) => prev.filter((c) => c.id !== selected!.id))
       setSelected(null)
     } catch (e) {
       console.error(e)
@@ -205,12 +257,14 @@ function AdminArtistSplit() {
     }
   }
 
-  const getAdd = (trackId) => addState[trackId] || { target: { name: '' }, role: 'author' }
-  const setAdd = (trackId, next) => setAddState((prev) => ({ ...prev, [trackId]: next }))
+  const getAdd = (trackId: number): AddCreditState => addState[trackId] || { target: { name: '' }, role: 'author' }
+  const setAdd = (trackId: number, next: AddCreditState) => setAddState((prev) => ({ ...prev, [trackId]: next }))
 
-  const addCredit = async (track) => {
+  const addCredit = async (track: SplitTrack) => {
     const { target, role } = getAdd(track.id)
-    const body = target.artistId ? { artistId: target.artistId, role } : { name: (target.name || '').trim(), role }
+    const body: { artistId?: number; name?: string; role: string } = target.artistId
+      ? { artistId: target.artistId, role }
+      : { name: (target.name || '').trim(), role }
     if (!body.artistId && !body.name) {
       window.alert('Pick an existing artist or type a name to add.')
       return
@@ -223,7 +277,7 @@ function AdminArtistSplit() {
         body,
       })
       setAdd(track.id, { target: { name: '' }, role: 'author' })
-      await loadTracks(selected.id)
+      await loadTracks(selected!.id)
     } catch (e) {
       console.error(e)
       window.alert('Could not add the credit')
@@ -232,7 +286,7 @@ function AdminArtistSplit() {
     }
   }
 
-  const removeCredit = async (track, credit) => {
+  const removeCredit = async (track: SplitTrack, credit: Credit) => {
     if (!window.confirm(`Remove ${formatCredit(credit)} from "${track.title}"?`)) return
     setProcessing(true)
     try {
@@ -241,7 +295,7 @@ function AdminArtistSplit() {
         method: 'POST',
         body: { artistId: credit.artistId, role: credit.role },
       })
-      await loadTracks(selected.id)
+      await loadTracks(selected!.id)
     } catch (e) {
       console.error(e)
       window.alert('Could not remove the credit')
@@ -297,7 +351,7 @@ function AdminArtistSplit() {
     <div className="split-detail">
       <div className="split-detail-header">
         <h2>
-          {selected.name} <span className="muted">({selected.id})</span>
+          {selected!.name} <span className="muted">({selected!.id})</span>
         </h2>
         <button type="button" disabled={processing} onClick={() => setSelected(null)}>
           Back to list

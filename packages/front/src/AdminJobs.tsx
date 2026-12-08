@@ -2,14 +2,37 @@ import React, { useCallback, useEffect, useState } from 'react'
 import { requestJSONwithCredentials, requestWithCredentials } from './request-json-with-credentials'
 import { apiURL } from './config'
 import './AdminJobs.css'
-import AdminTabs from './AdminTabs.js'
+import AdminTabs from './AdminTabs'
 import ToggleButton from './ToggleButton'
 
 const POLL_INTERVAL_MS = 5000
 
-const formatDateTime = (value) => (value ? new Date(value).toLocaleString() : '—')
+// A job of GET /admin/jobs and its latest run.
+interface JobRun {
+  id: number
+  success: boolean
+  started: string
+  ended: string | null
+  result: unknown
+}
 
-const runStatus = (job) => {
+interface Job {
+  name: string
+  schedule: string | null
+  enabled: boolean
+  running: boolean
+  lastRun: { success: boolean; started: string } | null
+}
+
+interface JobRunsState {
+  loading?: boolean
+  error?: boolean
+  runs?: JobRun[]
+}
+
+const formatDateTime = (value: string | null | undefined) => (value ? new Date(value).toLocaleString() : '—')
+
+const runStatus = (job: Job) => {
   if (job.running) return { label: 'Running', className: 'admin-jobs-status-running' }
   if (!job.lastRun) return { label: 'Never run', className: 'admin-jobs-status-idle' }
   return job.lastRun.success
@@ -17,7 +40,7 @@ const runStatus = (job) => {
     : { label: 'Failed', className: 'admin-jobs-status-failed' }
 }
 
-function JobRuns({ state }) {
+function JobRuns({ state }: { state: JobRunsState | undefined }) {
   if (!state || state.loading) return <div className="admin-jobs-runs-message">Loading…</div>
   if (state.error) return <div className="admin-jobs-runs-message">Failed to load runs.</div>
   if (!state.runs || state.runs.length === 0) return <div className="admin-jobs-runs-message">No runs recorded.</div>
@@ -43,16 +66,16 @@ function JobRuns({ state }) {
 }
 
 function AdminJobs() {
-  const [jobs, setJobs] = useState([])
+  const [jobs, setJobs] = useState<Job[]>([])
   const [loading, setLoading] = useState(true)
-  const [launching, setLaunching] = useState(null)
-  const [toggling, setToggling] = useState(null)
-  const [expanded, setExpanded] = useState(null)
-  const [runsByJob, setRunsByJob] = useState({})
+  const [launching, setLaunching] = useState<string | null>(null)
+  const [toggling, setToggling] = useState<string | null>(null)
+  const [expanded, setExpanded] = useState<string | null>(null)
+  const [runsByJob, setRunsByJob] = useState<Record<string, JobRunsState>>({})
 
   const fetchJobs = useCallback(async () => {
     try {
-      const rows = await requestJSONwithCredentials({ url: `${apiURL}/admin/jobs` })
+      const rows = await requestJSONwithCredentials<Job[]>({ url: `${apiURL}/admin/jobs` })
       setJobs(rows)
     } catch (e) {
       console.error(e)
@@ -61,10 +84,10 @@ function AdminJobs() {
     }
   }, [])
 
-  const fetchRuns = useCallback(async (name) => {
+  const fetchRuns = useCallback(async (name: string) => {
     setRunsByJob((prev) => ({ ...prev, [name]: { ...prev[name], loading: true, error: false } }))
     try {
-      const runs = await requestJSONwithCredentials({ url: `${apiURL}/admin/jobs/${name}/runs` })
+      const runs = await requestJSONwithCredentials<JobRun[]>({ url: `${apiURL}/admin/jobs/${name}/runs` })
       setRunsByJob((prev) => ({ ...prev, [name]: { loading: false, error: false, runs } }))
     } catch (e) {
       console.error(e)
@@ -73,7 +96,7 @@ function AdminJobs() {
   }, [])
 
   const toggleResult = useCallback(
-    (name) => {
+    (name: string) => {
       if (expanded === name) {
         setExpanded(null)
         return
@@ -93,7 +116,7 @@ function AdminJobs() {
   // Kick off the run without blocking the UI on its completion: the request
   // stays open until the job finishes (or the server request times out), but we
   // surface live state through polling instead of awaiting it here.
-  const launch = (name) => {
+  const launch = (name: string) => {
     setLaunching(name)
     requestWithCredentials({ url: `${apiURL}/admin/jobs/${name}/run`, method: 'POST' })
       .catch((e) => console.error(`Run request for job ${name} errored (it may still be running)`, e))
@@ -105,7 +128,7 @@ function AdminJobs() {
   }
 
   // Turns the job's schedule on or off. A disabled job can still be started with Run.
-  const toggleEnabled = async (job) => {
+  const toggleEnabled = async (job: Job) => {
     setToggling(job.name)
     try {
       await requestJSONwithCredentials({

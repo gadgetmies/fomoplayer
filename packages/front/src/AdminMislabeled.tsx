@@ -2,9 +2,58 @@ import React, { useCallback, useEffect, useState } from 'react'
 import { requestJSONwithCredentials } from './request-json-with-credentials'
 import { apiURL } from './config'
 import './AdminMislabeled.css'
-import AdminTabs from './AdminTabs.js'
+import AdminTabs from './AdminTabs'
 
-const REASON_LABELS = {
+type EntityType = 'artist' | 'label'
+
+// A target to reassign tracks to: an existing artist or label (`targetId`) or a new artist (`targetName` only).
+interface ReassignTarget {
+  targetType: EntityType
+  targetId?: number
+  targetName: string
+}
+
+// One element of GET /admin/mislabeled/:type.
+interface MislabeledEntity {
+  id: number
+  name: string
+  url?: string | null
+  reason: string
+  trackCount: number
+  releaseCount?: number
+  similarity?: number | null
+}
+
+interface MislabeledTrack {
+  id: number
+  title: string
+  version?: string | null
+  role?: string | null
+  trackUrl?: string | null
+  releaseId?: number | null
+  releaseName?: string | null
+  releaseUrl?: string | null
+  artists?: { name: string; role: string }[] | null
+}
+
+interface ReleaseGroup {
+  releaseId: number | null
+  releaseName?: string | null
+  releaseUrl?: string | null
+  tracks: MislabeledTrack[]
+}
+
+// One element of GET /admin/bandcamp/artist-name-mismatches.
+interface ArtistNameMismatch {
+  storeArtistId: string | number
+  artistId: number
+  url?: string | null
+  currentName: string
+  subdomain: string
+  similarity: number
+}
+
+const REASON_LABELS: Record<string, string> = {
   url_collides_with_label: 'URL is also a label URL',
   url_collides_with_artist: 'URL is also an artist URL',
   name_subdomain_mismatch: 'Name differs from subdomain',
@@ -13,14 +62,14 @@ const REASON_LABELS = {
   manual: 'Flagged manually',
 }
 
-const formatArtists = (artists) => (artists && artists.length ? artists.map((a) => `${a.name} (${a.role})`).join(', ') : '—')
+const formatArtists = (artists: MislabeledTrack['artists']) => (artists && artists.length ? artists.map((a) => `${a.name} (${a.role})`).join(', ') : '—')
 
 // Group a flat track list (from the inspect endpoint) by release, preserving
 // order, so the detail view can offer a per-release bulk reassignment. Tracks
 // with no release fall into a trailing group keyed by `null`.
-const groupTracksByRelease = (tracks) => {
-  const groups = []
-  const byReleaseId = new Map()
+const groupTracksByRelease = (tracks: MislabeledTrack[]) => {
+  const groups: ReleaseGroup[] = []
+  const byReleaseId = new Map<number | null, ReleaseGroup>()
   tracks.forEach((track) => {
     const key = track.releaseId == null ? null : track.releaseId
     let group = byReleaseId.get(key)
@@ -36,7 +85,7 @@ const groupTracksByRelease = (tracks) => {
 
 // Render text as a link to its Bandcamp page when a URL is known, otherwise the
 // bare text — used wherever the view names an artist, label, release or track.
-const BandcampLink = ({ url, children }) =>
+const BandcampLink = ({ url, children }: { url?: string | null; children?: React.ReactNode }) =>
   url ? (
     <a href={url} target="_blank" rel="noopener noreferrer">
       {children}
@@ -48,11 +97,17 @@ const BandcampLink = ({ url, children }) =>
 // Search + pick an entity. With `fixedType` the type selector is hidden and the
 // search is locked to that type (used for manual flagging); otherwise the user
 // chooses artist/label (used to pick a track's reassignment target).
-function EntityPicker({ onPick, processing, fixedType }) {
-  const [pickedType, setPickedType] = useState('artist')
+interface EntityPickerProps {
+  onPick: (target: ReassignTarget) => void
+  processing: boolean
+  fixedType?: EntityType
+}
+
+function EntityPicker({ onPick, processing, fixedType }: EntityPickerProps) {
+  const [pickedType, setPickedType] = useState<EntityType>('artist')
   const targetType = fixedType || pickedType
   const [query, setQuery] = useState('')
-  const [results, setResults] = useState([])
+  const [results, setResults] = useState<{ id: number; name: string }[]>([])
   const [open, setOpen] = useState(false)
 
   useEffect(() => {
@@ -64,7 +119,7 @@ function EntityPicker({ onPick, processing, fixedType }) {
     let active = true
     const timer = setTimeout(async () => {
       try {
-        const rows = await requestJSONwithCredentials({
+        const rows = await requestJSONwithCredentials<{ id: number; name: string }[]>({
           url: `${apiURL}/entities/search?type=${targetType}&q=${encodeURIComponent(q)}`,
         })
         if (active) {
@@ -90,7 +145,7 @@ function EntityPicker({ onPick, processing, fixedType }) {
   return (
     <div className="mislabeled-picker">
       {!fixedType && (
-        <select value={pickedType} onChange={(e) => setPickedType(e.target.value)} disabled={processing}>
+        <select value={pickedType} onChange={(e) => setPickedType(e.target.value as EntityType)} disabled={processing}>
           <option value="artist">Artist</option>
           <option value="label">Label</option>
         </select>
@@ -148,10 +203,15 @@ function EntityPicker({ onPick, processing, fixedType }) {
 // at once. Each picked target shows as a removable chip; choosing several
 // artists re-credits the track to a collaboration rather than moving it to a
 // single artist. Applying clears the pending list via the `onApplied` callback.
-function TrackReassign({ onReassign, processing }) {
-  const [targets, setTargets] = useState([])
+interface TrackReassignProps {
+  onReassign: (targets: ReassignTarget[], onApplied?: () => void) => void
+  processing: boolean
+}
 
-  const addTarget = (target) =>
+function TrackReassign({ onReassign, processing }: TrackReassignProps) {
+  const [targets, setTargets] = useState<ReassignTarget[]>([])
+
+  const addTarget = (target: ReassignTarget) =>
     setTargets((prev) =>
       prev.some(
         (t) => t.targetType === target.targetType && t.targetId === target.targetId && t.targetName === target.targetName,
@@ -198,32 +258,32 @@ function TrackReassign({ onReassign, processing }) {
 }
 
 function AdminMislabeled() {
-  const [type, setType] = useState('artist')
-  const [entities, setEntities] = useState([])
+  const [type, setType] = useState<EntityType>('artist')
+  const [entities, setEntities] = useState<MislabeledEntity[]>([])
   const [loading, setLoading] = useState(true)
-  const [selected, setSelected] = useState(null)
-  const [tracks, setTracks] = useState([])
+  const [selected, setSelected] = useState<MislabeledEntity | null>(null)
+  const [tracks, setTracks] = useState<MislabeledTrack[]>([])
   const [tracksLoading, setTracksLoading] = useState(false)
   const [processing, setProcessing] = useState(false)
-  const [convertedLabel, setConvertedLabel] = useState(null)
-  const [mismatches, setMismatches] = useState([])
+  const [convertedLabel, setConvertedLabel] = useState<{ id: number; name: string } | null>(null)
+  const [mismatches, setMismatches] = useState<ArtistNameMismatch[]>([])
   const [fixUrl, setFixUrl] = useState('')
 
   const fetchMismatches = useCallback(async () => {
     try {
-      const rows = await requestJSONwithCredentials({ url: `${apiURL}/admin/bandcamp/artist-name-mismatches` })
+      const rows = await requestJSONwithCredentials<ArtistNameMismatch[]>({ url: `${apiURL}/admin/bandcamp/artist-name-mismatches` })
       setMismatches(rows)
     } catch (e) {
       console.error(e)
     }
   }, [])
 
-  const fetchEntities = useCallback(async (entityType) => {
+  const fetchEntities = useCallback(async (entityType: EntityType) => {
     setLoading(true)
     setSelected(null)
     setTracks([])
     try {
-      const rows = await requestJSONwithCredentials({ url: `${apiURL}/admin/mislabeled/${entityType}` })
+      const rows = await requestJSONwithCredentials<MislabeledEntity[]>({ url: `${apiURL}/admin/mislabeled/${entityType}` })
       setEntities(rows)
     } catch (e) {
       console.error(e)
@@ -240,12 +300,14 @@ function AdminMislabeled() {
     fetchMismatches()
   }, [fetchMismatches])
 
-  const inspect = async (entity) => {
+  const inspect = async (entity: MislabeledEntity) => {
     setSelected(entity)
     setTracksLoading(true)
     setTracks([])
     try {
-      const rows = await requestJSONwithCredentials({ url: `${apiURL}/admin/mislabeled/${type}/${entity.id}/tracks` })
+      const rows = await requestJSONwithCredentials<MislabeledTrack[]>({
+        url: `${apiURL}/admin/mislabeled/${type}/${entity.id}/tracks`,
+      })
       setTracks(rows)
     } catch (e) {
       console.error(e)
@@ -254,17 +316,17 @@ function AdminMislabeled() {
     }
   }
 
-  const reassign = async (track, targets, onApplied) => {
+  const reassign = async (track: MislabeledTrack, targets: ReassignTarget[], onApplied?: () => void) => {
     const targetList = targets
       .map(({ targetType, targetId, targetName }) => `${targetType} "${targetName}" ${targetId ? `(${targetId})` : '(new)'}`)
       .join(', ')
-    if (!window.confirm(`Reassign "${track.title}" from ${type} "${selected.name}" to ${targetList}?`)) return
+    if (!window.confirm(`Reassign "${track.title}" from ${type} "${selected!.name}" to ${targetList}?`)) return
     setProcessing(true)
     try {
       await requestJSONwithCredentials({
         url: `${apiURL}/admin/mislabeled/reassign`,
         method: 'POST',
-        body: { sourceType: type, sourceId: selected.id, targets, trackId: track.id, role: track.role },
+        body: { sourceType: type, sourceId: selected!.id, targets, trackId: track.id, role: track.role },
       })
       setTracks((prev) => prev.filter((t) => t.id !== track.id))
       if (onApplied) onApplied()
@@ -276,12 +338,12 @@ function AdminMislabeled() {
     }
   }
 
-  const reassignRelease = async (group, { targetType, targetId, targetName }) => {
+  const reassignRelease = async (group: ReleaseGroup, { targetType, targetId, targetName }: ReassignTarget) => {
     if (
       !window.confirm(
         `Reassign all ${group.tracks.length} track${group.tracks.length === 1 ? '' : 's'} of "${
           group.releaseName || group.releaseUrl || 'this release'
-        }" from ${type} "${selected.name}" to ${targetType} "${targetName}" ${targetId ? `(${targetId})` : '(new)'}?`,
+        }" from ${type} "${selected!.name}" to ${targetType} "${targetName}" ${targetId ? `(${targetId})` : '(new)'}?`,
       )
     )
       return
@@ -290,7 +352,7 @@ function AdminMislabeled() {
       await requestJSONwithCredentials({
         url: `${apiURL}/admin/mislabeled/reassign-release`,
         method: 'POST',
-        body: { sourceType: type, sourceId: selected.id, targetType, targetId, targetName, releaseId: group.releaseId },
+        body: { sourceType: type, sourceId: selected!.id, targetType, targetId, targetName, releaseId: group.releaseId },
       })
       const reassignedIds = new Set(group.tracks.map((t) => t.id))
       setTracks((prev) => prev.filter((t) => !reassignedIds.has(t.id)))
@@ -302,7 +364,7 @@ function AdminMislabeled() {
     }
   }
 
-  const ignore = async (entity) => {
+  const ignore = async (entity: MislabeledEntity) => {
     if (!window.confirm(`Ignore "${entity.name}" (${entity.id})? It will be hidden until it is detected again.`)) return
     setProcessing(true)
     try {
@@ -319,7 +381,7 @@ function AdminMislabeled() {
     }
   }
 
-  const flagEntity = async ({ targetId, targetName }) => {
+  const flagEntity = async ({ targetId, targetName }: ReassignTarget) => {
     setProcessing(true)
     try {
       await requestJSONwithCredentials({
@@ -338,14 +400,14 @@ function AdminMislabeled() {
   const convertToLabel = async () => {
     if (
       !window.confirm(
-        `Convert artist "${selected.name}" (${selected.id}) into a label? Every track credited to it will be re-credited to the label, this artist's credit removed, its followers moved to follow the label, and the artist retired.`,
+        `Convert artist "${selected!.name}" (${selected!.id}) into a label? Every track credited to it will be re-credited to the label, this artist's credit removed, its followers moved to follow the label, and the artist retired.`,
       )
     )
       return
     setProcessing(true)
     try {
-      const res = await requestJSONwithCredentials({
-        url: `${apiURL}/admin/mislabeled/artist/${selected.id}/convert-to-label`,
+      const res = await requestJSONwithCredentials<{ deleted?: boolean; labelId: number }>({
+        url: `${apiURL}/admin/mislabeled/artist/${selected!.id}/convert-to-label`,
         method: 'POST',
       })
       window.alert(
@@ -353,7 +415,7 @@ function AdminMislabeled() {
           ? 'Converted to label; followers moved and the artist retired.'
           : 'Converted to label, but the artist was kept: its followers could not be moved (the label has no Bandcamp store page).',
       )
-      setConvertedLabel({ id: res.labelId, name: selected.name })
+      setConvertedLabel({ id: res.labelId, name: selected!.name })
       await fetchEntities(type)
     } catch (e) {
       console.error(e)
@@ -367,7 +429,7 @@ function AdminMislabeled() {
     setProcessing(true)
     try {
       await requestJSONwithCredentials({
-        url: `${apiURL}/admin/labels/${convertedLabel.id}/refetch-bandcamp-artists`,
+        url: `${apiURL}/admin/labels/${convertedLabel!.id}/refetch-bandcamp-artists`,
         method: 'POST',
       })
       window.alert(
@@ -382,10 +444,10 @@ function AdminMislabeled() {
     }
   }
 
-  const fixArtistMismatches = async ({ targetId, targetName }) => {
+  const fixArtistMismatches = async ({ targetId, targetName }: ReassignTarget) => {
     setProcessing(true)
     try {
-      const res = await requestJSONwithCredentials({
+      const res = await requestJSONwithCredentials<{ fixed: number; checked: number }>({
         url: `${apiURL}/admin/artists/${targetId}/fix-bandcamp-mismatches`,
         method: 'POST',
       })
@@ -403,10 +465,10 @@ function AdminMislabeled() {
     }
   }
 
-  const fixMismatch = async (storeArtistId) => {
+  const fixMismatch = async (storeArtistId: ArtistNameMismatch['storeArtistId']) => {
     setProcessing(true)
     try {
-      const res = await requestJSONwithCredentials({
+      const res = await requestJSONwithCredentials<{ fixed?: boolean; name?: string; reason?: string }>({
         url: `${apiURL}/admin/bandcamp/artist-name-mismatches/${storeArtistId}/fix`,
         method: 'POST',
       })
@@ -424,7 +486,7 @@ function AdminMislabeled() {
     }
   }
 
-  const ignoreMismatch = async (storeArtistId) => {
+  const ignoreMismatch = async (storeArtistId: ArtistNameMismatch['storeArtistId']) => {
     setProcessing(true)
     try {
       await requestJSONwithCredentials({
@@ -445,7 +507,7 @@ function AdminMislabeled() {
     if (!url) return
     setProcessing(true)
     try {
-      const res = await requestJSONwithCredentials({
+      const res = await requestJSONwithCredentials<{ fixed?: boolean; name?: string; reason?: string }>({
         url: `${apiURL}/admin/bandcamp/fix-artist-page`,
         method: 'POST',
         body: { url },
@@ -468,14 +530,14 @@ function AdminMislabeled() {
   const cleanup = async () => {
     if (
       !window.confirm(
-        `Clean up "${selected.name}" (${selected.id})? Clears its bogus Bandcamp URL and deletes the ${type} if it has no tracks or followers left.`,
+        `Clean up "${selected!.name}" (${selected!.id})? Clears its bogus Bandcamp URL and deletes the ${type} if it has no tracks or followers left.`,
       )
     )
       return
     setProcessing(true)
     try {
-      const res = await requestJSONwithCredentials({
-        url: `${apiURL}/admin/mislabeled/${type}/${selected.id}/cleanup`,
+      const res = await requestJSONwithCredentials<{ deleted?: boolean }>({
+        url: `${apiURL}/admin/mislabeled/${type}/${selected!.id}/cleanup`,
         method: 'POST',
       })
       window.alert(res.deleted ? 'Source deleted.' : 'URL cleared; source kept (it still has tracks or followers).')
@@ -491,14 +553,14 @@ function AdminMislabeled() {
   const removeUrl = async () => {
     if (
       !window.confirm(
-        `Remove the Bandcamp URL from artist "${selected.name}" (${selected.id})? The artist and all its tracks are kept; only its link to the Bandcamp page is cleared so a future import won't re-absorb tracks onto it.`,
+        `Remove the Bandcamp URL from artist "${selected!.name}" (${selected!.id})? The artist and all its tracks are kept; only its link to the Bandcamp page is cleared so a future import won't re-absorb tracks onto it.`,
       )
     )
       return
     setProcessing(true)
     try {
       await requestJSONwithCredentials({
-        url: `${apiURL}/admin/mislabeled/artist/${selected.id}/remove-url`,
+        url: `${apiURL}/admin/mislabeled/artist/${selected!.id}/remove-url`,
         method: 'POST',
       })
       window.alert('Bandcamp URL removed from the artist.')
@@ -652,11 +714,11 @@ function AdminMislabeled() {
           <div>
             <h2>
               {type === 'artist' ? 'Artist' : 'Label'}:{' '}
-              <BandcampLink url={selected.url}>{selected.name}</BandcampLink>{' '}
-              <span className="muted">({selected.id})</span>
+              <BandcampLink url={selected!.url}>{selected!.name}</BandcampLink>{' '}
+              <span className="muted">({selected!.id})</span>
             </h2>
             <div className="muted mislabeled-url">
-              <BandcampLink url={selected.url}>{selected.url}</BandcampLink>
+              <BandcampLink url={selected!.url}>{selected!.url}</BandcampLink>
             </div>
           </div>
           <div className="mislabeled-actions">

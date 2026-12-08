@@ -1,6 +1,7 @@
 import React, { Component } from 'react'
 import 'chart.js/auto'
 import { Chart } from 'react-chartjs-2'
+import type { ChartData, ChartOptions, ChartType } from 'chart.js'
 import { requestJSONwithCredentials, requestWithCredentials } from './request-json-with-credentials'
 import { apiURL } from './config'
 import beautify from 'js-beautify'
@@ -8,11 +9,12 @@ import { withRouter } from 'react-router-dom'
 import AdminDatabaseReset from './AdminDatabaseReset'
 import './Admin.css'
 import './AdminJobs.css'
-import AdminTabs from './AdminTabs.js'
+import AdminTabs from './AdminTabs'
 import { previewJSON, summariseRadiatorData } from './radiatorData'
+import type { RouteComponentProps } from 'react-router-dom'
 
-const L = require('partial.lenses')
-const R = require('ramda')
+import * as L from 'partial.lenses'
+import * as R from 'ramda'
 
 // Typing in the lens or config box redraws the chart once typing pauses for this long, not on every keystroke.
 const CHART_UPDATE_DELAY_MS = 300
@@ -21,11 +23,11 @@ const CHART_UPDATE_DELAY_MS = 300
 // in whole keeps every function in the build: with a direct eval the bundler only saw this file use L.collect and left
 // the rest of partial.lenses out of production builds, so a lens using L.when failed.
 // eslint-disable-next-line no-new-func
-const evaluateLens = (code) => new Function('L', 'R', `return (${code})`)(L, R)
+const evaluateLens = (code: string) => new Function('L', 'R', `return (${code})`)(L, R)
 
-const formatDateTime = (value) => (value ? new Date(value).toLocaleString() : '—')
+const formatDateTime = (value: string | number | Date | null | undefined) => (value ? new Date(value).toLocaleString() : '—')
 
-const downloadJSON = (data, fileName) => {
+const downloadJSON = (data: unknown, fileName: string) => {
   const url = URL.createObjectURL(new Blob([JSON.stringify(data, null, 2)], { type: 'application/json' }))
   const link = document.createElement('a')
   link.href = url
@@ -34,12 +36,49 @@ const downloadJSON = (data, fileName) => {
   URL.revokeObjectURL(url)
 }
 
-class Admin extends Component {
-  updateName(e) {
+// One point of the chart: what the lens collects from the radiator data.
+interface CollectedPoint {
+  time: string
+  label: string
+  value: unknown
+}
+
+interface RadiatorConfig {
+  id: number
+  name: string
+  lens: string
+  config: string
+}
+
+// The chart's data; an empty array when the lens failed (the view then shows an empty chart).
+type ChartDataState = { labels: unknown[]; datasets: { type: string; label: string; data: unknown[] }[] } | never[]
+
+interface AdminState {
+  loading: boolean
+  data: unknown
+  dataVisible: boolean
+  chartData: ChartDataState
+  chartDataVisible: boolean
+  collectDataVisible: boolean
+  visualisations: string
+  lens: string
+  lensVisible: boolean
+  collectOutput: CollectedPoint[]
+  configVisible: boolean
+  configs: RadiatorConfig[]
+  config: string
+  name?: string
+  dataError?: boolean
+}
+
+class Admin extends Component<RouteComponentProps, AdminState> {
+  chartUpdateTimeout: ReturnType<typeof setTimeout> | undefined
+
+  updateName(e: React.ChangeEvent<HTMLInputElement>) {
     this.setState({ name: e.target.value })
   }
 
-  constructor(props) {
+  constructor(props: RouteComponentProps) {
     super(props)
     this.state = {
       loading: true,
@@ -82,8 +121,8 @@ class Admin extends Component {
 
   async updateRadiatorData() {
     this.setState({ loading: true })
-    const data = await requestJSONwithCredentials({ url: `${apiURL}/admin/radiator` })
-    const configs = await requestJSONwithCredentials({ url: `${apiURL}/admin/radiator/config` })
+    const data = await requestJSONwithCredentials<unknown>({ url: `${apiURL}/admin/radiator` })
+    const configs = await requestJSONwithCredentials<RadiatorConfig[]>({ url: `${apiURL}/admin/radiator/config` })
     this.setState({
       data,
       configs,
@@ -105,31 +144,31 @@ class Admin extends Component {
     this.chartUpdateTimeout = setTimeout(() => this.updateChart(), CHART_UPDATE_DELAY_MS)
   }
 
-  updateConfig(e) {
+  updateConfig(e: React.ChangeEvent<HTMLTextAreaElement>) {
     const config = e.target.value
     window.localStorage.setItem('config', config)
     this.setState({ config: config }, this.scheduleChartUpdate.bind(this))
   }
 
-  updateLens(e) {
+  updateLens(e: React.ChangeEvent<HTMLTextAreaElement>) {
     const text = e.target.value
     window.localStorage.setItem('lens', text)
     this.setState({ lens: text }, this.scheduleChartUpdate.bind(this))
   }
 
   updateChart() {
-    let chartData = []
+    let chartData: ChartDataState = []
     try {
       const lensCode = evaluateLens(this.state.lens)
       const collectOutput = L.collect(lensCode, this.state.data)
       this.setState({ collectOutput })
-      const grouped = R.groupBy(R.prop('label'), collectOutput)
+      const grouped = R.groupBy((point: CollectedPoint) => point.label, collectOutput as CollectedPoint[])
       chartData = {
-        labels: Object.values(grouped)[0].map(R.prop('time')),
+        labels: Object.values(grouped)[0]!.map((point) => point.time),
         datasets: Object.entries(grouped).map(([label, values]) => ({
           type: 'bar',
           label,
-          data: values.map(R.prop('value')),
+          data: values!.map((point) => point.value),
         })),
       }
       this.setState({ dataError: false })
@@ -167,14 +206,14 @@ class Admin extends Component {
     this.setState({ lens: beautify(this.state.lens) })
   }
 
-  selectConfig(e) {
-    const config = this.state.configs.find(R.propEq(Number(e.target.value), 'id'))
+  selectConfig(e: React.ChangeEvent<HTMLSelectElement>) {
+    const config = this.state.configs.find(R.propEq(Number(e.target.value), 'id'))!
     window.localStorage.setItem('lens', config.lens)
     window.localStorage.setItem('config', config.config)
     this.setState({ config: config.config, lens: config.lens, name: config.name }, this.updateChart.bind(this))
   }
 
-  async saveConfig(e) {
+  async saveConfig(e: React.FormEvent) {
     e.preventDefault()
     await requestJSONwithCredentials({
       url: `${apiURL}/admin/radiator/config`,
@@ -215,7 +254,7 @@ class Admin extends Component {
                   <td>
                     <span
                       className={latestSuccess ? 'admin-jobs-status-success' : 'admin-jobs-status-failed'}
-                      title={latestError || undefined}
+                      title={(latestError as string | null) || undefined}
                     >
                       {latestSuccess ? 'Success' : 'Failed'}
                     </span>
@@ -251,7 +290,12 @@ class Admin extends Component {
         <div className="admin-grid">
           <div className="admin-column">
             <div className="admin-page-chart">
-              <Chart type={config.type} options={this.state.config} data={this.state.chartData} />
+              {/* TODO(types): `options` is given the JSON text of the config, not a parsed object. */}
+              <Chart
+                type={config.type as ChartType}
+                options={this.state.config as unknown as ChartOptions}
+                data={this.state.chartData as ChartData}
+              />
             </div>
             <div className="admin-field">
               <h2

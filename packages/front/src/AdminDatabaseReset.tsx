@@ -2,12 +2,17 @@ import React, { useEffect, useState } from 'react'
 import { requestJSONwithCredentials } from './request-json-with-credentials'
 import { apiURL, isPreviewEnv } from './config'
 
+interface AdminCapabilities {
+  databaseReset?: boolean
+  environmentName: string
+}
+
 // Preview-only "danger zone" that wipes and rebuilds the database. Rendered
 // only when the client build is a preview AND the server reports the capability
 // (the server is authoritative; this is just to avoid showing a dead control).
 // Resetting requires typing the exact environment name, then a final confirm.
 export default function AdminDatabaseReset() {
-  const [capability, setCapability] = useState(null)
+  const [capability, setCapability] = useState<AdminCapabilities | null>(null)
   const [typed, setTyped] = useState('')
   const [busy, setBusy] = useState(false)
 
