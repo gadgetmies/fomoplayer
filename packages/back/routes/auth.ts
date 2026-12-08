@@ -1,31 +1,62 @@
-const crypto = require('crypto')
-const express = require('express')
-const passport = require('passport')
-const fs = require('fs')
-const path = require('path')
-const defaultAccount = require('../db/account.js')
-const defaultConfig = require('../config.js')
-const { queryAccountCount: defaultQueryAccountCount, consumeHandoffJti: defaultConsumeHandoffJti } = require('./db')
-const { deleteInviteCode: defaultDeleteInviteCode } = require('../db/account')
-const { v4: uuid } = require('uuid')
-const { createApiKey, ADMIN_API_KEY_RATE_LIMITS } = require('../db/api-key')
-const { isAdminUserId } = require('./shared/auth')
-const defaultExtensionRefreshToken = require('../db/extension-refresh-token')
-const defaultTokenServer = require('../token-server')
-const { getAuthorizationUrl, requestTokens, storeName: spotifyStoreName } = require('../routes/shared/spotify')
-const { upsertUserAuthorizationTokens } = require('./db')
-const { isSafeRedirectPath, evaluateHandoffTarget } = require('./shared/safe-redirect')
-const { mintHandoffToken: defaultMintHandoffToken, verifyHandoffToken: defaultVerifyHandoffToken } = require('./shared/auth-handoff-token')
-const {
-  issueCode: defaultIssueCode,
-  consumeCode: defaultConsumeCode,
-  usedChallenges: defaultUsedChallenges,
-} = require('./shared/cli-auth-code')
-const { verifyActionsToken: defaultVerifyActionsToken, GITHUB_ACTIONS_ISSUER } = require('./shared/github-actions-oidc')
-const { evaluateSignUpPolicy, getRequestOrigin, isGoogleSubAllowed } = require('./shared/auth-flow')
+import fomoplayerShared = require('fomoplayer_shared')
+import crypto = require('crypto')
+import express = require('express')
+import type { NextFunction, Request, Response } from 'express'
+import passport = require('passport')
+import fs = require('fs')
+import path = require('path')
+import defaultAccount = require('../db/account')
+import defaultConfig = require('../config')
+import { queryAccountCount as defaultQueryAccountCount, consumeHandoffJti as defaultConsumeHandoffJti } from './db'
+import { deleteInviteCode as defaultDeleteInviteCode } from '../db/account'
+import { v4 as uuid } from 'uuid'
+import { createApiKey, ADMIN_API_KEY_RATE_LIMITS } from '../db/api-key'
+import { isAdminUserId } from './shared/auth'
+import defaultExtensionRefreshToken = require('../db/extension-refresh-token')
+import defaultTokenServer = require('../token-server')
+import { getAuthorizationUrl, requestTokens, storeName as spotifyStoreName } from '../routes/shared/spotify'
+import { upsertUserAuthorizationTokens } from './db'
+import { isSafeRedirectPath, evaluateHandoffTarget } from './shared/safe-redirect'
+import { mintHandoffToken as defaultMintHandoffToken, verifyHandoffToken as defaultVerifyHandoffToken } from './shared/auth-handoff-token'
+import { issueCode as defaultIssueCode, consumeCode as defaultConsumeCode, usedChallenges as defaultUsedChallenges } from './shared/cli-auth-code'
+import { verifyActionsToken as defaultVerifyActionsToken, GITHUB_ACTIONS_ISSUER } from './shared/github-actions-oidc'
+import { evaluateSignUpPolicy, getRequestOrigin, isGoogleSubAllowed } from './shared/auth-flow'
 
 const GOOGLE_OIDC_ISSUER = 'accounts.google.com'
-const defaultLogger = require('fomoplayer_shared').logger(__filename)
+
+// Express types each query value as string | string[] | ParsedQs | ParsedQs[]; these routes read them as plain
+// strings, as they always have.
+const queryParams = (req: Request) => req.query as Record<string, string | undefined>
+
+// passport-openidconnect takes an object as `state` and hands it back on the return route; its types say string.
+const authenticateOidc = (options: Record<string, unknown>) =>
+  passport.authenticate('openidconnect', options as unknown as passport.AuthenticateOptions)
+
+// The claims of a verified handoff token.
+interface HandoffPayload {
+  exp: number
+  jti: string
+  sub: string
+  oidcIssuer: string
+}
+
+interface AuthRouterOptions {
+  account?: typeof defaultAccount
+  consumeHandoffJti?: typeof defaultConsumeHandoffJti
+  deleteInviteCode?: typeof defaultDeleteInviteCode
+  queryAccountCount?: typeof defaultQueryAccountCount
+  config?: typeof defaultConfig
+  mintHandoffTokenFn?: typeof defaultMintHandoffToken
+  verifyHandoffTokenFn?: typeof defaultVerifyHandoffToken
+  logger?: typeof defaultLogger
+  issueCodeFn?: typeof defaultIssueCode
+  consumeCodeFn?: typeof defaultConsumeCode
+  usedChallenges?: typeof defaultUsedChallenges
+  verifyActionsTokenFn?: typeof defaultVerifyActionsToken
+  extensionRefreshToken?: typeof defaultExtensionRefreshToken
+  tokenServer?: typeof defaultTokenServer
+}
+const defaultLogger = fomoplayerShared.logger(__filename)
 const cliTemplateDir = path.resolve(__dirname, '../public/auth/cli')
 const cliTemplates = {
   login: fs.readFileSync(path.join(cliTemplateDir, 'login.html'), 'utf8'),
@@ -34,7 +65,7 @@ const cliTemplates = {
   denied: fs.readFileSync(path.join(cliTemplateDir, 'denied.html'), 'utf8'),
   used: fs.readFileSync(path.join(cliTemplateDir, 'used.html'), 'utf8'),
 }
-const renderCliTemplate = (templateName, replacements = {}) => {
+const renderCliTemplate = (templateName: keyof typeof cliTemplates, replacements: Record<string, unknown> = {}) => {
   const template = cliTemplates[templateName]
   return Object.entries(replacements).reduce(
     (html, [key, value]) => html.replaceAll(`{{${key}}}`, String(value)),
@@ -57,7 +88,7 @@ const createAuthRouter = ({
   verifyActionsTokenFn = defaultVerifyActionsToken,
   extensionRefreshToken = defaultExtensionRefreshToken,
   tokenServer = defaultTokenServer,
-} = {}) => {
+}: AuthRouterOptions = {}) => {
   const router = express.Router()
   const {
     frontendURL,
@@ -96,12 +127,13 @@ const createAuthRouter = ({
       internalAuthHandoffIssuer &&
       internalAuthApiAudience,
   )
-  const isExtensionIdAllowed = (extensionId) => extensionAllowlist.has(extensionId)
-  const isAllowedExtensionRedirectUri = (redirectUri) =>
+  const isExtensionIdAllowed = (extensionId: string | undefined): extensionId is string =>
+    extensionAllowlist.has(extensionId as string)
+  const isAllowedExtensionRedirectUri = (redirectUri: unknown): redirectUri is string =>
     typeof redirectUri === 'string' &&
     redirectUri.length <= 2048 &&
     extensionOauthAllowedRedirectPatterns.some((pattern) => pattern.test(redirectUri))
-  const buildExtensionRedirectUrl = (code, state, redirectUri) => {
+  const buildExtensionRedirectUrl = (code: string, state: string, redirectUri: string) => {
     const url = new URL(redirectUri)
     url.searchParams.set('code', code)
     url.searchParams.set('state', state)
@@ -125,13 +157,22 @@ const createAuthRouter = ({
   )
   const canMintHandoff = Boolean(oidcHandoffSecret && apiOrigin)
 
-  const redirectWithLoginFailed = (res) => res.redirect(loginFailedUrl)
-  const safeFrontendRedirect = (res, returnPath) => {
+  const verifyHandoffToken = (args: {
+    token?: string
+    secret?: string
+    issuer?: string | null
+    audience?: string | null
+  }) =>
+    // `as never`: verifyHandoffToken is still JavaScript, so TypeScript infers its parameter and result types badly
+    verifyHandoffTokenFn(args as never) as unknown as HandoffPayload | null
+
+  const redirectWithLoginFailed = (res: Response) => res.redirect(loginFailedUrl)
+  const safeFrontendRedirect = (res: Response, returnPath: string | undefined) => {
     const safePath = isSafeRedirectPath(returnPath, frontendURL) ? returnPath : ''
     return res.redirect(`${frontendURL}${safePath}`)
   }
 
-  const logout = (req, res, next) => {
+  const logout = (req: Request, res: Response, next: NextFunction) => {
     req.logout((err) => {
       if (err) {
         next('Logout failed. Please contact an admin.')
@@ -150,19 +191,19 @@ const createAuthRouter = ({
   }
 
   router.get('/login/google', (req, res, next) => {
-    if (req.query.invite_code) {
-      req.session.inviteCode = req.query.invite_code
+    if (queryParams(req).invite_code) {
+      req.session.inviteCode = queryParams(req).invite_code
     }
-    const { returnPath } = req.query
+    const { returnPath } = queryParams(req)
 
     if (shouldDelegateToAuthority()) {
-      const url = new URL(oidcHandoffUrl)
+      const url = new URL(oidcHandoffUrl as string) // set whenever isHandoffConsumerConfigured is
       if (returnPath) url.searchParams.set('returnPath', returnPath)
       url.searchParams.set('handoffTarget', getRequestOrigin(req))
       return res.redirect(url.toString())
     }
 
-    const requestedHandoffTarget = req.query.handoffTarget
+    const requestedHandoffTarget = queryParams(req).handoffTarget
     let handoffTarget
     if (requestedHandoffTarget) {
       const evaluation = evaluateHandoffTarget(requestedHandoffTarget, allowedPreviewOriginRegexes)
@@ -177,12 +218,12 @@ const createAuthRouter = ({
       handoffTarget = requestedHandoffTarget
     }
 
-    return passport.authenticate('openidconnect', {
+    return authenticateOidc({
       state: { returnPath, handoffTarget },
     })(req, res, next)
   })
 
-  const clearCliSession = (req) => {
+  const clearCliSession = (req: Request) => {
     if (!req.session) return
     delete req.session.cliCallbackPort
     delete req.session.cliCodeChallenge
@@ -192,18 +233,18 @@ const createAuthRouter = ({
   }
 
   router.get('/login/cli', (req, res) => {
-    const portFromQuery = parseInt(req.query.callbackPort, 10)
+    const portFromQuery = parseInt(queryParams(req).callbackPort ?? '', 10)
     const callbackPort = Number.isInteger(portFromQuery) && portFromQuery >= 1024 && portFromQuery <= 65535
       ? portFromQuery
       : req.session?.cliCallbackPort
 
-    if (!Number.isInteger(callbackPort) || callbackPort < 1024 || callbackPort > 65535) {
+    if (callbackPort === undefined || !Number.isInteger(callbackPort) || callbackPort < 1024 || callbackPort > 65535) {
       return res.status(400).json({ error: 'callbackPort must be an integer between 1024 and 65535' })
     }
 
-    const codeChallenge = req.query.code_challenge ?? req.session?.cliCodeChallenge
-    const codeChallengeMethod = req.query.code_challenge_method ?? req.session?.cliCodeChallengeMethod
-    const state = req.query.state ?? req.session?.cliState
+    const codeChallenge = queryParams(req).code_challenge ?? req.session?.cliCodeChallenge
+    const codeChallengeMethod = queryParams(req).code_challenge_method ?? req.session?.cliCodeChallengeMethod
+    const state = queryParams(req).state ?? req.session?.cliState
 
     if (!codeChallenge || codeChallengeMethod !== 'S256' || !state) {
       return res.status(400).json({ error: 'code_challenge (S256) and state are required' })
@@ -220,7 +261,7 @@ const createAuthRouter = ({
     req.session.cliCodeChallengeMethod = codeChallengeMethod
     req.session.cliState = state
 
-    if (req.query.loginFailed === 'true') {
+    if (queryParams(req).loginFailed === 'true') {
       return res.status(200).type('html').send(renderCliTemplate('failed'))
     }
 
@@ -235,8 +276,8 @@ const createAuthRouter = ({
   })
 
   router.get('/login/cli/google', (req, res, next) => {
-    const callbackPort = parseInt(req.query.callbackPort, 10)
-    if (!Number.isInteger(callbackPort) || callbackPort < 1024 || callbackPort > 65535) {
+    const callbackPort = parseInt(queryParams(req).callbackPort ?? '', 10)
+    if (callbackPort === undefined || !Number.isInteger(callbackPort) || callbackPort < 1024 || callbackPort > 65535) {
       return res.status(400).json({ error: 'callbackPort must be an integer between 1024 and 65535' })
     }
     const codeChallenge = req.session?.cliCodeChallenge
@@ -245,7 +286,7 @@ const createAuthRouter = ({
     if (!codeChallenge || codeChallengeMethod !== 'S256' || !state) {
       return res.status(400).json({ error: 'Session missing PKCE parameters' })
     }
-    return passport.authenticate('openidconnect', {
+    return authenticateOidc({
       state: {
         returnToCli: true,
         cliCallbackPort: callbackPort,
@@ -262,7 +303,7 @@ const createAuthRouter = ({
     const callbackPort = req.session?.cliCallbackPort
     const codeChallenge = req.session?.cliCodeChallenge
     const state = req.session?.cliState
-    if (!Number.isInteger(callbackPort) || callbackPort < 1024 || callbackPort > 65535) {
+    if (callbackPort === undefined || !Number.isInteger(callbackPort) || callbackPort < 1024 || callbackPort > 65535) {
       return res.status(400).json({ error: 'Session missing CLI callback port' })
     }
     if (!codeChallenge || !state) {
@@ -312,7 +353,7 @@ const createAuthRouter = ({
     }
   })
 
-  const extensionPageShell = (title, body) => `<!DOCTYPE html>
+  const extensionPageShell = (title: string, body: string) => `<!DOCTYPE html>
 <html lang="en">
 <head>
   <meta charset="UTF-8">
@@ -341,7 +382,7 @@ const createAuthRouter = ({
 </body>
 </html>`
 
-  const clearExtensionSession = (req) => {
+  const clearExtensionSession = (req: Request) => {
     if (!req.session) return
     delete req.session.extensionId
     delete req.session.extensionCodeChallenge
@@ -351,7 +392,7 @@ const createAuthRouter = ({
     delete req.session.extensionAccountChosenFor
   }
 
-  const sendExtensionLinkUsed = (res) =>
+  const sendExtensionLinkUsed = (res: Response) =>
     res.status(410).type('html').send(extensionPageShell('Extension Link Already Used',
       `<h1>This link has already been used</h1>
   <p>This sign-in request has already been answered. To sign in again, start the login from the Fomo Player extension. You can close this tab.</p>`))
@@ -361,16 +402,16 @@ const createAuthRouter = ({
       return res.status(503).json({ error: 'Extension login is not configured on this backend' })
     }
 
-    const requestedExtensionId = req.query.extensionId ?? req.session?.extensionId
+    const requestedExtensionId = queryParams(req).extensionId ?? req.session?.extensionId
     if (!isExtensionIdAllowed(requestedExtensionId)) {
       logger.warn('Rejected extension login: extensionId not allowed', { requestedExtensionId })
       return res.status(400).json({ error: 'Unknown or invalid extensionId' })
     }
 
-    const codeChallenge = req.query.code_challenge ?? req.session?.extensionCodeChallenge
-    const codeChallengeMethod = req.query.code_challenge_method ?? req.session?.extensionCodeChallengeMethod
-    const state = req.query.state ?? req.session?.extensionState
-    const requestedRedirectUri = req.query.redirect_uri ?? req.session?.extensionRedirectUri
+    const codeChallenge = queryParams(req).code_challenge ?? req.session?.extensionCodeChallenge
+    const codeChallengeMethod = queryParams(req).code_challenge_method ?? req.session?.extensionCodeChallengeMethod
+    const state = queryParams(req).state ?? req.session?.extensionState
+    const requestedRedirectUri = queryParams(req).redirect_uri ?? req.session?.extensionRedirectUri
 
     if (!codeChallenge || codeChallengeMethod !== 'S256' || !state) {
       return res.status(400).json({ error: 'code_challenge (S256) and state are required' })
@@ -441,7 +482,7 @@ const createAuthRouter = ({
     if (!isAllowedExtensionRedirectUri(extensionRedirectUri)) {
       return res.status(400).json({ error: 'Session missing or invalid redirect_uri' })
     }
-    return passport.authenticate('openidconnect', {
+    return authenticateOidc({
       state: {
         returnToExtension: true,
         extensionId,
@@ -494,8 +535,9 @@ const createAuthRouter = ({
   <p>The extension login was aborted. You can close this tab.</p>`))
   })
 
-  const issueExtensionAccessToken = async (userId) =>
+  const issueExtensionAccessToken = async (userId: number) =>
     tokenServer.issueInternalToken({
+      secret: undefined, // required by the still-JavaScript token server's inferred type; it signs with the private key
       privateKey: internalAuthHandoffPrivateKey,
       keyId: internalAuthHandoffKeyId,
       issuer: internalAuthHandoffIssuer,
@@ -604,7 +646,7 @@ const createAuthRouter = ({
       let publicKeyPem = internalAuthHandoffPublicKey
       if (!publicKeyPem && internalAuthHandoffPrivateKey) {
         const publicKeyObject = crypto.createPublicKey(internalAuthHandoffPrivateKey)
-        publicKeyPem = publicKeyObject.export({ type: 'spki', format: 'pem' })
+        publicKeyPem = publicKeyObject.export({ type: 'spki', format: 'pem' }) as string
       }
       const jwk = await tokenServer.getInternalPublicJwk({
         publicKey: publicKeyPem,
@@ -618,7 +660,7 @@ const createAuthRouter = ({
   })
 
   router.get('/login/google/return', (req, res, next) => {
-    passport.authenticate('openidconnect', (err, user, info) => {
+    passport.authenticate('openidconnect', (err: Error | null, user: Express.User | false | null, info: any) => { // eslint-disable-line @typescript-eslint/no-explicit-any -- passport's info is whatever the strategy attached (state, failure message)
       if (err) {
         logger.error('OIDC authentication errored', {
           errorMessage: err?.message ?? String(err),
@@ -639,7 +681,7 @@ const createAuthRouter = ({
       const { returnToCli, cliCallbackPort, returnToExtension, returnPath, handoffTarget } = passportState
 
       if (returnToCli) {
-        const port = parseInt(cliCallbackPort, 10)
+        const port = parseInt(cliCallbackPort as string, 10)
         if (!Number.isInteger(port) || port < 1024 || port > 65535) return redirectWithLoginFailed(res)
         const cliCodeChallenge = info?.state?.cliCodeChallenge
         const cliCodeChallengeMethod = info?.state?.cliCodeChallengeMethod
@@ -734,7 +776,7 @@ const createAuthRouter = ({
         } catch (e) {
           logger.warn('Minting handoff token failed', {
             reason: 'handoff-mint-failed',
-            errorMessage: e?.message ?? String(e),
+            errorMessage: (e as Error)?.message ?? String(e),
           })
           return redirectWithLoginFailed(res)
         }
@@ -766,8 +808,8 @@ const createAuthRouter = ({
         return redirectWithLoginFailed(res)
       }
 
-      const { token, returnPath } = req.query
-      const payload = verifyHandoffTokenFn({
+      const { token, returnPath } = queryParams(req)
+      const payload = verifyHandoffToken({
         token,
         secret: oidcHandoffSecret,
         issuer: oidcHandoffAuthorityOrigin,
@@ -841,7 +883,7 @@ const createAuthRouter = ({
       const name = typeof rawName === 'string' && rawName.trim().length > 0 ? rawName.trim().slice(0, 100) : 'fomoplayer CLI'
       if (!token) return res.status(400).json({ error: 'token is required' })
       if (!canMintHandoff) return res.status(503).json({ error: 'API key exchange not configured' })
-      const payload = verifyHandoffTokenFn({ token, secret: oidcHandoffSecret, issuer: apiOrigin, audience: apiOrigin })
+      const payload = verifyHandoffToken({ token, secret: oidcHandoffSecret, issuer: apiOrigin, audience: apiOrigin })
       if (!payload) return res.status(401).json({ error: 'Invalid or expired token' })
       const expiresAt = new Date(payload.exp * 1000)
       const consumed = await consumeHandoffJti(payload.jti, expiresAt)
@@ -860,13 +902,15 @@ const createAuthRouter = ({
     return res.json({ id: req.user.id })
   })
 
-  router.get('/spotify', async ({ user: { id: userId }, query }, res) => {
-    const authorizationUrl = getAuthorizationUrl(query.path, query.write === 'true')
+  router.get('/spotify', async ({ user, query }, res) => {
+    const { id: userId } = user!
+    const authorizationUrl = getAuthorizationUrl(query.path as string, query.write === 'true')
     res.redirect(authorizationUrl)
   })
 
-  router.get('/spotify/callback', async ({ user: { id: userId }, query: { code, state } }, res) => {
-    const [path] = Array.from(new URLSearchParams(decodeURIComponent(state)).values())
+  router.get('/spotify/callback', async ({ user, query: { code, state } }, res) => {
+    const { id: userId } = user!
+    const [path] = Array.from(new URLSearchParams(decodeURIComponent(state as string)).values())
     try {
       const result = await requestTokens(code)
       const { expires_in, access_token, refresh_token, scope } = result.body
@@ -879,7 +923,7 @@ const createAuthRouter = ({
         scope.split(' '),
       )
     } catch (e) {
-      logger.error(`Spotify callback handling failed: ${e.toString()}`)
+      logger.error(`Spotify callback handling failed: ${String(e)}`)
     }
     const safePath = isSafeRedirectPath(path, frontendURL) ? path : ''
     res.redirect(`${frontendURL}${safePath}`)
@@ -944,5 +988,4 @@ const createAuthRouter = ({
 }
 
 const router = createAuthRouter()
-module.exports = router
-module.exports.createAuthRouter = createAuthRouter
+export = Object.assign(router, { createAuthRouter })
