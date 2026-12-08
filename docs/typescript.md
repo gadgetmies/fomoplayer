@@ -13,7 +13,7 @@ JavaScript file appears in `packages/` (`.github/scripts/no-new-javascript.test.
 | `cli` | `tsx` (`bin/fomoplayer.js` and `bin/fomo-mcp-server.js` register it) | `yarn workspace fomoplayer-cli typecheck` |
 | `shared` | whatever loads it (`tsx` in Node; see the exceptions below) | `yarn workspace fomoplayer_shared typecheck` |
 | `front` | Vite (esbuild/Oxc strips the types; `yarn build` runs `tsc -p tsconfig.build.json` first, so a type error fails the build) | `yarn workspace fomoplayer_front typecheck` |
-| `browser-extension` | Babel's TypeScript preset in webpack; the build scripts (`webpack.config.ts`, `utils/*.ts`) run through `node --import tsx` | `yarn workspace fomoplayer_browser_extension typecheck` (checks `src` and the build scripts) |
+| `browser-extension` | esbuild (`esbuild-loader`) in webpack; the build scripts (`webpack.config.ts`, `utils/*.ts`) run through `node --import tsx` | `yarn workspace fomoplayer_browser_extension typecheck` (checks `src` and the build scripts) |
 
 `yarn typecheck` at the root checks every package, and CI runs it.
 

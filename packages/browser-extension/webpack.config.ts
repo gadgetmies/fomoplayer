@@ -98,7 +98,10 @@ const options: Configuration = {
             loader: 'source-map-loader',
           },
           {
-            loader: 'babel-loader',
+            // Strips the types and compiles JSX (tsconfig.json: "jsx": "react", the classic runtime), as Babel's
+            // TypeScript and React presets did. No syntax is lowered: the target browsers run current JavaScript.
+            loader: 'esbuild-loader',
+            options: { target: 'esnext' },
           },
         ],
         exclude: /node_modules/,
@@ -106,9 +109,6 @@ const options: Configuration = {
     ],
   },
   resolve: {
-    alias: {
-      'react-dom': '@hot-loader/react-dom',
-    },
     extensions: fileExtensions.map((extension) => '.' + extension).concat(['.tsx', '.ts', '.jsx', '.js', '.css']),
   },
   plugins: [
