@@ -1,27 +1,49 @@
-const pg = require('fomoplayer_shared').db.pg
-const sql = require('sql-template-strings')
-const R = require('ramda')
-const { setArtistUpdated, setPlaylistUpdated, setLabelUpdated, setArtistMissing, setLabelMissing } = require('./db/watch')
-const { modules: storeModules } = require('../stores/store-modules')
-const BPromise = require('bluebird')
-const { updateIgnoresInUserTracks } = require('../shared/db/user')
-const logger = require('fomoplayer_shared').logger(__filename)
+import type { Connection } from 'pg-using-bluebird'
+import shared = require('fomoplayer_shared')
+const pg = shared.db.pg
+import sql from 'sql-template-strings'
+import R = require('ramda')
+import { setArtistUpdated, setPlaylistUpdated, setLabelUpdated, setArtistMissing, setLabelMissing } from './db/watch'
+import { modules as storeModules } from '../stores/store-modules'
+import BPromise = require('bluebird')
+import { updateIgnoresInUserTracks } from '../shared/db/user'
+const logger = shared.logger(__filename)
 
-const { addStoreTrack, ensureArtistExists, ensureReleaseExists, ensureLabelExists } = require('../shared/db/store')
+// A track as the store modules' transforms produce it (the fields used here).
+type IngestedTrack = StoreTrackPayload & {
+  label?: StoreLabelPayload
+  artists: StoreArtistPayload[]
+  purchased?: unknown
+}
 
-const {
+interface FetchMetrics {
+  skipped?: number
+  totalReleases?: number
+}
+
+import {
+  addStoreTrack,
+  ensureArtistExists,
+  ensureReleaseExists,
+  ensureLabelExists,
+  type StoreArtistPayload,
+  type StoreLabelPayload,
+  type StoreTrackPayload,
+} from '../shared/db/store'
+
+import {
   addPurchasedStoreTrackToUser,
   addPurchasedTracksToUsers,
-  addTrackToUser: addTrackToUserDb,
+  addTrackToUser as addTrackToUserDb,
   artistOnLabelInIgnore,
   addTracksToUser,
-} = require('../users/db.js')
-const { apiURL, trackMaxAgeDays } = require('../../config.js')
-const { queryTracksForStoreIds, queryTrackDetails, queryStoredTracksForUrls, queryTrackIdMappingForStoreUrl } = require('./db/tracks')
-const { queryLabelForRelease } = require('./db/release')
+} from '../users/db.js'
+import { apiURL, trackMaxAgeDays } from '../../config.js'
+import { queryTracksForStoreIds, queryTrackDetails, queryStoredTracksForUrls, queryTrackIdMappingForStoreUrl } from './db/tracks'
+import { queryLabelForRelease } from './db/release'
 
-const getUsersFollowingArtist = async (storeArtistId) => {
-  const [{ users }] = await pg.queryRowsAsync(
+const getUsersFollowingArtist = async (storeArtistId: number) => {
+  const [{ users }] = await pg.queryRowsAsync<{ users: number[] }>(
     // language=PostgreSQL
     sql`--getUsersFollowingArtist
 SELECT
@@ -36,8 +58,8 @@ WHERE
   return users
 }
 
-const getUsersFollowingLabel = (module.exports.getUsersFollowingLabel = async (storeLabelId) => {
-  const [{ users }] = await pg.queryRowsAsync(
+export const getUsersFollowingLabel = async (storeLabelId: number) => {
+  const [{ users }] = await pg.queryRowsAsync<{ users: number[] | null }>(
     // language=PostgreSQL
     sql`--getUsersFollowingLabel
 SELECT
@@ -50,10 +72,10 @@ WHERE
   )
 
   return users || []
-})
+}
 
-const getUsersFollowingPlaylist = async (playlistId) => {
-  const [{ users }] = await pg.queryRowsAsync(
+const getUsersFollowingPlaylist = async (playlistId: number) => {
+  const [{ users }] = await pg.queryRowsAsync<{ users: number[] }>(
     // language=PostgreSQL
     sql`--getUsersFollowingArtist
 SELECT
@@ -67,8 +89,13 @@ WHERE
   return users
 }
 
-const getStoreModule = function (storeUrl) {
-  const module = Object.values(storeModules).find((module) => module.logic.storeUrl === storeUrl)
+// The store modules are still JavaScript: only `logic` is used here and its shape is not typed yet.
+interface StoreModule {
+  logic: any
+}
+
+const getStoreModule = function (storeUrl: string): StoreModule {
+  const module = (Object.values(storeModules) as StoreModule[]).find((module) => module.logic.storeUrl === storeUrl)
   if (!module) {
     throw new Error('Store not found for url')
   }
@@ -76,18 +103,20 @@ const getStoreModule = function (storeUrl) {
   return module
 }
 
-const addStoreTracksToUsers = (module.exports.addStoreTracksToUsers = async (
-  storeUrl,
-  tracks,
-  userIds,
-  sourceId,
+export const addStoreTracksToUsers = async (
+  storeUrl: string,
+  tracks: IngestedTrack[],
+  userIds: number[],
+  sourceId: number,
   skipOld = true,
   type = 'tracks',
 ) => {
   logger.debug('Start processing received tracks', { userIds, storeUrl, skipOld, type })
 
-  let storedTracks = await queryStoredTracksForUrls(tracks.map(R.prop('url')))
-  const filteredTracks = tracks.filter(({ url }) => !storedTracks.find(R.propEq(url, 'url')))
+  let storedTracks: { id: number; url?: string }[] = await queryStoredTracksForUrls(
+    tracks.map((track) => track.url as string),
+  )
+  const filteredTracks = tracks.filter(({ url }) => !storedTracks.find((stored) => stored.url === url))
   if (filteredTracks.length === 0) {
     logger.debug(`All tracks already exist in database (stored count: ${storedTracks.length})`)
   }
@@ -115,7 +144,7 @@ const addStoreTracksToUsers = (module.exports.addStoreTracksToUsers = async (
       if (trackId) {
         storedTracks.push({ id: trackId })
       }
-    } catch (e) {
+    } catch (e: any) {
       logger.error(`Failed to add track to users`, e)
     }
   }
@@ -127,30 +156,48 @@ const addStoreTracksToUsers = (module.exports.addStoreTracksToUsers = async (
 
   logger.debug('addStoreTracksToUsers complete')
   return storedTracks.map(R.prop('id'))
-})
+}
 
-const addTrackToUser = (module.exports.addTrackToUser = async (tx, userId, artists, trackId, labelId, sourceId) => {
+export const addTrackToUser = async (
+  tx: Connection,
+  userId: number,
+  artists: { id: number }[],
+  trackId: number,
+  labelId: number | undefined,
+  sourceId: number,
+) => {
   if (await artistOnLabelInIgnore(tx, userId, artists, labelId)) {
     logger.debug('One of the artists ignored on label by user, skipping', { userId, artists, labelId })
   } else {
     await addTrackToUserDb(tx, userId, trackId, sourceId)
   }
-})
+}
 
 const DAY_MS = 1000 * 60 * 60 * 24
 // Whether an ingested track is old enough to skip. Purchased tracks and the
 // skipOld=false path are never skipped. maxAgeDays is configurable via the
 // TRACK_MAX_AGE_DAYS env var (see config.js).
-const isTrackTooOld = (
-  track,
-  { skipOld = true, type = 'tracks', maxAgeDays = trackMaxAgeDays, now = Date.now() } = {},
-) => skipOld && type !== 'purchased' && now - new Date(track.published).getTime() > maxAgeDays * DAY_MS
-module.exports.isTrackTooOld = isTrackTooOld
+export const isTrackTooOld = (
+  track: { published?: string | null },
+  {
+    skipOld = true,
+    type = 'tracks',
+    maxAgeDays = trackMaxAgeDays,
+    now = Date.now(),
+  }: { skipOld?: boolean; type?: string; maxAgeDays?: number; now?: number } = {},
+) => skipOld && type !== 'purchased' && now - new Date(track.published as string).getTime() > maxAgeDays * DAY_MS
 
-const addStoreTrackToUsers = async (storeUrl, userIds, track, sourceId, skipOld = true, type = 'tracks') => {
+const addStoreTrackToUsers = async (
+  storeUrl: string,
+  userIds: number[],
+  track: IngestedTrack,
+  sourceId: number,
+  skipOld = true,
+  type = 'tracks',
+) => {
   return BPromise.using(pg.getTransaction(), async (tx) => {
-    let labelId
-    let releaseId
+    let labelId: number | undefined
+    let releaseId: number | undefined
 
     if (isTrackTooOld(track, { skipOld, type })) {
       logger.info(`Track too old, skipping: ${track.id}`)
@@ -159,7 +206,7 @@ const addStoreTrackToUsers = async (storeUrl, userIds, track, sourceId, skipOld 
         labelId = (await ensureLabelExists(tx, storeUrl, track.label, sourceId)).labelId
       }
 
-      let artists = []
+      let artists: Awaited<ReturnType<typeof ensureArtistExists>>[] = []
       for (const artist of track.artists) {
         // TODO: match by release / isrc
         const res = await ensureArtistExists(tx, storeUrl, artist, sourceId)
@@ -191,10 +238,15 @@ const addStoreTrackToUsers = async (storeUrl, userIds, track, sourceId, skipOld 
   })
 }
 
-module.exports.updateArtistTracks = async (storeUrl, details, sourceId, metrics = {}) => {
+export const updateArtistTracks = async (
+  storeUrl: string,
+  details: any, // the follow's row as the job runner builds it: storeArtistId, url, ...
+  sourceId: number,
+  metrics: FetchMetrics = {},
+) => {
   const storeModule = getStoreModule(storeUrl)
   const users = await getUsersFollowingArtist(details.storeArtistId)
-  let combinedErrors = []
+  let combinedErrors: any[] = [] // [message, details] pairs; the details differ per error
 
   logger.debug(`Processing tracks for artist: ${details.url}`)
   try {
@@ -212,13 +264,13 @@ module.exports.updateArtistTracks = async (storeUrl, details, sourceId, metrics 
       try {
         combinedErrors = combinedErrors.concat(errors)
         await addStoreTracksToUsers(storeUrl, tracks, users, sourceId)
-      } catch (e) {
+      } catch (e: any) {
         const error = [`Failed to add artist tracks to users`, { error: e.toString(), sourceId, details }]
         combinedErrors.push(error)
         logger.error(`${error[0]}, error: ${JSON.stringify(error[1]).substring(0, 800)}, stack: ${e.stack}`)
       }
     }
-  } catch (e) {
+  } catch (e: any) {
     const statusCode = e.statusCode || e.response?.statusCode || e.response?.status
     if (e.isRateLimit) {
       // The store logs the rate limit once when it starts; here it is only
@@ -237,7 +289,7 @@ module.exports.updateArtistTracks = async (storeUrl, details, sourceId, metrics 
       logger.warn(`Artist not found in store (404): ${details.url}, marking as missing`)
       try {
         await setArtistMissing(details.storeArtistId)
-      } catch (markError) {
+      } catch (markError: any) {
         logger.error(`Failed to mark artist as missing: ${markError.toString()}`)
         combinedErrors.push([`Failed to mark artist as missing`, { error: markError.toString(), details }])
       }
@@ -256,21 +308,26 @@ module.exports.updateArtistTracks = async (storeUrl, details, sourceId, metrics 
   return combinedErrors
 }
 
-module.exports.updateLabelTracks = async (storeUrl, details, sourceId, metrics = {}) => {
+export const updateLabelTracks = async (
+  storeUrl: string,
+  details: any, // the follow's row as the job runner builds it: storeLabelId, url, ...
+  sourceId: number,
+  metrics: FetchMetrics = {},
+) => {
   logger.debug(`Updating label tracks: ${details.url}`)
   const storeModule = getStoreModule(storeUrl)
-  let users
+  let users: number[]
   try {
     users = await getUsersFollowingLabel(details.storeLabelId)
     logger.debug(`Found ${users.length} users following label ${details.url}`)
-  } catch (e) {
+  } catch (e: any) {
     const error = ['Error fetching user follows for label', { error: e.toString(), sourceId, details }]
     logger.error(`${error[0]}, error: ${JSON.stringify(error[1]).substring(0, 800)}, stack: ${e.stack}`)
     return [error]
   }
 
   logger.debug(`Processing tracks for label: ${details.url}`)
-  let combinedErrors = []
+  let combinedErrors: any[] = [] // [message, details] pairs; the details differ per error
   try {
     const generator = storeModule.logic.getLabelTracks(details)
     for await (const { tracks, errors, skipped = 0, totalReleases = 0 } of generator) {
@@ -287,13 +344,13 @@ module.exports.updateLabelTracks = async (storeUrl, details, sourceId, metrics =
         combinedErrors = combinedErrors.concat(errors)
         logger.debug(`Processing ${tracks.length} tracks`)
         await addStoreTracksToUsers(storeUrl, tracks, users, sourceId)
-      } catch (e) {
+      } catch (e: any) {
         const error = [`Failed to add label tracks to users`, { error: e.toString(), tracks, details }]
         combinedErrors.push(error)
         logger.error(`${error[0]}, error: ${JSON.stringify(error[1]).substring(0, 800)}, stack: ${e.stack}`)
       }
     }
-  } catch (e) {
+  } catch (e: any) {
     const statusCode = e.statusCode || e.response?.statusCode || e.response?.status
     if (e.isRateLimit) {
       // The store logs the rate limit once when it starts; here it is only
@@ -312,7 +369,7 @@ module.exports.updateLabelTracks = async (storeUrl, details, sourceId, metrics =
       logger.warn(`Label not found in store (404): ${details.url}, marking as missing`)
       try {
         await setLabelMissing(details.storeLabelId)
-      } catch (markError) {
+      } catch (markError: any) {
         logger.error(`Failed to mark label as missing: ${markError.toString()}`)
         combinedErrors.push([`Failed to mark label as missing`, { error: markError.toString(), details }])
       }
@@ -325,7 +382,7 @@ module.exports.updateLabelTracks = async (storeUrl, details, sourceId, metrics =
   if (combinedErrors.length === 0) {
     try {
       await setLabelUpdated(details.storeLabelId)
-    } catch (e) {
+    } catch (e: any) {
       logger.error('Error setting label updated')
     }
   }
@@ -335,8 +392,12 @@ module.exports.updateLabelTracks = async (storeUrl, details, sourceId, metrics =
   return combinedErrors
 }
 
-module.exports.updatePlaylistTracks = async (storeUrl, details, sourceId) => {
-  const err = []
+export const updatePlaylistTracks = async (
+  storeUrl: string,
+  details: any, // the follow's row as the job runner builds it: playlistId, url, ...
+  sourceId: number,
+) => {
+  const err: any[] = [] // [message, details] pairs; the details differ per error
   const storeModule = getStoreModule(storeUrl)
   const users = await getUsersFollowingPlaylist(details.playlistId)
 
@@ -346,13 +407,13 @@ module.exports.updatePlaylistTracks = async (storeUrl, details, sourceId) => {
       err.push(...errors)
       try {
         await addStoreTracksToUsers(storeUrl, tracks, users, sourceId)
-      } catch (e) {
+      } catch (e: any) {
         const error = [`Failed to add playlist tracks to users`, { error: e.toString(), tracks, sourceId, details }]
         err.push(error)
         logger.error(`${error[0]}, error: ${JSON.stringify(error[1]).substring(0, 800)}, stack: ${e.stack}`)
       }
     }
-  } catch (e) {
+  } catch (e: any) {
     if (e.isRateLimit) {
       // The store logs the rate limit once when it starts; here it is only
       // handed to the job runner, which stops the run.
@@ -374,6 +435,6 @@ module.exports.updatePlaylistTracks = async (storeUrl, details, sourceId) => {
   return err
 }
 
-module.exports.getTracksForStoreIds = queryTracksForStoreIds
-module.exports.getTrackDetails = queryTrackDetails
-module.exports.getTrackIdMappingForStoreUrl = queryTrackIdMappingForStoreUrl
+export const getTracksForStoreIds = queryTracksForStoreIds
+export const getTrackDetails = queryTrackDetails
+export const getTrackIdMappingForStoreUrl = queryTrackIdMappingForStoreUrl

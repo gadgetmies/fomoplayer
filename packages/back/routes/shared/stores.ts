@@ -1,14 +1,16 @@
-const { BadRequest } = require('./httpErrors')
-const { queryStoreRegexes, queryStoreName } = require('./db/store')
-const { modules: storeModules } = require('../stores/store-modules')
+import { BadRequest } from './httpErrors'
+import { queryStoreRegexes, queryStoreName } from './db/store'
+import { modules as storeModules } from '../stores/store-modules'
 
 // TODO: share logic with stores/logic.js
-module.exports.getStoreModuleForUrl = async (url) => {
+export const getStoreModuleForUrl = async (url: string) => {
   const storesRegexes = await queryStoreRegexes()
   const matchingStore = storesRegexes
     .map(({ name, regex: regexes }) =>
       Object.entries(regexes).map(([type, regex]) => {
-        const urlMatch = url.match(regex)
+        // TODO(types): `playlist` is an array of { typeId, regex }, not a pattern; String.match turns it into the
+        // pattern "[object Object]". Kept as it is.
+        const urlMatch = url.match(regex as string)
         return { match: urlMatch !== null, type, name }
       }),
     )
@@ -23,7 +25,7 @@ module.exports.getStoreModuleForUrl = async (url) => {
 }
 
 // TODO: share logic with stores/logic.js
-module.exports.getStoreModuleForArtistByUrl = async (artistUrl) => {
+export const getStoreModuleForArtistByUrl = async (artistUrl: string) => {
   const storesRegexes = await queryStoreRegexes()
   const matchingStore = storesRegexes.find(({ regex: { artist: artistRegex } }) => {
     const urlMatch = artistUrl.match(artistRegex)
@@ -38,7 +40,7 @@ module.exports.getStoreModuleForArtistByUrl = async (artistUrl) => {
 }
 
 // TODO: share logic with stores/logic.js
-module.exports.getStoreModuleForLabelByUrl = async (labelUrl) => {
+export const getStoreModuleForLabelByUrl = async (labelUrl: string) => {
   const storesRegexes = await queryStoreRegexes()
 
   const matchingStore = storesRegexes.find(({ regex: { label: labelRegex } }) => {
@@ -54,7 +56,7 @@ module.exports.getStoreModuleForLabelByUrl = async (labelUrl) => {
 }
 
 // TODO: share logic with stores/logic.js
-module.exports.getStoreModuleForPlaylistByUrl = async (playlistUrl) => {
+export const getStoreModuleForPlaylistByUrl = async (playlistUrl: string) => {
   const storeRegexes = await queryStoreRegexes()
   let matchingStore = undefined
   let matchingRegex = undefined
@@ -74,11 +76,11 @@ module.exports.getStoreModuleForPlaylistByUrl = async (playlistUrl) => {
     throw new BadRequest(`Invalid playlist URL ${playlistUrl}`)
   }
 
-  return { module: storeModules[matchingStore.name], typeId: matchingRegex.typeId }
+  return { module: storeModules[matchingStore.name], typeId: matchingRegex!.typeId }
 }
 
 // TODO: share logic with stores/logic.js
-module.exports.getStoreModuleForStoreId = async (storeId) => {
+export const getStoreModuleForStoreId = async (storeId: number) => {
   const storeName = await queryStoreName(storeId)
   return storeModules[storeName]
 }

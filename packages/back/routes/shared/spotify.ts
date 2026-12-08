@@ -2,31 +2,52 @@ if (process.env.SPOTIFY_ACCOUNTS_REDIRECT || process.env.SPOTIFY_API_REDIRECT ||
   require('fomoplayer_shared').interceptors.spotify.init()
 }
 
-const SpotifyWebApi = require('spotify-web-api-node')
-const logger = require('fomoplayer_shared').logger(__filename)
-const { authApiURL, apiURL } = require('../../config.js')
-const { queryAuthorization, upsertUserAuthorizationTokens } = require('../db')
-const R = require('ramda')
-const L = require('partial.lenses')
-const { processChunks } = require('./requests')
+import SpotifyWebApi = require('spotify-web-api-node')
+import shared = require('fomoplayer_shared')
+const logger = shared.logger(__filename)
+import config = require('../../config.js')
+import routesDb = require('../db')
+import R = require('ramda')
+import L = require('partial.lenses')
+import requests = require('./requests')
 
-const storeName = (module.exports.storeName = 'Spotify')
-module.exports.storeCode = storeName.toLocaleLowerCase()
+// `import x = require()` keeps these in place: the interceptor above must be initialised before they load.
+const { authApiURL, apiURL } = config
+const { queryAuthorization, upsertUserAuthorizationTokens } = routesDb
+const { processChunks } = requests
+
+export const storeName = 'Spotify'
+export const storeCode = storeName.toLocaleLowerCase()
 
 const clientId = process.env.SPOTIFY_CLIENT_ID
+// The tracks of a cart as far as the Spotify sync reads them: the stores a track is in.
+interface SpotifyTrackLike {
+  stores: { name: string; trackId: string }[]
+}
+
+// A playlist or artist of the Spotify API as far as it is read here.
+interface SpotifyEntity {
+  id: string
+  name: string
+  external_urls: { spotify: string }
+  images: { url: string }[]
+}
+
 const credentials = {
   clientId,
   clientSecret: process.env.SPOTIFY_CLIENT_SECRET,
   redirectUri: `${authApiURL || apiURL}/auth/spotify/callback`,
 }
 
-let suspendedUntil = undefined
-const getSuspendedUntil = () => suspendedUntil
+let suspendedUntil: Date | undefined = undefined
+// Comparing an unset (undefined) date is false, as in the JavaScript original.
+const getSuspendedUntil = () => suspendedUntil as Date
 
-let accessTokenValid = undefined
+let accessTokenValid: boolean | undefined = undefined
 const getAccessTokenValid = () => accessTokenValid
 
-const injectRateLimiting = L.modify(L.query(L.when(R.is(Function))), (fn) => (...args) => {
+const injectRateLimiting = L.modify(L.query(L.when(R.is(Function))), (fn: (...args: unknown[]) => unknown) =>
+  (...args: unknown[]) => {
   if (getSuspendedUntil() > new Date()) {
     throw new Error(`Too many calls to Spotify API. Waiting for rate limit to expire at ${suspendedUntil}`)
   } else if (!getAccessTokenValid()) {
@@ -34,7 +55,7 @@ const injectRateLimiting = L.modify(L.query(L.when(R.is(Function))), (fn) => (..
   } else {
     const res = fn.bind(api)(...args)
     if (res instanceof Promise) {
-      return res.catch((e) => {
+      return res.catch((e: any) => {
         if (e.statusCode === 429) {
           const retryAfterMs = e.headers['retry-after'] * 1000
           logger.error(`Spotify API rate limit exceeded (response status code 429), suspending for ${retryAfterMs}ms`)
@@ -56,7 +77,7 @@ const injectRateLimiting = L.modify(L.query(L.when(R.is(Function))), (fn) => (..
 })
 
 const api = new SpotifyWebApi(credentials)
-const spotifyApi = (module.exports.spotifyApi = injectRateLimiting(api))
+export const spotifyApi = injectRateLimiting(api)
 
 const checkRatelimit = () => {
   if (getSuspendedUntil() > new Date()) {
@@ -64,15 +85,15 @@ const checkRatelimit = () => {
   }
 }
 
-const getApiForAuthorization = (module.exports.getApiForAuthorization = (accessToken, refreshToken = undefined) => {
+export const getApiForAuthorization = (accessToken: string, refreshToken: string | undefined = undefined) => {
   checkRatelimit()
   const api = new SpotifyWebApi(credentials)
   api.setAccessToken(accessToken)
-  api.setRefreshToken(refreshToken)
+  api.setRefreshToken(refreshToken as string) // undefined clears the refresh token
   return injectRateLimiting(api)
-})
+}
 
-const getApiForUser = (module.exports.getApiForUser = async (userId) => {
+export const getApiForUser = async (userId: number) => {
   checkRatelimit()
   const { access_token, refresh_token, expires } = await queryAuthorization(userId)
   const api = getApiForAuthorization(access_token, refresh_token)
@@ -90,9 +111,9 @@ const getApiForUser = (module.exports.getApiForUser = async (userId) => {
     }
   }
   return injectRateLimiting(api)
-})
+}
 
-const refreshToken = (module.exports.refreshToken = async () => {
+export const refreshToken = async () => {
   if (accessTokenValid !== undefined) {
     throw new Error('Access token refresh already in progress!')
   }
@@ -126,35 +147,35 @@ const refreshToken = (module.exports.refreshToken = async () => {
     )
     throw e
   }
-})
+}
 
 const writeScopes = ['playlist-modify-private', 'playlist-modify-public', 'user-follow-modify']
 const readScopes = ['playlist-read-private', 'playlist-read-collaborative', 'user-follow-read']
 
-module.exports.getAuthorizationUrl = (returnPath, write) => {
+export const getAuthorizationUrl = (returnPath: string, write: boolean) => {
   // Create the authorization URL
   const scopes = [...(write ? writeScopes : []), ...readScopes]
   return api.createAuthorizeURL(scopes, encodeURIComponent(`path=${returnPath}`))
 }
 
-module.exports.requestTokens = (code) => spotifyApi.authorizationCodeGrant(code)
+export const requestTokens = (code: string) => spotifyApi.authorizationCodeGrant(code)
 
-const getSpotifyTrackUris = (module.exports.getSpotifyTrackUris = (tracks) =>
+export const getSpotifyTrackUris = (tracks: SpotifyTrackLike[]) =>
   tracks
     .map(({ stores }) => stores.find(({ name }) => storeName === name))
-    .filter(R.identity)
-    .map(({ trackId }) => `spotify:track:${trackId}`))
+    .filter((store): store is { name: string; trackId: string } => Boolean(store))
+    .map(({ trackId }) => `spotify:track:${trackId}`)
 
-const setCartTracks = (module.exports.setCartTracks = async (api, cartStoreId, tracks) => {
+export const setCartTracks = async (api: any, cartStoreId: string, tracks: SpotifyTrackLike[]) => {
   const spotifyTrackUrls = getSpotifyTrackUris(tracks)
   const chunks = R.splitEvery(100, spotifyTrackUrls)
   await api.replaceTracksInPlaylist(cartStoreId, chunks[0])
   for (const chunk of chunks.slice(1)) {
     await api.addTracksToPlaylist(cartStoreId, chunk)
   }
-})
+}
 
-module.exports.createCart = async (userId, cartName, tracks) => {
+export const createCart = async (userId: number, cartName: string, tracks: SpotifyTrackLike[]) => {
   const api = await getApiForUser(userId)
   const { body: playlist, statusCode } = await api.createPlaylist(cartName)
   if (statusCode !== 201) {
@@ -172,7 +193,11 @@ module.exports.createCart = async (userId, cartName, tracks) => {
   return { id, url: spotify, versionId: snapshot_id }
 }
 
-module.exports.removeTracksFromSyncedCart = async (userId, trackDetails, cartStoreDetails) => {
+export const removeTracksFromSyncedCart = async (
+  userId: number,
+  trackDetails: SpotifyTrackLike[],
+  cartStoreDetails: { cartStoreId: string | null },
+) => {
   const trackUris = getSpotifyTrackUris(trackDetails).map((uri) => ({
     uri,
   }))
@@ -184,13 +209,17 @@ module.exports.removeTracksFromSyncedCart = async (userId, trackDetails, cartSto
   }
 }
 
-module.exports.addTracksToSyncedCart = async (userId, trackDetails, cartStoreDetails) => {
+export const addTracksToSyncedCart = async (
+  userId: number,
+  trackDetails: SpotifyTrackLike[],
+  cartStoreDetails: { cartStoreId: string | null },
+) => {
   const trackUris = getSpotifyTrackUris(trackDetails)
   if (trackUris.length > 0) {
     const api = await getApiForUser(userId)
     const { cartStoreId } = cartStoreDetails
     const { body: playlist } = await api.getPlaylist(cartStoreId)
-    const storeTrackUris = playlist.tracks.items.map(({ track: { uri } }) => uri)
+    const storeTrackUris = playlist.tracks.items.map(({ track: { uri } }: { track: { uri: string } }) => uri)
     const newTrackUris = R.difference(trackUris, storeTrackUris)
 
     if (newTrackUris.length > 0) {
@@ -200,13 +229,13 @@ module.exports.addTracksToSyncedCart = async (userId, trackDetails, cartStoreDet
   }
 }
 
-module.exports.requestUserPlaylists = async (userId) => {
+export const requestUserPlaylists = async (userId: number) => {
   const api = await getApiForUser(userId)
   const res = await api.getUserPlaylists()
   const {
     body: { items },
   } = res
-  return items.map(({ id, name, external_urls: { spotify }, images }) => ({
+  return items.map(({ id, name, external_urls: { spotify }, images }: SpotifyEntity) => ({
     id,
     name,
     url: spotify,
@@ -214,7 +243,7 @@ module.exports.requestUserPlaylists = async (userId) => {
   }))
 }
 
-module.exports.requestUserFollowedArtists = async (userId) => {
+export const requestUserFollowedArtists = async (userId: number) => {
   const api = await getApiForUser(userId)
   const res = await api.getFollowedArtists()
   const {
@@ -223,7 +252,7 @@ module.exports.requestUserFollowedArtists = async (userId) => {
     },
   } = res
 
-  return items.map(({ id, name, external_urls: { spotify }, images }) => ({
+  return items.map(({ id, name, external_urls: { spotify }, images }: SpotifyEntity) => ({
     id,
     name,
     url: spotify,
@@ -231,7 +260,7 @@ module.exports.requestUserFollowedArtists = async (userId) => {
   }))
 }
 
-module.exports.addArtistsToUserFollowed = async (userId, artistIds) => {
+export const addArtistsToUserFollowed = async (userId: number, artistIds: string[]) => {
   const api = await getApiForUser(userId)
   await processChunks(artistIds, 50, api.followArtists.bind(api), { concurrency: 4 })
 }

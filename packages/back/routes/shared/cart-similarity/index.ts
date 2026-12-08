@@ -1,8 +1,10 @@
-const R = require('ramda')
-const { NotFound } = require('../httpErrors')
-const g = require('./grouping')
-const db = require('../db/cart-similarity')
-const { hasSearchFilters, hasSelectiveSearchFilters, queryFilteredTrackIds } = require('../db/search')
+import type { Track } from 'fomoplayer_shared/types'
+import R = require('ramda')
+import { NotFound } from '../httpErrors'
+import g = require('./grouping')
+import db = require('../db/cart-similarity')
+import type { CandidateScores } from '../db/cart-similarity'
+import { hasSearchFilters, hasSelectiveSearchFilters, queryFilteredTrackIds } from '../db/search'
 
 // Nearest previews fetched per group. pgvector caps hnsw.ef_search at 1000, which bounds one HNSW scan. Each scan
 // costs roughly the same and reads its index pages from disk when they are not cached, so a fixed budget is split
@@ -10,7 +12,7 @@ const { hasSearchFilters, hasSelectiveSearchFilters, queryFilteredTrackIds } = r
 const CANDIDATE_POOL_BUDGET = 1000
 const MIN_POOL_PER_GROUP = 200
 const MAX_POOL_PER_GROUP = 500
-const poolSizeFor = (groupCount) =>
+const poolSizeFor = (groupCount: number) =>
   Math.max(MIN_POOL_PER_GROUP, Math.min(MAX_POOL_PER_GROUP, Math.round(CANDIDATE_POOL_BUDGET / groupCount)))
 const DEFAULT_RESULTS_PER_GROUP = 50
 const MAX_RESULTS_PER_GROUP = 100
@@ -19,7 +21,45 @@ const MAX_RESULTS_PER_GROUP = 100
 // terms filter them.
 const MAX_DIRECTLY_SCORED_TRACKS = 2000
 
-const parseIdList = (value) =>
+interface Cart {
+  id: number
+  uuid: string
+  name: string
+}
+interface CartTracks {
+  total: number
+  analysed: number
+  used: number
+  limit: number
+}
+export interface SimilarityGroup {
+  index: number
+  name: string
+  size: number
+  resultCount: number
+  pushedAwayFrom: number
+}
+interface MapMember {
+  trackId: number
+  group: number
+  x: number
+  y: number
+}
+/** A track of the cart search results: the track-list shape plus its place among the cart's groups. */
+export type CartSearchTrack = Track & {
+  cartSearch: {
+    group: number
+    fit: number
+    closerThan: number
+    similarity: number
+    nextGroup: number | null
+    nextFit: number | null
+    x: number
+    y: number
+  }
+}
+
+const parseIdList = (value: unknown) =>
   R.uniq(
     String(value || '')
       .split(',')
@@ -27,11 +67,11 @@ const parseIdList = (value) =>
       .filter((v) => Number.isInteger(v) && v > 0),
   )
 
-const parseBoolean = (value) => value === true || value === 'true' || value === '1'
+const parseBoolean = (value: unknown) => value === true || value === 'true' || value === '1'
 
 // Group label: the two artists that appear most often among the group's tracks.
-const groupName = (trackIds, detailsById) => {
-  const counts = new Map()
+const groupName = (trackIds: number[], detailsById: Map<number, Track>) => {
+  const counts = new Map<string, number>()
   for (const id of trackIds) {
     for (const artist of detailsById.get(id)?.artists || []) {
       if (artist?.name) counts.set(artist.name, (counts.get(artist.name) || 0) + 1)
@@ -41,16 +81,16 @@ const groupName = (trackIds, detailsById) => {
   return top.map(([name]) => name).join(', ') || `Group`
 }
 
-const emptyResult = (cart, cartTracks, reason) => ({
+const emptyResult = (cart: Cart, cartTracks: CartTracks, reason: string) => ({
   cart,
   cartTracks,
   limitPerGroup: 0,
   k: 0,
   autoK: 0,
   maxK: 0,
-  groups: [],
-  tracks: [],
-  map: { members: [] },
+  groups: [] as SimilarityGroup[],
+  tracks: [] as CartSearchTrack[],
+  map: { members: [] as MapMember[] },
   excluded: { heard: 0, ignored: 0, purchased: 0, knownArtists: 0 },
   reason,
 })
@@ -58,7 +98,21 @@ const emptyResult = (cart, cartTracks, reason) => ({
 // The tracks to score: the nearest tracks to each group, filtered by the other search terms. With a selective term
 // (artist, label, genre, …) every matching track is scored instead when there are few enough of them, so that e.g. a
 // label's tracks are found even when none of them is among the nearest.
-const findCandidateTrackIds = async ({ cartId, queries, poolSize, query, stores, addedSince }) => {
+const findCandidateTrackIds = async ({
+  cartId,
+  queries,
+  poolSize,
+  query,
+  stores,
+  addedSince,
+}: {
+  cartId: number
+  queries: number[][]
+  poolSize: number
+  query: string
+  stores?: string[] | null
+  addedSince?: string | Date | null
+}) => {
   if (!hasSearchFilters(query, { stores, addedSince })) return db.queryNearestTrackIds({ cartId, queries, poolSize })
   if (hasSelectiveSearchFilters(query)) {
     const matching = await queryFilteredTrackIds(query, { stores, addedSince, limit: MAX_DIRECTLY_SCORED_TRACKS + 1 })
@@ -82,7 +136,7 @@ const findCandidateTrackIds = async ({ cartId, queries, poolSize, query, stores,
  * @param {string[]} [options.stores] only tracks from these stores
  * @param {string} [options.addedSince] only tracks added after this time
  */
-module.exports.searchSimilarToCart = async ({
+export const searchSimilarToCart = async ({
   userId,
   cartUuid,
   k,
@@ -92,6 +146,16 @@ module.exports.searchSimilarToCart = async ({
   query = '',
   stores,
   addedSince,
+}: {
+  userId: number
+  cartUuid: string
+  k?: number | string
+  newArtistsOnly?: boolean | string
+  misses?: number[] | string | unknown
+  limit?: number | string
+  query?: string
+  stores?: string[] | null
+  addedSince?: string | Date | null
 }) => {
   const cart = await db.queryUserCartByUuid(userId, cartUuid)
   if (!cart) throw new NotFound(`Cart not found: ${cartUuid}`)
@@ -116,11 +180,11 @@ module.exports.searchSimilarToCart = async ({
   const merges = g.wardLinkage(vectors)
   const maxK = g.maxGroupCount(members.length)
   const autoK = g.chooseAutoK(vectors, merges)
-  const requestedK = parseInt(k, 10)
+  const requestedK = parseInt(k as string, 10)
   const groupCount = Number.isInteger(requestedK) ? Math.max(1, Math.min(maxK, requestedK)) : autoK
   const labels = g.cutTree(merges, members.length, groupCount)
 
-  const groupMembers = Array.from({ length: groupCount }, () => [])
+  const groupMembers = Array.from({ length: groupCount }, (): number[] => [])
   labels.forEach((label, i) => groupMembers[label].push(i))
 
   // Session misses: assign each to its nearest group and push that group's centroid away from it.
@@ -130,7 +194,7 @@ module.exports.searchSimilarToCart = async ({
     collectionMean,
   )
   const plainCentroids = groupMembers.map((idx) => g.pushedCentroid(idx.map((i) => vectors[i])))
-  const missesByGroup = groupMembers.map(() => [])
+  const missesByGroup = groupMembers.map((): number[][] => [])
   for (const v of missVectors) missesByGroup[g.rankGroups(v, plainCentroids)[0].group].push(v)
   const centroids = groupMembers.map((idx, gi) =>
     g.pushedCentroid(
@@ -172,7 +236,7 @@ module.exports.searchSimilarToCart = async ({
 
   const showNewOnly = parseBoolean(newArtistsOnly)
   const excluded = { heard: 0, ignored: 0, purchased: 0, knownArtists: 0 }
-  const visible = []
+  const visible: CandidateScores[] = []
   for (const c of candidates) {
     if (c.heard) excluded.heard++
     if (c.ignored) excluded.ignored++
@@ -201,7 +265,7 @@ module.exports.searchSimilarToCart = async ({
     }
   })
 
-  const perGroupLimit = Math.max(1, Math.min(MAX_RESULTS_PER_GROUP, parseInt(limit, 10) || DEFAULT_RESULTS_PER_GROUP))
+  const perGroupLimit = Math.max(1, Math.min(MAX_RESULTS_PER_GROUP, parseInt(limit as string, 10) || DEFAULT_RESULTS_PER_GROUP))
   const perGroup = groupMembers.map((_, gi) =>
     scored
       .filter((s) => s.group === gi)
@@ -216,7 +280,7 @@ module.exports.searchSimilarToCart = async ({
 
   const memberIds = members.map((m) => m.trackId)
   const details = await db.queryTrackDetails(userId, [...results.map((r) => r.trackId), ...memberIds])
-  const detailsById = new Map(details.map((d) => [d.id, d]))
+  const detailsById = new Map(details.map((d): [number, Track] => [d.id, d]))
 
   const groups = groupMembers.map((idx, gi) => {
     const trackIds = idx.map((i) => memberIds[i])
@@ -248,7 +312,7 @@ module.exports.searchSimilarToCart = async ({
         },
       }
     })
-    .filter(Boolean)
+    .filter((t): t is CartSearchTrack => t !== null)
 
   return {
     cart,
