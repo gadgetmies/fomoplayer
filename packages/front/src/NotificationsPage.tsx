@@ -14,24 +14,44 @@ import {
 import { requestWithCredentials } from './request-json-with-credentials'
 import { formatSeconds, formatTempo, matchedAtInTrack } from './abTiming'
 import { matchStrength, matchStrengthTitle } from './matchStrength'
-import { groupSubscriptions, visibleSubscriptions } from './subscriptions'
+import { groupSubscriptions, visibleSubscriptions, type SubscriptionEntry } from './subscriptions'
 import SearchBar from './SearchBar'
 import './FollowedItem.css'
 import { sampleAsTrack, samplesSource } from './playQueue'
-import GlobalSearchBar from './GlobalSearchBar'
+import GlobalSearchBarComponent from './GlobalSearchBar'
 import { searchTermsToString } from './searchTerms'
 import Track from './Track'
 import SpinnerButton from './SpinnerButton'
 import './Tracks.css'
 import './Track.css'
+import type { CartRecord, Follows, TrackRow } from './App'
+import type { PlaySource, PlayingFrom } from './playQueue'
+import type { SearchTerm } from './searchTerms'
+import type { EntityClickHandler } from './trackFunctions'
+import type {
+  NotificationAudioSample,
+  NotificationEvent,
+  NotificationEventReason,
+  Cart,
+  SampleFollowSuggestion,
+  SampleMatch,
+  SampleSimilarResponse,
+  SearchNotification,
+  StoreDetails,
+  Track as TrackData,
+} from 'fomoplayer_shared/types'
 
-export const activitySource = { key: 'activity', label: 'Notifications · Activity', path: '/notifications/activity' }
-const matchesSource = (sample) => ({
+// TODO(types): GlobalSearchBar is still JavaScript, so its props are inferred as all required; remove the cast when it is
+// typed.
+const GlobalSearchBar = GlobalSearchBarComponent as unknown as React.ComponentType<Record<string, unknown>>
+
+export const activitySource: PlaySource = { key: 'activity', label: 'Notifications · Activity', path: '/notifications/activity' }
+const matchesSource = (sample: NotificationAudioSample): PlaySource => ({
   key: `matches:${sample.id}`,
   label: `Samples · ${sample.filename}`,
   path: '/notifications/samples',
 })
-const similarSource = (sample) => ({
+const similarSource = (sample: NotificationAudioSample): PlaySource => ({
   key: `similar:${sample.id}`,
   label: `Sounds like · ${sample.filename}`,
   path: '/notifications/samples',
@@ -43,29 +63,29 @@ const TABS = [
   { key: 'subscriptions', label: 'Subscriptions' },
 ]
 
-const matchCountText = (count) => (count ? `${count} match${count === 1 ? '' : 'es'}` : 'No match yet')
+const matchCountText = (count: number) => (count ? `${count} match${count === 1 ? '' : 'es'}` : 'No match yet')
 
-const reasonText = (reason) => {
+const reasonText = (reason: NotificationEventReason) => {
   if (reason.type === 'sample') return `Sample match · ${reason.filename}`
   const match = reason.text?.match(/^(artist|label):\d+$/)
   if (match) return `${match[1] === 'artist' ? 'Artist' : 'Label'} · ${reason.displayName}`
   return `Search · ${reason.displayName || reason.text}`
 }
 
-const reasonIcon = (reason) => {
+const reasonIcon = (reason: NotificationEventReason) => {
   if (reason.type === 'sample') return 'wave-square'
   const match = reason.text?.match(/^(artist|label):\d+$/)
   if (match) return match[1] === 'artist' ? 'user' : 'record-vinyl'
   return 'magnifying-glass'
 }
 
-const arrivedText = (createdAt) => {
+const arrivedText = (createdAt: string) => {
   const days = Math.floor((Date.now() - new Date(createdAt).getTime()) / (24 * 3600 * 1000))
   return days <= 0 ? 'today' : days === 1 ? 'yesterday' : `${days} days ago`
 }
 
 // A match row plays the match's preview from where the sample matched it.
-const matchAsAbTrack = (match, sample) => ({
+const matchAsAbTrack = (match: SampleMatch, sample: NotificationAudioSample) => ({
   ...match,
   abPair: {
     sampleId: sample.id,
@@ -75,11 +95,75 @@ const matchAsAbTrack = (match, sample) => ({
   },
 })
 
-const matchPreviewStartMs = (match) =>
+const matchPreviewStartMs = (match: SampleMatch) =>
   match.previews?.find(({ id }) => String(id) === String(match.match.previewId))?.start_ms ?? 0
 
-class NotificationsPage extends Component {
-  constructor(props) {
+// A row of the sample tables (Matches, Sounds like): the track with what its Track row shows besides it.
+interface SampleRow {
+  key: number | string
+  track: TrackData
+  heard: string | null | undefined
+  why?: React.ReactNode
+  similarity?: number
+  onPlay: () => void
+  onMarkHeard: () => void
+}
+
+type PlayHandler = (track: TrackRow, playingFrom: PlayingFrom<TrackRow>) => unknown
+
+export interface NotificationsPageProps {
+  visible?: boolean
+  tab: string
+  currentTrackId?: number | string
+  unreadCount: number
+  onUnreadChanged: () => unknown
+  onPlay: PlayHandler
+  notifications: SearchNotification[]
+  stores: StoreDetails[]
+  emailVerified: boolean
+  onRequestNotificationUpdate: (operations: { op: 'add' | 'remove'; storeName: string; text: string }[]) => unknown
+  onFollowsChanged?: () => unknown
+  carts: CartRecord[]
+  follows?: Follows
+  processingCart?: boolean
+  processingTrack?: number | string | null
+  onMarkHeard?: (track: TrackRow) => unknown
+  onCartButtonClick: (trackId: number | string, cartId: number, inCart: boolean) => unknown
+  onCreateCartClick: (name: string) => Promise<Cart | undefined>
+  onMarkPurchased: (trackId: number | string) => unknown
+  onAddEntityToSearch?: EntityClickHandler
+  style?: React.CSSProperties
+}
+
+interface NotificationsPageState {
+  events: NotificationEvent[] | null
+  samples: NotificationAudioSample[] | null
+  selectedSampleId: number | null
+  // Matches or Sounds like, for the open sample
+  samplesView: 'matches' | 'similar'
+  matches: SampleMatch[] | null
+  similar: SampleSimilarResponse | null
+  uploading: boolean
+  uploadError: string | null
+  followed: Record<string, boolean>
+  following: string | null
+  newSearchTerms: SearchTerm[]
+  newSearchInput: string
+  newSearchKey: number
+  addingSearch: boolean
+  subscriptionFilterOpen: boolean
+  subscriptionFilter: string
+  expandedGroups: Record<string, boolean>
+  cartFilter: string
+}
+
+class NotificationsPage extends Component<NotificationsPageProps, NotificationsPageState> {
+  scrollToSampleId: number | null | undefined
+  handledSampleLink: string | undefined
+  fileInput: HTMLInputElement | null | undefined
+  subscriptionFilterContainer: HTMLDivElement | null | undefined
+
+  constructor(props: NotificationsPageProps) {
     super(props)
     this.state = {
       events: null,
@@ -106,7 +190,7 @@ class NotificationsPage extends Component {
     }
   }
 
-  componentDidUpdate(prevProps, prevState) {
+  componentDidUpdate(prevProps: NotificationsPageProps, prevState: NotificationsPageState) {
     // A link to a sample (?sample=<id>) opened it: bring its row into view once it has rendered
     if (this.scrollToSampleId) {
       const row = document.getElementById(`notifications-sample-${this.scrollToSampleId}`)
@@ -147,7 +231,7 @@ class NotificationsPage extends Component {
   }
 
   // The sample a link asks for (/notifications/samples?sample=<id>), once per link and only when it is the user's
-  linkedSampleId(samples) {
+  linkedSampleId(samples: NotificationAudioSample[]) {
     const requested = new URLSearchParams(window.location.search).get('sample')
     if (!requested || requested === this.handledSampleLink) return null
     this.handledSampleLink = requested
@@ -165,7 +249,7 @@ class NotificationsPage extends Component {
     if (selectedSampleId !== current || this.state.matches === null) await this.selectSample(selectedSampleId)
   }
 
-  async selectSample(sampleId) {
+  async selectSample(sampleId: number | null) {
     this.setState({ selectedSampleId: sampleId, samplesView: 'matches', matches: null, similar: null })
     if (!sampleId) return
     const [matches, similar] = await Promise.all([loadSampleMatches(sampleId), loadSimilarToSample(sampleId)])
@@ -173,7 +257,7 @@ class NotificationsPage extends Component {
   }
 
   // Opening a sample closes the open one; opening the open one closes it
-  toggleSample(sampleId) {
+  toggleSample(sampleId: number) {
     if (sampleId === this.state.selectedSampleId) {
       this.setState({ selectedSampleId: null, matches: null, similar: null })
     } else {
@@ -181,12 +265,12 @@ class NotificationsPage extends Component {
     }
   }
 
-  playEvent(event) {
-    const tracks = this.state.events.map(({ track }) => track).filter(Boolean)
-    this.props.onPlay(event.track, { source: activitySource, tracks })
+  playEvent(event: NotificationEvent) {
+    const tracks = this.state.events!.map(({ track }) => track).filter(Boolean) as TrackData[]
+    this.props.onPlay(event.track!, { source: activitySource, tracks })
     // Playing reads the event; show it straight away and let the bell catch up once the heard report lands
     this.setState({
-      events: this.state.events.map((e) => (e.track?.id === event.track.id ? { ...e, read: true } : e)),
+      events: this.state.events!.map((e) => (e.track?.id === event.track!.id ? { ...e, read: true } : e)),
     })
     setTimeout(() => this.props.onUnreadChanged(), 1500)
   }
@@ -197,46 +281,46 @@ class NotificationsPage extends Component {
     this.props.onUnreadChanged()
   }
 
-  playMatch(match, sample) {
-    const tracks = this.state.matches.map((m) => matchAsAbTrack(m, sample))
+  playMatch(match: SampleMatch, sample: NotificationAudioSample) {
+    const tracks = this.state.matches!.map((m) => matchAsAbTrack(m, sample))
     this.props.onPlay(matchAsAbTrack(match, sample), { source: matchesSource(sample), tracks })
-    this.setState({ matches: this.state.matches.map((m) => (m.id === match.id ? { ...m, unread: false } : m)) })
+    this.setState({ matches: this.state.matches!.map((m) => (m.id === match.id ? { ...m, unread: false } : m)) })
     setTimeout(() => this.props.onUnreadChanged(), 1500)
   }
 
   // Marking a match heard reads its notification too, as in Activity
-  markMatchHeard(match) {
+  markMatchHeard(match: SampleMatch) {
     if (!match.unread && match.heard) return
     this.props.onMarkHeard?.(match)
     const heard = new Date().toISOString()
     this.setState({
-      matches: this.state.matches.map((m) =>
+      matches: this.state.matches!.map((m) =>
         m.match.previewId === match.match.previewId ? { ...m, unread: false, heard: m.heard || heard } : m,
       ),
     })
     setTimeout(() => this.props.onUnreadChanged(), 1500)
   }
 
-  playSimilar(track, sample) {
-    this.props.onPlay(track, { source: similarSource(sample), tracks: this.state.similar.tracks })
+  playSimilar(track: TrackData, sample: NotificationAudioSample) {
+    this.props.onPlay(track, { source: similarSource(sample), tracks: this.state.similar!.tracks })
   }
 
-  markSimilarHeard(track) {
+  markSimilarHeard(track: TrackData) {
     if (track.heard) return
     this.props.onMarkHeard?.(track)
     const heard = new Date().toISOString()
     const { similar } = this.state
     this.setState({
-      similar: { ...similar, tracks: similar.tracks.map((t) => (t.id === track.id ? { ...t, heard } : t)) },
+      similar: { ...similar!, tracks: similar!.tracks.map((t) => (t.id === track.id ? { ...t, heard } : t)) },
     })
   }
 
-  playSample(sample) {
-    this.props.onPlay(sampleAsTrack(sample), { source: samplesSource, tracks: this.state.samples.map(sampleAsTrack) })
+  playSample(sample: NotificationAudioSample) {
+    this.props.onPlay(sampleAsTrack(sample), { source: samplesSource, tracks: this.state.samples!.map(sampleAsTrack) })
   }
 
   // The error is shown inline: a blocking alert() paused the playing track in Safari.
-  async upload(file) {
+  async upload(file: File | undefined) {
     if (!file) return
     this.setState({ uploading: true, uploadError: null })
     try {
@@ -244,13 +328,13 @@ class NotificationsPage extends Component {
       await this.loadSamples()
     } catch (e) {
       console.error('Failed to upload audio sample', e)
-      this.setState({ uploadError: `Failed to upload ${file.name}: ${e.message}` })
+      this.setState({ uploadError: `Failed to upload ${file.name}: ${(e as Error).message}` })
     } finally {
       this.setState({ uploading: false })
     }
   }
 
-  renderEmailRequired(what) {
+  renderEmailRequired(what: string) {
     return (
       <p className="notifications-email-required" role="note">
         <FontAwesomeIcon icon="circle-exclamation" /> {what} need a verified email address. Set it in{' '}
@@ -259,13 +343,13 @@ class NotificationsPage extends Component {
     )
   }
 
-  async remove(sample) {
+  async remove(sample: NotificationAudioSample) {
     if (!window.confirm(`Delete ${sample.filename}?`)) return
     await deleteAudioSample(sample.id)
     await this.loadSamples()
   }
 
-  async follow({ type, id }) {
+  async follow({ type, id }: SampleFollowSuggestion) {
     const key = `${type}:${id}`
     this.setState({ following: key })
     try {
@@ -302,14 +386,14 @@ class NotificationsPage extends Component {
   }
 
   // Marking a row heard (the New cell or Mark as heard) reads its notifications too
-  markEventHeard(trackId) {
+  markEventHeard(trackId: number | string) {
     const event = (this.state.events || []).find(({ track }) => track?.id === trackId)
     if (!event) return
-    this.props.onMarkHeard?.(event.track)
+    this.props.onMarkHeard?.(event.track!)
     const heard = new Date().toISOString()
     this.setState({
-      events: this.state.events.map((e) =>
-        e.track?.id === trackId ? { ...e, read: true, track: { ...e.track, heard: e.track.heard || heard } } : e,
+      events: this.state.events!.map((e) =>
+        e.track?.id === trackId ? { ...e, read: true, track: { ...e.track!, heard: e.track!.heard || heard } } : e,
       ),
     })
     setTimeout(() => this.props.onUnreadChanged(), 1500)
@@ -322,7 +406,7 @@ class NotificationsPage extends Component {
     const defaultCart = carts.find(({ isDefault }) => isDefault)
     const stores = this.props.stores || []
     const storeSlugs = stores.map(({ storeName }) => storeName.toLowerCase())
-    const rows = events.filter(({ track }) => track)
+    const rows = events.filter(({ track }) => track) as (NotificationEvent & { track: TrackData })[]
     return (
       <>
         {events.length === 0 ? (
@@ -388,7 +472,8 @@ class NotificationsPage extends Component {
                     keys={track.keys || []}
                     bpms={Array.from(new Set((track.stores || []).map(({ bpm }) => bpm)))}
                     genres={track.genres || []}
-                    score={track.score}
+                    // TODO(types): notification events carry no score
+                    score={(track as { score?: number }).score}
                     trackStores={track.stores || []}
                     stores={stores}
                     // Read notifications show as heard: the New cell follows the notification, not the play history
@@ -449,7 +534,7 @@ class NotificationsPage extends Component {
           style={{ display: 'none' }}
           disabled={this.state.uploading || !this.props.emailVerified}
           onChange={(e) => {
-            this.upload(e.target.files[0])
+            this.upload(e.target.files![0])
             e.target.value = ''
           }}
         />
@@ -480,7 +565,7 @@ class NotificationsPage extends Component {
   // One sample: a header row that opens its content right underneath it. The header's first child is a real button
   // covering the whole row, so a click anywhere but play, the view toggle and delete opens or closes the sample
   // without nesting buttons.
-  renderSample(sample, open) {
+  renderSample(sample: NotificationAudioSample, open: boolean) {
     const contentId = `notifications-sample-content-${sample.id}`
     return (
       <li key={sample.id} id={`notifications-sample-${sample.id}`} className="notifications-sample">
@@ -538,8 +623,8 @@ class NotificationsPage extends Component {
   }
 
   // Matches / Sounds like: the select-button tab row, in the open sample's header
-  renderSampleViews(sample) {
-    const views = [
+  renderSampleViews(sample: NotificationAudioSample) {
+    const views: { key: 'matches' | 'similar'; label: string }[] = [
       { key: 'matches', label: `Matches · ${sample.matchCount ?? 0}` },
       {
         key: 'similar',
@@ -570,7 +655,7 @@ class NotificationsPage extends Component {
     )
   }
 
-  renderMatches(sample, matches) {
+  renderMatches(sample: NotificationAudioSample, matches: SampleMatch[] | null) {
     if (matches === null) return <p className="notifications-hint">Loading…</p>
     if (matches.length === 0) {
       return (
@@ -581,7 +666,7 @@ class NotificationsPage extends Component {
     }
     // A two-part pill: how strong the match is on the left, as it matters most (the score is in its tooltip), then
     // where in the track and at what tempo the sample was found. On a phone it reads "Good match at 2:44 · ±0.0 %".
-    const matchInfo = (match) => {
+    const matchInfo = (match: SampleMatch) => {
       const { level, label } = matchStrength(match.match.score)
       const at = formatSeconds(matchedAtInTrack(match.match.offsetSeconds, matchPreviewStartMs(match)))
       return (
@@ -616,7 +701,19 @@ class NotificationsPage extends Component {
 
   // The table, rows and cells of the main track list, for a sample's Matches and Sounds like. Rows are
   // { key, track, heard, why?, similarity?, onPlay, onMarkHeard }; whyHeader adds the Why column (Activity's).
-  renderSampleTrackTable({ className, label, rows, whyHeader, scoreHeader = '' }) {
+  renderSampleTrackTable({
+    className,
+    label,
+    rows,
+    whyHeader,
+    scoreHeader = '',
+  }: {
+    className: string
+    label: string
+    rows: SampleRow[]
+    whyHeader?: string
+    scoreHeader?: string
+  }) {
     const carts = this.props.carts || []
     const defaultCart = carts.find(({ isDefault }) => isDefault)
     const stores = this.props.stores || []
@@ -714,7 +811,7 @@ class NotificationsPage extends Component {
     )
   }
 
-  renderSimilar(sample, similar) {
+  renderSimilar(sample: NotificationAudioSample, similar: SampleSimilarResponse | null) {
     if (similar === null) return <p className="notifications-hint">Loading…</p>
     if (similar.pending || similar.tracks.length === 0) {
       return <p className="notifications-empty">Similar tracks appear once the sample has been analysed.</p>
@@ -738,7 +835,7 @@ class NotificationsPage extends Component {
             track,
             heard: track.heard,
             // The API sends 1 − distance
-            similarity: 1 - track.similarity,
+            similarity: 1 - track.similarity!,
             onPlay: () => this.playSimilar(track, sample),
             onMarkHeard: () => this.markSimilarHeard(track),
           })),
@@ -781,17 +878,17 @@ class NotificationsPage extends Component {
   }
 
   // The search as the top bar would serialise it: entity pills become artist:<id> / label:<id> and the like.
-  newSearchText(committedTerms = this.state.newSearchTerms, inputValue = this.state.newSearchInput) {
+  newSearchText(committedTerms: SearchTerm[] = this.state.newSearchTerms, inputValue: string = this.state.newSearchInput) {
     const typed = inputValue.trim() ? [{ type: 'text', value: inputValue.trim() }] : []
     return searchTermsToString([...committedTerms, ...typed])
   }
 
   // artist: / label: typed but not yet picked from the matches; it would only be added as plain text
-  hasUnresolvedEntity(text = this.state.newSearchInput) {
+  hasUnresolvedEntity(text: string = this.state.newSearchInput) {
     return /(^|\s)(artist|label):(?!\d+(\s|$))/i.test(text.trim())
   }
 
-  async addSearch(text = this.newSearchText()) {
+  async addSearch(text: string = this.newSearchText()) {
     if (!text || !this.props.emailVerified || this.state.addingSearch || this.hasUnresolvedEntity(text)) return
     this.setState({ addingSearch: true })
     try {
@@ -808,7 +905,7 @@ class NotificationsPage extends Component {
     const groups = groupSubscriptions(this.props.notifications)
     const filter = this.state.subscriptionFilter
     // A group of subscriptions as pills, like the follows in Settings › Following, with Show all past the first ones
-    const group = (key, title, items, emptyText) => {
+    const group = (key: string, title: string, items: SubscriptionEntry[], emptyText: string) => {
       const { shown, matchingCount, totalCount, canExpand } = visibleSubscriptions(items, {
         filter,
         expanded: this.state.expandedGroups[key],
@@ -892,13 +989,13 @@ class NotificationsPage extends Component {
           <GlobalSearchBar
             key={this.state.newSearchKey}
             terms={this.state.newSearchTerms}
-            onChange={(newSearchTerms, newSearchInput) => this.setState({ newSearchTerms, newSearchInput })}
-            onSearch={(committedTerms, inputValue) => this.addSearch(this.newSearchText(committedTerms, inputValue))}
+            onChange={(newSearchTerms: SearchTerm[], newSearchInput: string) => this.setState({ newSearchTerms, newSearchInput })}
+            onSearch={(committedTerms: SearchTerm[], inputValue: string) => this.addSearch(this.newSearchText(committedTerms, inputValue))}
             onClearSearch={() => this.setState({ newSearchTerms: [], newSearchInput: '' })}
             // Picking an artist or label subscribes to it straight away, on its own
             entityTypes={['artist', 'label']}
             showEntitySearchStatus
-            onEntitySelect={({ type, id }) => this.addSearch(`${type}:${id}`)}
+            onEntitySelect={({ type, id }: { type: string; id: number }) => this.addSearch(`${type}:${id}`)}
             placeholder="Search text, or artist:Name / label:Name"
             styles="top_bar"
             className="notifications-add-search_bar"
