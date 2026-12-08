@@ -12,7 +12,14 @@ import Tracks from './Tracks'
 import FollowItemButton from './FollowItemButton'
 import { NavLink, withRouter } from 'react-router-dom'
 import type { RouteComponentProps } from 'react-router-dom'
-import type { Cart, CartStoreDetails, ScoreWeight, StoreAuthorization, StoreDetails, UserSettings } from 'fomoplayer_shared/types'
+import type {
+  Cart,
+  CartStoreDetails,
+  ScoreWeight,
+  StoreAuthorization,
+  StoreDetails,
+  UserSettings,
+} from 'fomoplayer_shared/types'
 import { apiURL } from './config'
 import { entitySubscriptionText, isSubscribed } from './subscriptions'
 import ExternalLink from './ExternalLink'
@@ -27,18 +34,6 @@ import ConfirmButton from './ConfirmButton'
 import type { CartRecord, Follows } from './App'
 import type { ListRow } from './Tracks'
 import type { SubscriptionNotification } from './subscriptions'
-
-// TODO(types): these components are still JavaScript, so their props are inferred as all required. Cast to a loose
-// component type until they are converted, then remove the casts.
-type LooseComponent = React.ComponentType<Record<string, unknown>>
-const LooseFollowItemButton = FollowItemButton as unknown as LooseComponent
-const LooseFollowedItem = FollowedItem as unknown as LooseComponent
-const LooseFollowCarousel = FollowCarousel as unknown as LooseComponent
-const LooseConfirmButton = ConfirmButton as unknown as LooseComponent
-const LooseCartSelector = CartSelectorDropDownButton as unknown as LooseComponent
-const LooseImportPlaylistButton = ImportPlaylistButton as unknown as LooseComponent
-const LooseCopyToClipboardButton = CopyToClipboardButton as unknown as LooseComponent
-const LooseExternalLink = ExternalLink as unknown as LooseComponent
 
 // A follow as GET /me/follows/{artists,labels} returns it; only the fields Settings reads.
 interface FollowRow {
@@ -265,7 +260,7 @@ const markCategoryDone = (
 
 class Settings extends Component<SettingsProps, SettingsState> {
   markHeardButton = (label: string, interval: string) => (
-    <LooseConfirmButton
+    <ConfirmButton
       disabled={this.state.markingHeard !== null}
       loading={this.state.markingHeard === interval}
       onClick={async () => {
@@ -319,9 +314,7 @@ class Settings extends Component<SettingsProps, SettingsState> {
       settingCartPublic: null,
       publicCarts: new Set(props.carts.filter((cart) => cart.isPublic).map((cart) => cart.id)),
       syncedCarts: Object.fromEntries(
-        props.carts
-          .filter((cart) => cart.storeDetails)
-          .map(({ id, storeDetails }) => [id, storeDetails]),
+        props.carts.filter((cart) => cart.storeDetails).map(({ id, storeDetails }) => [id, storeDetails]),
       ) as Record<number, CartStoreDetails[]>,
       page,
       // TODO(types): App passes {} until the weights are loaded; Settings then fails on `.find` and `.filter`.
@@ -424,7 +417,8 @@ class Settings extends Component<SettingsProps, SettingsState> {
         body: { urls },
       })
       const imgByUrl = new Map(images.filter(({ img }) => img).map(({ url, img }) => [url, img] as [string, string]))
-      const merge = (items: FollowSuggestion[] | undefined) => (items ?? []).map((s) => (s.url && imgByUrl.has(s.url) ? { ...s, img: imgByUrl.get(s.url) } : s))
+      const merge = (items: FollowSuggestion[] | undefined) =>
+        (items ?? []).map((s) => (s.url && imgByUrl.has(s.url) ? { ...s, img: imgByUrl.get(s.url) } : s))
       this.setState((prev) => ({
         followSuggestions: {
           ...prev.followSuggestions,
@@ -514,12 +508,15 @@ class Settings extends Component<SettingsProps, SettingsState> {
     return {
       notifyOn,
       notifyDisabled: this.state.updatingNotificationBell === text || (!notifyOn && !emailVerified),
-      notifyDisabledReason: !notifyOn && !emailVerified ? 'Verify your email in Settings › Email to subscribe' : undefined,
+      notifyDisabledReason:
+        !notifyOn && !emailVerified ? 'Verify your email in Settings › Email to subscribe' : undefined,
       onNotifyClick: async (e: React.MouseEvent) => {
         e.stopPropagation()
         this.setState({ updatingNotificationBell: text })
         try {
-          await this.props.onRequestNotificationUpdate!([{ op: notifyOn ? ('remove' as const) : ('add' as const), storeName, text }])
+          await this.props.onRequestNotificationUpdate!([
+            { op: notifyOn ? ('remove' as const) : ('add' as const), storeName, text },
+          ])
         } finally {
           this.setState({ updatingNotificationBell: null })
         }
@@ -644,10 +641,10 @@ class Settings extends Component<SettingsProps, SettingsState> {
         ).map(([isNotExactMatch, grouped]) => (
           <React.Fragment key={`${activeTab}-${isNotExactMatch}`}>
             {activeTab !== 'playlist' && <h6>{isNotExactMatch === 'true' ? 'Related:' : 'Exact matches:'}</h6>}
-            <LooseFollowCarousel data-test="follow-results-carousel" label={`${activeTab} search results`}>
+            <FollowCarousel data-test="follow-results-carousel" label={`${activeTab} search results`}>
               {grouped!.map(({ id, name, store: { name: storeName }, type, url, img }) => (
                 <li key={`${storeName}-${type}-${id ?? url}`}>
-                  <LooseFollowItemButton
+                  <FollowItemButton
                     id={id}
                     name={name}
                     storeName={storeName}
@@ -661,7 +658,7 @@ class Settings extends Component<SettingsProps, SettingsState> {
                   />
                 </li>
               ))}
-            </LooseFollowCarousel>
+            </FollowCarousel>
           </React.Fragment>
         ))}
       </>
@@ -675,7 +672,7 @@ class Settings extends Component<SettingsProps, SettingsState> {
         <h5>
           {label} ({suggestions.length})
         </h5>
-        <LooseFollowCarousel data-test="follow-suggestions-carousel" label={`${label.toLowerCase()} suggestions`}>
+        <FollowCarousel data-test="follow-suggestions-carousel" label={`${label.toLowerCase()} suggestions`}>
           {suggestions.map(({ id, name, url, storeName, count, img }) => {
             const busy = this.state.updatingSuggestion === `${type}-${id}`
             return (
@@ -687,7 +684,7 @@ class Settings extends Component<SettingsProps, SettingsState> {
                 data-test-suggestion-id={id}
                 data-test-suggestion-name={name}
               >
-                <LooseFollowItemButton
+                <FollowItemButton
                   id={id}
                   name={name}
                   storeName={storeName.toLowerCase()}
@@ -717,7 +714,7 @@ class Settings extends Component<SettingsProps, SettingsState> {
               </li>
             )
           })}
-        </LooseFollowCarousel>
+        </FollowCarousel>
       </>
     )
   }
@@ -854,7 +851,9 @@ class Settings extends Component<SettingsProps, SettingsState> {
       const trackIds: number[] = []
       let cart
       for (;;) {
-        const response = await requestJSONwithCredentials({ path: `/me/carts/${id}?offset=${trackIds.length}&limit=500` })
+        const response = await requestJSONwithCredentials({
+          path: `/me/carts/${id}?offset=${trackIds.length}&limit=500`,
+        })
         cart = response.cart
         trackIds.push(...response.tracks.map((track: { id: number }) => track.id))
         if (response.tracks.length === 0 || trackIds.length >= response.page.total) break
@@ -1227,42 +1226,44 @@ class Settings extends Component<SettingsProps, SettingsState> {
                           this.state.followedArtistsFilter === '' ||
                           name.toLocaleLowerCase().includes(this.state.followedArtistsFilter),
                       )
-                      .map(({ name, id: artistId, storeArtistId, store: { name: storeName, starred, watchId }, url }) => {
-                        return (
-                          <li key={storeArtistId} data-onboarding-id="follow-item">
-                            <LooseFollowedItem
-                              disabled={this.state.updatingArtistFollows}
-                              onStarClick={async (e: React.MouseEvent) => {
-                                e.stopPropagation()
-                                this.setState({ updatingArtistFollows: true })
-                                await this.props.onSetStarred('artists', watchId!, !starred)
-                                await this.updateArtistFollows()
-                                this.setState({ updatingArtistFollows: false })
-                                if (Onboarding.active && Onboarding.isCurrentStep(Onboarding.steps.Star)) {
-                                  setTimeout(() => Onboarding.helpers!.next(), 500)
-                                }
-                              }}
-                              onUnfollowClick={async () => {
-                                this.setState({ updatingArtistFollows: true })
-                                await requestWithCredentials({
-                                  path: `/me/follows/artists/${storeArtistId}`,
-                                  method: 'DELETE',
-                                })
-                                await this.updateArtistFollows()
-                                this.setState({ updatingArtistFollows: false })
-                                if (Onboarding.active && Onboarding.isCurrentStep(Onboarding.steps.Unfollow)) {
-                                  setTimeout(() => {
-                                    document.querySelector('[data-onboarding-id=support-button]')!.scrollIntoView()
-                                    Onboarding.helpers!.next()
-                                  }, 500)
-                                }
-                              }}
-                              {...{ storeName, title: name, starred, url }}
-                              {...this.notifyBellProps('artist', artistId, storeName)}
-                            />
-                          </li>
-                        )
-                      })}
+                      .map(
+                        ({ name, id: artistId, storeArtistId, store: { name: storeName, starred, watchId }, url }) => {
+                          return (
+                            <li key={storeArtistId} data-onboarding-id="follow-item">
+                              <FollowedItem
+                                disabled={this.state.updatingArtistFollows}
+                                onStarClick={async (e: React.MouseEvent) => {
+                                  e.stopPropagation()
+                                  this.setState({ updatingArtistFollows: true })
+                                  await this.props.onSetStarred('artists', watchId!, !starred)
+                                  await this.updateArtistFollows()
+                                  this.setState({ updatingArtistFollows: false })
+                                  if (Onboarding.active && Onboarding.isCurrentStep(Onboarding.steps.Star)) {
+                                    setTimeout(() => Onboarding.helpers!.next(), 500)
+                                  }
+                                }}
+                                onUnfollowClick={async () => {
+                                  this.setState({ updatingArtistFollows: true })
+                                  await requestWithCredentials({
+                                    path: `/me/follows/artists/${storeArtistId}`,
+                                    method: 'DELETE',
+                                  })
+                                  await this.updateArtistFollows()
+                                  this.setState({ updatingArtistFollows: false })
+                                  if (Onboarding.active && Onboarding.isCurrentStep(Onboarding.steps.Unfollow)) {
+                                    setTimeout(() => {
+                                      document.querySelector('[data-onboarding-id=support-button]')!.scrollIntoView()
+                                      Onboarding.helpers!.next()
+                                    }, 500)
+                                  }
+                                }}
+                                {...{ storeName, title: name, starred, url }}
+                                {...this.notifyBellProps('artist', artistId, storeName)}
+                              />
+                            </li>
+                          )
+                        },
+                      )}
                   </ul>
                 </>
               )}
@@ -1285,31 +1286,36 @@ class Settings extends Component<SettingsProps, SettingsState> {
                           this.state.followedLabelsFilter === '' ||
                           name.toLocaleLowerCase().includes(this.state.followedLabelsFilter),
                       )
-                      .map(({ name, id: labelId, url, storeLabelId, store: { name: storeName, watchId, starred } }, index) => (
-                        <li key={`${storeLabelId ?? url ?? watchId ?? name}-${index}`}>
-                          <LooseFollowedItem
-                            disabled={this.state.updatingLabelFollows}
-                            onStarClick={async (e: React.MouseEvent) => {
-                              e.stopPropagation()
-                              this.setState({ updatingLabelFollows: true })
-                              await this.props.onSetStarred('labels', watchId!, !starred)
-                              await this.updateLabelFollows()
-                              this.setState({ updatingLabelFollows: false })
-                            }}
-                            onUnfollowClick={async () => {
-                              this.setState({ updatingLabelFollows: true })
-                              await requestWithCredentials({
-                                path: `/me/follows/labels/${storeLabelId}`,
-                                method: 'DELETE',
-                              })
-                              await this.updateLabelFollows()
-                              this.setState({ updatingLabelFollows: false })
-                            }}
-                            {...{ storeName, title: name, starred, url }}
-                            {...this.notifyBellProps('label', labelId, storeName)}
-                          />
-                        </li>
-                      ))}
+                      .map(
+                        (
+                          { name, id: labelId, url, storeLabelId, store: { name: storeName, watchId, starred } },
+                          index,
+                        ) => (
+                          <li key={`${storeLabelId ?? url ?? watchId ?? name}-${index}`}>
+                            <FollowedItem
+                              disabled={this.state.updatingLabelFollows}
+                              onStarClick={async (e: React.MouseEvent) => {
+                                e.stopPropagation()
+                                this.setState({ updatingLabelFollows: true })
+                                await this.props.onSetStarred('labels', watchId!, !starred)
+                                await this.updateLabelFollows()
+                                this.setState({ updatingLabelFollows: false })
+                              }}
+                              onUnfollowClick={async () => {
+                                this.setState({ updatingLabelFollows: true })
+                                await requestWithCredentials({
+                                  path: `/me/follows/labels/${storeLabelId}`,
+                                  method: 'DELETE',
+                                })
+                                await this.updateLabelFollows()
+                                this.setState({ updatingLabelFollows: false })
+                              }}
+                              {...{ storeName, title: name, starred, url }}
+                              {...this.notifyBellProps('label', labelId, storeName)}
+                            />
+                          </li>
+                        ),
+                      )}
                   </ul>
                 </>
               )}
@@ -1334,7 +1340,7 @@ class Settings extends Component<SettingsProps, SettingsState> {
                       )
                       .map(({ id, storeName, title }) => (
                         <li key={id}>
-                          <LooseFollowedItem
+                          <FollowedItem
                             disabled={this.state.updatingPlaylistFollows}
                             onUnfollowClick={async () => {
                               this.setState({ updatingPlaylistFollows: true })
@@ -1345,7 +1351,7 @@ class Settings extends Component<SettingsProps, SettingsState> {
                               await this.updatePlaylistFollows()
                               this.setState({ updatingPlaylistFollows: false })
                             }}
-                            {...{ storeName, title }}
+                            {...{ storeName: storeName!, title: title! }}
                           />
                         </li>
                       ))}
@@ -1480,7 +1486,7 @@ class Settings extends Component<SettingsProps, SettingsState> {
                                 >
                                   <FontAwesomeIcon icon={'pen'} /> Rename
                                 </button>{' '}
-                                <LooseConfirmButton
+                                <ConfirmButton
                                   icon={'trash'}
                                   loading={this.state.deletingCart === id}
                                   disabled={
@@ -1522,7 +1528,7 @@ class Settings extends Component<SettingsProps, SettingsState> {
                           />
                           {this.state.settingCartPublic === id ? <Spinner size="small" /> : null}
                           {this.state.publicCarts.has(id) ? (
-                            <LooseCopyToClipboardButton content={publicLink} label={'Copy link'} />
+                            <CopyToClipboardButton content={publicLink} label={'Copy link'} />
                           ) : null}
                         </p>
                       </div>
@@ -1554,7 +1560,7 @@ class Settings extends Component<SettingsProps, SettingsState> {
                             </p>
                             {spotifyStoreDetails && (
                               <p>
-                                <LooseExternalLink href={spotifyStoreDetails.url}>Open Spotify playlist</LooseExternalLink>
+                                <ExternalLink href={spotifyStoreDetails.url}>Open Spotify playlist</ExternalLink>
                               </p>
                             )}
                           </>
@@ -1780,7 +1786,7 @@ class Settings extends Component<SettingsProps, SettingsState> {
                 <>
                   <p style={{ display: 'flex', alignItems: 'center', gap: 16 }} className="input-layout">
                     <label className="noselect">Add tracks to cart:</label>
-                    <LooseCartSelector
+                    <CartSelectorDropDownButton
                       carts={this.props.carts}
                       selectedCartId={this.state.playPauseAddToCartCartId}
                       onSelectCart={(cartId: string) => {
@@ -1937,15 +1943,15 @@ class Settings extends Component<SettingsProps, SettingsState> {
                     )}
                     {this.state.importedArtists.map(({ name, url }) => {
                       return (
-                        <LooseFollowedItem
+                        <FollowedItem
                           disabled={this.state.updatingArtistFollows}
                           onUnfollowClick={async () => {
                             this.setState({ updatingArtistFollows: true })
                             await requestWithCredentials({
                               // TODO(types): `storeArtistId` is not defined here (the imported artists carry only name and
-                            // url), so clicking unfollow throws a ReferenceError. Kept as it was.
-                            // @ts-expect-error Cannot find name 'storeArtistId'
-                            path: `/me/follows/artists/${storeArtistId}`,
+                              // url), so clicking unfollow throws a ReferenceError. Kept as it was.
+                              // @ts-expect-error Cannot find name 'storeArtistId'
+                              path: `/me/follows/artists/${storeArtistId}`,
                               method: 'DELETE',
                             })
                             await this.updateArtistFollows()
@@ -1982,7 +1988,7 @@ class Settings extends Component<SettingsProps, SettingsState> {
                     <ul className={'no-style-list'} style={{ display: 'flex', flexWrap: 'wrap' }}>
                       {this.state.spotifyPlaylists?.map(({ id, url, name, img }) => (
                         <li key={id ?? url}>
-                          <LooseImportPlaylistButton
+                          <ImportPlaylistButton
                             id={id}
                             name={name}
                             storeName="spotify"

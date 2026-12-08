@@ -4,11 +4,13 @@ import type { IconProp } from '@fortawesome/fontawesome-svg-core'
 import { FontAwesomeIcon } from '@fortawesome/react-fontawesome'
 import './buttons.css'
 
-interface SpinnerButtonProps extends Omit<React.ButtonHTMLAttributes<HTMLButtonElement>, 'children'> {
+interface SpinnerButtonProps extends Omit<React.ButtonHTMLAttributes<HTMLButtonElement>, 'children' | 'disabled'> {
   label?: React.ReactNode
-  loading?: boolean
+  // Callers pass truthy/falsy values (ids, strings, null) as well as booleans
+  disabled?: boolean | string | number | null
+  loading?: boolean | string | number | null
   loadingLabel?: React.ReactNode
-  icon?: IconProp
+  icon?: IconProp | string
   children?: React.ReactNode
   size?: string
 }
@@ -25,13 +27,13 @@ class SpinnerButton extends Component<SpinnerButtonProps> {
     return (
       <button
         type="submit"
-        disabled={disabled || loading}
+        disabled={(disabled || loading) as boolean}
         className={`button button-push_button button-push_button-${size} button-push_button-primary ${className || ''}`}
         style={style}
         onClick={onClick}
         {...rest}
       >
-        {loading ? <Spinner size={'small'} /> : icon && <FontAwesomeIcon icon={icon} />}
+        {loading ? <Spinner size={'small'} /> : icon && <FontAwesomeIcon icon={icon as IconProp} />}
         {loading || icon ? ' ' : null}
         {children !== undefined ? children : loading ? loadingLabel : label}
       </button>

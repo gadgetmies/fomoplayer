@@ -12,22 +12,28 @@ type CartListEntry = Pick<Cart, 'id' | 'name'>
 export interface CartDropDownButtonProps {
   processingTrack?: boolean
   processingCart?: boolean
-  inCart?: boolean
+  inCart?: unknown
   removeLabel?: string
   addLabel?: string
-  trackId: number
+  trackId: number | string | undefined
   carts: CartListEntry[]
   currentCartId?: number | string
   cartFilter: string
   inCarts: { id: number }[]
   buttonClassName?: string
+  popupAbove?: boolean
   popupClassName?: string
   onCartFilterChange: (value: string) => void
-  onClearCartFilter: () => void
-  onCartButtonClick: (trackId: number, cartId: number | string | undefined, inCart: unknown) => unknown
-  onCreateCartClick: (name: string) => Promise<{ id: number }>
+  onClearCartFilter?: () => void
+  // Method signatures, so callers whose handler takes narrower arguments (a numeric cart id, a boolean) still fit.
+  onCartButtonClick?(
+    trackId: number | string | undefined,
+    cartId: number | string | undefined,
+    inCart: unknown,
+  ): unknown
+  onCreateCartClick?(name: string): Promise<{ id: number } | undefined>
   selectedCartIsPurchased?: boolean
-  onMarkPurchasedButtonClick: (trackId: number) => unknown
+  onMarkPurchasedButtonClick?(trackId: number | string | undefined): unknown
   disabled?: boolean
 }
 
@@ -68,7 +74,7 @@ export const CartDropDownButton = ({
       popupDisabled={Boolean(disabled)}
       onClick={(e) => {
         e.stopPropagation()
-        return onCartButtonClick(trackId, currentCartId, inCart)
+        return onCartButtonClick!(trackId, currentCartId, inCart)
       }}
     >
       {/* Clicks in the popup stay in it: on a track row they would otherwise play the track. */}
@@ -78,10 +84,6 @@ export const CartDropDownButton = ({
           styles={'large dark'}
           value={cartFilter}
           onChange={(e: React.ChangeEvent<HTMLInputElement>) => onCartFilterChange(e.target.value)}
-          // SearchBar is still JavaScript, so its inferred props are all required; passed as undefined until it is typed.
-          loading={undefined}
-          disabled={undefined}
-          className={undefined}
           onClearSearch={onClearCartFilter}
         />
       </div>
@@ -103,7 +105,7 @@ export const CartDropDownButton = ({
                     className="button button-push_button button-push_button-small button-push_button-primary cart-button"
                     onClick={(e) => {
                       e.stopPropagation()
-                      return onCartButtonClick(trackId, cartId, isInCart)
+                      return onCartButtonClick!(trackId, cartId, isInCart)
                     }}
                     key={`cart-${cartId}`}
                   >
@@ -128,8 +130,9 @@ export const CartDropDownButton = ({
             onClick={async (e) => {
               e.stopPropagation()
               setNewCartName('')
-              const { id: cartId } = await onCreateCartClick(newCartName)
-              await onCartButtonClick(trackId, cartId, false)
+              // TODO(types): onCreateCartClick may resolve to undefined (Track/Preview type it as Cart | undefined), which this destructuring would throw on
+              const { id: cartId } = (await onCreateCartClick!(newCartName)) as { id: number }
+              await onCartButtonClick!(trackId, cartId, false)
             }}
             disabled={processingCart || newCartName === ''}
           >
@@ -144,7 +147,7 @@ export const CartDropDownButton = ({
             className="button button-push_button button-push_button-small button-push_button-primary"
             onClick={(e) => {
               e.stopPropagation()
-              return onMarkPurchasedButtonClick(trackId)
+              return onMarkPurchasedButtonClick!(trackId)
             }}
           >
             Mark purchased and remove from carts

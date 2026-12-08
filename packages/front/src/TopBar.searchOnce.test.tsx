@@ -12,7 +12,7 @@ import { requestJSONwithCredentials } from './request-json-with-credentials'
 // nothing. The searches the top bar asks the app for are the output.
 
 library.add(fas)
-globalThis.IS_REACT_ACT_ENVIRONMENT = true
+;(globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true
 
 jest.mock('./request-json-with-credentials', () => ({
   requestJSONwithCredentials: jest.fn(),

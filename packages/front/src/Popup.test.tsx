@@ -8,7 +8,7 @@ import Popup from './Popup'
 // belong to the popup: they must not reach the row's swipe handlers, while scrolling and tapping inside the popup
 // keep working (the browser's default action is left alone).
 
-globalThis.IS_REACT_ACT_ENVIRONMENT = true
+;(globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true
 
 const TOUCH_EVENTS = ['touchstart', 'touchmove', 'touchend', 'touchcancel']
 

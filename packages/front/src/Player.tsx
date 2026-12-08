@@ -5,7 +5,14 @@ import RecoverableBoundary from './RecoverableBoundary'
 import * as R from 'ramda'
 import { PlayerHelp } from './PlayerHelp'
 import { isSample, isViewingSource, listSource, queueTracks, stepInQueue } from './playQueue'
-import { isOutsideReviewTab, isReviewing, isSkippedInReview, swipeNotice, type CartReview, type ReviewState } from './cartReview'
+import {
+  isOutsideReviewTab,
+  isReviewing,
+  isSkippedInReview,
+  swipeNotice,
+  type CartReview,
+  type ReviewState,
+} from './cartReview'
 import type { PlayingFrom, PlaySource } from './playQueue'
 import type { AppState, CartRecord, CartSearch, Follows, Notice, SearchTrack, TrackRow } from './App'
 import type { ListRow, TracksProps } from './Tracks'
@@ -61,6 +68,8 @@ export interface PlayerProps {
   notice?: Notice | null
   loadingMore?: boolean
   hasMore?: boolean
+  similarSearch?: { onlyNew?: boolean; newArtistsOnly?: boolean } | null
+  onSimilarSearchChange?: (changes: { onlyNew?: boolean; newArtistsOnly?: boolean }) => unknown
   onCartSearchChange?: (changes: Partial<CartSearch>) => unknown
   onCartSearchMiss?: (track: SearchTrack) => unknown
   onSaveCartSearchGroup?: (groupIndex: number, cartName: string) => Promise<unknown>
@@ -212,7 +221,9 @@ class Player extends Component<PlayerProps, PlayerState> {
   mergeHeardStatus(tracks: PlayerRow[] | undefined) {
     if (!tracks) return
     this.props.heardTracks.forEach((heardTrack) => {
-      const index = tracks.findIndex(R.propEq(parseInt(heardTrack.id as unknown as string, 10), 'id') as (row: PlayerRow) => boolean)
+      const index = tracks.findIndex(
+        R.propEq(parseInt(heardTrack.id as unknown as string, 10), 'id') as (row: PlayerRow) => boolean,
+      )
       if (index !== -1) {
         tracks[index].heard = heardTrack.heard
       }
@@ -625,7 +636,9 @@ class Player extends Component<PlayerProps, PlayerState> {
               onCreateCartClick={this.props.onHandleCreateCartClick?.bind(this)}
               onFollowClicked={this.props.onOpenFollowPopup?.bind(this)}
               // TODO(types): Tracks calls this with `{ artistIds, labelIds }`, but App's handler takes (artistId, labelIds, ignore)
-              onIgnoreArtistsByLabels={this.props.onIgnoreArtistsByLabels as unknown as TracksProps['onIgnoreArtistsByLabels']}
+              onIgnoreArtistsByLabels={
+                this.props.onIgnoreArtistsByLabels as unknown as TracksProps['onIgnoreArtistsByLabels']
+              }
               onIgnoreClicked={this.props.onOpenIgnorePopup?.bind(this)}
               onLoadMore={this.props.onLoadMore}
               onMarkPurchasedButtonClick={this.props.onMarkPurchased}

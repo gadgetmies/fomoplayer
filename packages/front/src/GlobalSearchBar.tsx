@@ -9,7 +9,7 @@ import { requestJSONwithCredentials } from './request-json-with-credentials'
 const ENTITY_TYPES = ['artist', 'label', 'release', 'track']
 
 // An entity (artist, label, release or track) from GET /entities/search, or the genre picked from the genre popup.
-interface EntityResult {
+export interface EntityResult {
   id: number
   name: string
 }
@@ -208,7 +208,9 @@ const GlobalSearchBar = ({
         (async () => {
           try {
             if (t.type === 'track') {
-              const { tracks } = await requestJSONwithCredentials<{ tracks?: { title: string; version?: string | null }[] }>({
+              const { tracks } = await requestJSONwithCredentials<{
+                tracks?: { title: string; version?: string | null }[]
+              }>({
                 path: `/tracks/?q=${encodeURIComponent(`track:${t.id}`)}&limit=1&offset=0`,
               })
               const track = tracks?.[0]
@@ -220,7 +222,9 @@ const GlobalSearchBar = ({
               }
             }
             const data = await requestJSONwithCredentials<{ name?: string } | null>({ path: `/${t.type}s/${t.id}` })
-            return data?.name ? { match: (term: SearchTerm) => term.type === t.type && term.id === t.id, name: data.name } : null
+            return data?.name
+              ? { match: (term: SearchTerm) => term.type === t.type && term.id === t.id, name: data.name }
+              : null
           } catch {
             return null
           } finally {

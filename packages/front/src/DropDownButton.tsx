@@ -5,17 +5,19 @@ import React from 'react'
 import DropDown from './DropDown'
 import './buttons.css'
 
-interface DropDownButtonProps
-  extends Omit<React.ComponentProps<typeof SpinnerButton>, 'onClick' | 'label' | 'style' | 'className' | 'size'> {
+interface DropDownButtonProps extends Omit<
+  React.ComponentProps<typeof SpinnerButton>,
+  'onClick' | 'label' | 'style' | 'className' | 'size' | 'icon' | 'loading' | 'disabled'
+> {
   className?: string
   buttonClassName?: string
   icon?: string
   popupAbove?: boolean
   label?: React.ReactNode
-  loading?: boolean
+  loading?: boolean | string | number | null
   loadingLabel?: React.ReactNode
-  disabled?: boolean
-  popupDisabled?: boolean
+  disabled?: boolean | string | number | null
+  popupDisabled?: boolean | string | number | null
   children?: React.ReactNode
   size?: string
   style?: React.CSSProperties
@@ -71,10 +73,10 @@ const DropDownButton = (props: DropDownButtonProps) => {
         open={open}
         openOnHover={openOnHover}
         onOpenChanged={onOpenChanged}
-        disabled={popupDisabled}
+        disabled={popupDisabled as boolean | undefined}
         anchor={
           <button
-            disabled={disabled || loading}
+            disabled={(disabled || loading) as boolean}
             className={`button button-push_button button-push_button-${size} button-push_button-primary button-drop_down-right`}
             style={{
               borderTopLeftRadius: 0,

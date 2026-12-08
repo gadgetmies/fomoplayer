@@ -11,7 +11,7 @@ interface CartSelectorDropDownButtonProps {
   carts: Pick<Cart, 'id' | 'name' | 'isDefault'>[]
   selectedCartId?: number | string | null
   onSelectCart: (cartId: string) => void
-  onCreateCartClick: (name: string) => Promise<{ id?: number | null } | null | undefined>
+  onCreateCartClick: (name: string) => Promise<unknown>
   disabled?: boolean
   buttonClassName?: string
   popupClassName?: string
@@ -57,10 +57,6 @@ export const CartSelectorDropDownButton = ({
           styles={'large dark'}
           value={cartFilter}
           onChange={(e: React.ChangeEvent<HTMLInputElement>) => setCartFilter(e.target.value)}
-          // SearchBar is still JavaScript, so its inferred props are all required; passed as undefined until it is typed.
-          loading={undefined}
-          disabled={undefined}
-          className={undefined}
           onClearSearch={() => setCartFilter('')}
         />
       </div>
@@ -119,7 +115,7 @@ export const CartSelectorDropDownButton = ({
             onClick={async (e) => {
               e.stopPropagation()
               setNewCartName('')
-              const created = await onCreateCartClick(newCartName)
+              const created = (await onCreateCartClick(newCartName)) as { id?: number | null } | null | undefined
               if (created && created.id != null) {
                 selectCart(String(created.id))
               }

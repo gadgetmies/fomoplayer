@@ -2,7 +2,9 @@ import React, { Component } from 'react'
 import * as R from 'ramda'
 import { FontAwesomeIcon } from '@fortawesome/react-fontawesome'
 
-interface ExternalLinkProps extends React.AnchorHTMLAttributes<HTMLAnchorElement> {
+interface ExternalLinkProps extends Omit<React.AnchorHTMLAttributes<HTMLAnchorElement>, 'href'> {
+  // Callers pass a possibly missing URL (null); React leaves the attribute out for both
+  href?: string | null
   showIcon?: boolean
 }
 
@@ -19,7 +21,7 @@ class ExternalLink extends Component<ExternalLinkProps> {
         onClick={(e) => e.stopPropagation()}
         className={`${this.props.className || ''} external-link link`}
         style={{ display: 'inline-flex' }}
-        {...R.omit(['children', 'showIcon'], this.props)}
+        {...(R.omit(['children', 'showIcon'], this.props) as React.AnchorHTMLAttributes<HTMLAnchorElement>)}
         target="_blank"
         rel="noopener noreferrer"
       >

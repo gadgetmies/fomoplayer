@@ -18,7 +18,7 @@ import { groupSubscriptions, visibleSubscriptions, type SubscriptionEntry } from
 import SearchBar from './SearchBar'
 import './FollowedItem.css'
 import { sampleAsTrack, samplesSource } from './playQueue'
-import GlobalSearchBarComponent from './GlobalSearchBar'
+import GlobalSearchBar from './GlobalSearchBar'
 import { searchTermsToString } from './searchTerms'
 import Track from './Track'
 import SpinnerButton from './SpinnerButton'
@@ -41,11 +41,11 @@ import type {
   Track as TrackData,
 } from 'fomoplayer_shared/types'
 
-// TODO(types): GlobalSearchBar is still JavaScript, so its props are inferred as all required; remove the cast when it is
-// typed.
-const GlobalSearchBar = GlobalSearchBarComponent as unknown as React.ComponentType<Record<string, unknown>>
-
-export const activitySource: PlaySource = { key: 'activity', label: 'Notifications · Activity', path: '/notifications/activity' }
+export const activitySource: PlaySource = {
+  key: 'activity',
+  label: 'Notifications · Activity',
+  path: '/notifications/activity',
+}
 const matchesSource = (sample: NotificationAudioSample): PlaySource => ({
   key: `matches:${sample.id}`,
   label: `Samples · ${sample.filename}`,
@@ -215,7 +215,6 @@ class NotificationsPage extends Component<NotificationsPageProps, NotificationsP
   componentDidMount() {
     this.loadTab()
   }
-
 
   async loadTab() {
     if (!this.props.visible) return
@@ -675,7 +674,10 @@ class NotificationsPage extends Component<NotificationsPageProps, NotificationsP
             {label}
             <span className="notifications-match_strength-noun"> match</span>
           </span>
-          <span className="notifications-match_details" title={`Matched at ${at}, tempo ${formatTempo(match.match.tempoFactor)}`}>
+          <span
+            className="notifications-match_details"
+            title={`Matched at ${at}, tempo ${formatTempo(match.match.tempoFactor)}`}
+          >
             <span className="matched-at">at {at}</span>
             {' · '}
             <span className="tempo">{formatTempo(match.match.tempoFactor)}</span>
@@ -878,7 +880,10 @@ class NotificationsPage extends Component<NotificationsPageProps, NotificationsP
   }
 
   // The search as the top bar would serialise it: entity pills become artist:<id> / label:<id> and the like.
-  newSearchText(committedTerms: SearchTerm[] = this.state.newSearchTerms, inputValue: string = this.state.newSearchInput) {
+  newSearchText(
+    committedTerms: SearchTerm[] = this.state.newSearchTerms,
+    inputValue: string = this.state.newSearchInput,
+  ) {
     const typed = inputValue.trim() ? [{ type: 'text', value: inputValue.trim() }] : []
     return searchTermsToString([...committedTerms, ...typed])
   }
@@ -927,7 +932,10 @@ class NotificationsPage extends Component<NotificationsPageProps, NotificationsP
                 <li key={item.text} className="notifications-subscription">
                   <span className="button pill pill-button">
                     <span className="pill-button-contents">
-                      <NavLink to={`/search/?q=${encodeURIComponent(item.text)}`} className="notifications-subscription-name">
+                      <NavLink
+                        to={`/search/?q=${encodeURIComponent(item.text)}`}
+                        className="notifications-subscription-name"
+                      >
                         {item.displayName}
                       </NavLink>{' '}
                       {/* Like the bell on a followed artist: shows the state, and on hover the one a click switches to */}
@@ -989,13 +997,17 @@ class NotificationsPage extends Component<NotificationsPageProps, NotificationsP
           <GlobalSearchBar
             key={this.state.newSearchKey}
             terms={this.state.newSearchTerms}
-            onChange={(newSearchTerms: SearchTerm[], newSearchInput: string) => this.setState({ newSearchTerms, newSearchInput })}
-            onSearch={(committedTerms: SearchTerm[], inputValue: string) => this.addSearch(this.newSearchText(committedTerms, inputValue))}
+            onChange={(newSearchTerms: SearchTerm[], newSearchInput: string) =>
+              this.setState({ newSearchTerms, newSearchInput })
+            }
+            onSearch={(committedTerms: SearchTerm[], inputValue: string) =>
+              this.addSearch(this.newSearchText(committedTerms, inputValue))
+            }
             onClearSearch={() => this.setState({ newSearchTerms: [], newSearchInput: '' })}
             // Picking an artist or label subscribes to it straight away, on its own
             entityTypes={['artist', 'label']}
             showEntitySearchStatus
-            onEntitySelect={({ type, id }: { type: string; id: number }) => this.addSearch(`${type}:${id}`)}
+            onEntitySelect={({ type, id }: { type: string | null; id: number }) => this.addSearch(`${type}:${id}`)}
             placeholder="Search text, or artist:Name / label:Name"
             styles="top_bar"
             className="notifications-add-search_bar"

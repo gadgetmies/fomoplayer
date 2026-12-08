@@ -14,7 +14,7 @@ import { entityNamesToUrlParam } from './searchTerms'
 import { getWaveformTimeline } from './waveformTimeline'
 import CopyToClipboardButton from './CopyToClipboardButton'
 import ShareLink from './ShareLink'
-import { CartDropDownButton as CartDropDownButtonComponent } from './CartDropDownButton'
+import { CartDropDownButton } from './CartDropDownButton'
 import Popup from './Popup'
 import { apiURL, serviceURL } from './config'
 import { search } from './events'
@@ -40,10 +40,6 @@ import type {
   TrackRelease,
   TrackStore,
 } from 'fomoplayer_shared/types'
-
-// TODO(types): CartDropDownButton is still JavaScript, so TypeScript infers every prop as required; remove the cast when
-// it is typed.
-const CartDropDownButton = CartDropDownButtonComponent as unknown as React.ComponentType<Record<string, unknown>>
 
 // What the waveform draws: see getWaveformTimeline.
 interface Timeline {
@@ -333,7 +329,8 @@ class Preview extends Component<PreviewProps, PreviewState> {
     }
 
     // The same track played as a sample match is a different item to play
-    const playbackKey = (track: PreviewTrack | undefined) => (track ? `${track.id}|${track.abPair?.sampleId ?? ''}` : null)
+    const playbackKey = (track: PreviewTrack | undefined) =>
+      track ? `${track.id}|${track.abPair?.sampleId ?? ''}` : null
     if (playbackKey(prevProps.currentTrack) !== playbackKey(this.props.currentTrack)) {
       const nextTrack = this.props.currentTrack
       if (!nextTrack) return
@@ -413,7 +410,9 @@ class Preview extends Component<PreviewProps, PreviewState> {
           [],
         ),
         L.satisfying(safePropEq('format', 'mp3')),
-        L.satisfying((preview: PreviewItem) => preview && (preview.store === 'sample' || storeSlugs.includes(preview.store))),
+        L.satisfying(
+          (preview: PreviewItem) => preview && (preview.store === 'sample' || storeSlugs.includes(preview.store)),
+        ),
       ],
       track,
     )
@@ -432,7 +431,9 @@ class Preview extends Component<PreviewProps, PreviewState> {
           [],
         ),
         L.satisfying(safePropEq('format', 'mp3')),
-        L.satisfying((preview: PreviewItem) => preview && (preview.store === 'sample' || storeSlugs.includes(preview.store))),
+        L.satisfying(
+          (preview: PreviewItem) => preview && (preview.store === 'sample' || storeSlugs.includes(preview.store)),
+        ),
       ],
       track,
     )
@@ -559,7 +560,12 @@ class Preview extends Component<PreviewProps, PreviewState> {
     if (!this.props.currentTrack) return -1
     const previewDetails = this.getPreviewDetails()
 
-    return ((previewDetails ? (previewDetails.length_ms as number) : (this.props.currentTrack!.duration as number)) / 5 / 1000) | 7
+    return (
+      ((previewDetails ? (previewDetails.length_ms as number) : (this.props.currentTrack!.duration as number)) /
+        5 /
+        1000) |
+      7
+    )
   }
 
   onCartFilterChange(cartFilter: string) {
@@ -722,14 +728,7 @@ class Preview extends Component<PreviewProps, PreviewState> {
   }
 
   // The waveform with the played part highlighted and the parts outside the preview dimmed, sized by its container
-  renderWaveformLayers({
-    waveform,
-    toPositionPercent,
-    shouldSkip,
-    startOffset,
-    endPosition,
-    totalDuration,
-  }: Timeline) {
+  renderWaveformLayers({ waveform, toPositionPercent, shouldSkip, startOffset, endPosition, totalDuration }: Timeline) {
     const edgeOverlayClass = shouldSkip ? 'waveform_clip-edge-overlay-skip' : 'waveform_clip-edge-overlay'
     return (
       <>
@@ -1012,7 +1011,10 @@ class Preview extends Component<PreviewProps, PreviewState> {
           {previews.length > 0 && (
             <div className="preview-icons-container select-icon--container" style={{ left: 2 }}>
               {previews
-                ?.reduce<PreviewItem[]>((acc, cur) => (acc.some(({ store }) => store === cur.store) ? acc : [...acc, cur]), [])
+                ?.reduce<PreviewItem[]>(
+                  (acc, cur) => (acc.some(({ store }) => store === cur.store) ? acc : [...acc, cur]),
+                  [],
+                )
                 .map(({ id, store }) => (
                   <span key={id} onMouseDown={(e) => e.stopPropagation()}>
                     <input
@@ -1060,7 +1062,10 @@ class Preview extends Component<PreviewProps, PreviewState> {
           {fullTracks && fullTracks.length > 0 && (
             <div className="preview-icons-container select-icon--container">
               {fullTracks
-                ?.reduce<PreviewItem[]>((acc, cur) => (acc.some(({ store }) => store === cur.store) ? acc : [...acc, cur]), [])
+                ?.reduce<PreviewItem[]>(
+                  (acc, cur) => (acc.some(({ store }) => store === cur.store) ? acc : [...acc, cur]),
+                  [],
+                )
                 .map(({ id, store }) => (
                   <span key={id} onMouseDown={(e) => e.stopPropagation()}>
                     <input
@@ -1302,7 +1307,9 @@ class Preview extends Component<PreviewProps, PreviewState> {
       previewDetails: currentTrack ? previewDetails : null,
       // A sample without a waveform rendered at upload has no stored duration: use the audio's own until the player
       // has generated the waveform
-      trackDuration: (currentTrack?.duration as number | undefined) ?? (isSample(currentTrack) ? this.state.mediaDurationMs : undefined),
+      trackDuration:
+        (currentTrack?.duration as number | undefined) ??
+        (isSample(currentTrack) ? this.state.mediaDurationMs : undefined),
       generatedWaveformDuration: this.state.totalDuration,
       shouldSkip,
     })
@@ -1550,14 +1557,18 @@ class Preview extends Component<PreviewProps, PreviewState> {
                       <br />
                       <span className="preview_label">BPM:</span>{' '}
                       <span className="preview_detail">
-                        {(currentTrackStores!.map(R.prop('bpm')).filter(R.identity) as number[]).map(Math.round).join(', ') || '-'}
+                        {(currentTrackStores!.map(R.prop('bpm')).filter(R.identity) as number[])
+                          .map(Math.round)
+                          .join(', ') || '-'}
                       </span>
                       <br />
                       <span className="preview_label">Key:</span>{' '}
                       <span className="preview_detail">
                         {/* TODO(types): keys have no `id` (they are `{ system, key }`), so every key lands in one group */}
                         {currentTrack.keys?.length
-                          ? Object.entries(R.groupBy(R.prop('id') as unknown as (key: TrackKey) => string, currentTrack.keys))
+                          ? Object.entries(
+                              R.groupBy(R.prop('id') as unknown as (key: TrackKey) => string, currentTrack.keys),
+                            )
                               .map(([_id, keys]) => keys!.map(R.prop('key')).join('/'))
                               .join(', ')
                           : '-'}

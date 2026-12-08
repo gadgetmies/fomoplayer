@@ -5,7 +5,7 @@ import React from 'react'
 // `options` are `{ key, label, count, suffix, testId, title, className }`; `label` may be any content, `count` is
 // shown small after it and `suffix` after the count.
 export interface TabOption {
-  key: string
+  key: string | number
   label?: React.ReactNode
   count?: number | null
   suffix?: React.ReactNode
@@ -18,8 +18,9 @@ interface TabSelectorProps {
   name: string
   label?: string
   options: TabOption[]
-  selected: string
-  onSelect: (key: string) => void
+  selected: string | number
+  // Callers narrow the key to their own union, so the parameter is loose.
+  onSelect: (key: any) => void
   disabled?: boolean
   className?: string
 }

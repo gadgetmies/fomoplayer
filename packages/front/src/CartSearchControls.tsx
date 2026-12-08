@@ -118,7 +118,7 @@ const CartSearchMap = ({ result, tracks, chip, highlightedTrackId, onPointClick 
  * the session's "Not this" list, group chips with Save group as cart, and the map. Rendered inside the track
  * table's <thead>, so every row is a <tr> with a single cell.
  */
-interface CartSearchControlsProps {
+export interface CartSearchControlsProps {
   cartSearch: CartSearchView
   tracks: CartSearchTrack[]
   searchInProgress?: boolean

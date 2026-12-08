@@ -6,7 +6,8 @@ import * as R from 'ramda'
 import { Link, NavLink, withRouter, type RouteComponentProps } from 'react-router-dom'
 import ExternalLink from './ExternalLink'
 import Onboarding from './Onboarding'
-import GlobalSearchBarComponent from './GlobalSearchBar'
+import GlobalSearchBar from './GlobalSearchBar'
+import type { EntityResult } from './GlobalSearchBar'
 import DropDownButton from './DropDownButton'
 import { isMobile } from 'react-device-detect'
 import Popup from './Popup'
@@ -51,13 +52,9 @@ interface TopBarState {
   emailVerificationDismissed: boolean
   discoverMenuOpen: boolean
   cartsMenuOpen: boolean
-  genres: string[]
+  genres: EntityResult[]
   modifyingNotification?: boolean
 }
-
-// TODO(types): GlobalSearchBar is still JavaScript, so its props are inferred as all required; remove the cast when it is
-// typed.
-const GlobalSearchBar = GlobalSearchBarComponent as unknown as React.ComponentType<Record<string, unknown>>
 
 class TopBar extends Component<TopBarProps, TopBarState> {
   constructor(props: TopBarProps) {

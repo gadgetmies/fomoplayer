@@ -11,7 +11,7 @@ import { audioDistanceTitle, formatAudioDistance } from './audioDistance'
 import { Link } from 'react-router-dom'
 import Popup from './Popup'
 import { GroupDot } from './CartSearchControls'
-import { CartDropDownButton as CartDropDownButtonComponent } from './CartDropDownButton'
+import { CartDropDownButton } from './CartDropDownButton'
 import ReviewButtons from './ReviewButtons'
 import type { ReviewState } from './cartReview'
 import type { EntityClickHandler, FollowsLike } from './trackFunctions'
@@ -27,10 +27,6 @@ import type {
   TrackRelease,
   TrackStore,
 } from 'fomoplayer_shared/types'
-
-// TODO(types): CartDropDownButton is still JavaScript, so TypeScript infers every prop as required; remove the cast when
-// it is typed.
-const CartDropDownButton = CartDropDownButtonComponent as unknown as React.ComponentType<Record<string, unknown>>
 
 const isNumber = (value: unknown): value is number => typeof value === 'number' && !Number.isNaN(value)
 
@@ -541,7 +537,14 @@ class Track extends Component<TrackProps, TrackState> {
         <td className={'track-details tracks-cell'}>
           <div className={'track-details-left track-details-content'}>
             <div className={'artist-cell track-table-cell'} title={namesToString(artistsAndRemixers)}>
-              {followableNameLinks(artistsAndRemixers, this.props.follows, 'artist', ', ', ' & ', this.props.onAddEntityToSearch)}
+              {followableNameLinks(
+                artistsAndRemixers,
+                this.props.follows,
+                'artist',
+                ', ',
+                ' & ',
+                this.props.onAddEntityToSearch,
+              )}
             </div>
             <div className={'title-cell track-table-cell'} title={title}>
               {title}
@@ -550,7 +553,14 @@ class Track extends Component<TrackProps, TrackState> {
               className={`label-cell track-table-cell ${this.props.labels ? '' : 'empty-cell'}`}
               title={namesToString(this.props.labels, ' / ')}
             >
-              {followableNameLinks(this.props.labels, this.props.follows, 'label', ' / ', ' / ', this.props.onAddEntityToSearch)}
+              {followableNameLinks(
+                this.props.labels,
+                this.props.follows,
+                'label',
+                ' / ',
+                ' / ',
+                this.props.onAddEntityToSearch,
+              )}
             </div>
           </div>
           <div className={'track-details-center track-details-content'}>
@@ -780,7 +790,9 @@ class Track extends Component<TrackProps, TrackState> {
             {this.props.cartSearch ? (
               <span className={'table-cell-button-row'}>
                 <button
-                  className={'button button-push_button button-push_button-small button-push_button-primary table-cell-button cart-search-not-this'}
+                  className={
+                    'button button-push_button button-push_button-small button-push_button-primary table-cell-button cart-search-not-this'
+                  }
                   title={'Not this: hide it and push the search away from it (this session only)'}
                   aria-label={'Not this'}
                   data-testid="cart-search-not-this"
@@ -848,8 +860,10 @@ class Track extends Component<TrackProps, TrackState> {
           <strong style={{ fontSize: '115%' }}>Fit {fit}</strong>
           <div>
             Matched to <strong>{groupName}</strong>:{' '}
-            {fit >= 50 ? 'closer to the centre than a typical track in the group' : 'further from the centre than a typical track in the group'}.
-            100 is the group's centre, 50 a typical track in the group, 0 twice as far.
+            {fit >= 50
+              ? 'closer to the centre than a typical track in the group'
+              : 'further from the centre than a typical track in the group'}
+            . 100 is the group's centre, 50 a typical track in the group, 0 twice as far.
           </div>
           <table>
             <tbody>
