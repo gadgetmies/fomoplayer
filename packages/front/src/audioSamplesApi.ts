@@ -4,7 +4,7 @@ import type {
   NotificationAudioSample,
   NotificationEvent,
   SampleMatch,
-  Track,
+  SampleSimilarResponse,
   UnreadCountResponse,
 } from 'fomoplayer_shared/types'
 
@@ -47,7 +47,7 @@ export const loadSampleMatches = (sampleId: number | string) =>
   requestJSONwithCredentials<SampleMatch[]>({ path: `/me/notifications/audio-samples/${sampleId}/matches` })
 
 export const loadSimilarToSample = (sampleId: number | string) =>
-  requestJSONwithCredentials<Track[]>({ path: `/me/notifications/audio-samples/${sampleId}/similar?limit=20` })
+  requestJSONwithCredentials<SampleSimilarResponse>({ path: `/me/notifications/audio-samples/${sampleId}/similar?limit=20` })
 
 export const loadNotificationEvents = () =>
   requestJSONwithCredentials<NotificationEvent[]>({ path: '/me/notifications/events?limit=100' })
