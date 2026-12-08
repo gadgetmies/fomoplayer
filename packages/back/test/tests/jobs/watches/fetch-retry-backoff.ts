@@ -76,13 +76,13 @@ test({
     await setArtistFetchFailed(storeArtistId)
     let backoff = await artistBackoff(storeArtistId)
     assert.strictEqual(backoff.count, 1)
-    assert.ok(Math.abs(backoff.minutesLeft - 30) < 1, `first wait ~30 min, got ${backoff.minutesLeft}`)
+    assert.ok(Math.abs(backoff.minutesLeft! - 30) < 1, `first wait ~30 min, got ${backoff.minutesLeft}`)
     assert.ok(!(await selectedArtistIds()).includes(storeArtistId), 'postponed artist must not be selected')
 
     await setArtistFetchFailed(storeArtistId)
     backoff = await artistBackoff(storeArtistId)
     assert.strictEqual(backoff.count, 2)
-    assert.ok(Math.abs(backoff.minutesLeft - 60) < 1, `second wait ~60 min, got ${backoff.minutesLeft}`)
+    assert.ok(Math.abs(backoff.minutesLeft! - 60) < 1, `second wait ~60 min, got ${backoff.minutesLeft}`)
 
     await pg.queryAsync(
       sql`UPDATE store__artist SET store__artist_fetch_retry_after = NOW() - INTERVAL '1 minute' WHERE store__artist_id = ${storeArtistId}`,
@@ -94,7 +94,7 @@ test({
     const storeArtistId = await insertWatchedArtist(userId, storeId, 'backoff-capped')
     for (let i = 0; i < 10; i++) await setArtistFetchFailed(storeArtistId)
     const { minutesLeft } = await artistBackoff(storeArtistId)
-    assert.ok(Math.abs(minutesLeft - 24 * 60) < 1, `capped at 24 h, got ${minutesLeft} min`)
+    assert.ok(Math.abs(minutesLeft! - 24 * 60) < 1, `capped at 24 h, got ${minutesLeft} min`)
   },
 
   'a successful fetch clears the backoff': async ({ userId, storeId }: TestContext = {}) => {

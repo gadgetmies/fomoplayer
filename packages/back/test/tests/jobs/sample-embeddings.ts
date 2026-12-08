@@ -101,7 +101,7 @@ const refused = () =>
   })
 
 const jobRuns = async () =>
-  pg.queryRowsAsync<{ id: number; ended: boolean; success: boolean | null; result: unknown }>(
+  pg.queryRowsAsync<{ id: number; ended: boolean; success: boolean | null; result: { skipped: string } }>(
     sql`SELECT job_run_id AS id, job_run_ended IS NOT NULL AS ended, job_run_success AS success, job_run_result AS result
         FROM job_run NATURAL JOIN job WHERE job_name = 'embedNotificationAudioSamples' ORDER BY job_run_id`,
   )

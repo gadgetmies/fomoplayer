@@ -1,6 +1,8 @@
 import dbConfig = require('../../database.json')
 import createPgrm from 'pg-using-bluebird'
 import type { Pgrm } from 'pg-using-bluebird'
+import type BPromise = require('bluebird')
+import type { QueryConfig, QueryResult, QueryResultRow } from 'pg'
 
 console.log('Initializing db-migrate with config: ', JSON.stringify(dbConfig))
 
@@ -13,7 +15,7 @@ const adminUserSubs = (process.env.ADMIN_USER_SUBS ?? '')
 // but admin is matched by OIDC subject (ADMIN_USER_SUBS). Give the test user an
 // OIDC identity carrying the configured admin subject so the /admin browser
 // tests can reach admin views. Test-only: this never runs in deployed envs.
-const seedTestUserAdminOidcIdentity = async (pg: Pgrm) => {
+const seedTestUserAdminOidcIdentity = async (pg: TestPgrm) => {
   const adminSub = adminUserSubs[0]
   if (!adminSub) return
   await pg.queryAsync(
@@ -52,7 +54,18 @@ const resolveDbMigrateEnv = () => {
   return env
 }
 
-export const pg: Pgrm = createPgrm({
+// Test queries read columns straight off the rows, so the row type defaults to `any` (the library defaults it to
+// `unknown`); callers may still pass an explicit row type.
+/* eslint-disable @typescript-eslint/no-explicit-any */
+export type TestPgrm = Omit<Pgrm, 'queryRowsAsync' | 'queryAsync'> & {
+  queryAsync<T extends QueryResultRow = any>(sql: string, values?: any[]): BPromise<QueryResult<T>>
+  queryAsync<T extends QueryResultRow = any>(queryConfig: QueryConfig): BPromise<QueryResult<T>>
+  queryRowsAsync<T = any>(sql: string, values?: any[]): BPromise<T[]>
+  queryRowsAsync<T = any>(queryConfig: QueryConfig): BPromise<T[]>
+}
+/* eslint-enable @typescript-eslint/no-explicit-any */
+
+export const pg: TestPgrm = createPgrm({
   dbUrl: process.env.DATABASE_URL,
   statementTimeout: process.env.STATEMENT_TIMEOUT,
 })

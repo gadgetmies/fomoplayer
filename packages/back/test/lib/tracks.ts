@@ -62,7 +62,7 @@ DELETE from track WHERE track_id = ANY(${trackIds})
   )
 
 export const addBandcampTracks = async (
-  tracks: IngestedTrack[],
+  tracks: unknown, // callers pass JSON fixtures, which are not literally IngestedTrack[]
   userIds: number[],
   { skipOld = false, type = 'new' }: { skipOld?: boolean; type?: string } = {},
 ) => {
@@ -71,7 +71,7 @@ export const addBandcampTracks = async (
     type,
     storeUrl: bandcampUrl,
   })
-  const addedTracks = await addStoreTracksToUsers(bandcampUrl, tracks, userIds, sourceId, skipOld, type)
+  const addedTracks = await addStoreTracksToUsers(bandcampUrl, tracks as IngestedTrack[], userIds, sourceId, skipOld, type)
   return { sourceId, addedTracks }
 }
 
