@@ -10,8 +10,8 @@ The app uses port 5002 by default. This can be configured via the `PORT` environ
 
 ## Sentry instrumentation
 
-The front-end initialises `@sentry/browser` at the very top of `src/index.js`
-(via the side-effect import `src/sentry.js`). DSN, environment, and release
+The front-end initialises `@sentry/browser` at the very top of `src/index.tsx`
+(via the side-effect import `src/sentry.ts`). DSN, environment, and release
 come from build-time env vars (react-scripts requires the `REACT_APP_`
 prefix):
 
