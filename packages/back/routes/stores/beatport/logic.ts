@@ -1,28 +1,32 @@
-const R = require('ramda')
-const bpApi = require('./bp-api')
-const { searchGenres, genreTop100Url } = require('./genres')
-const { processChunks } = require('../../shared/requests')
+import fomoplayerShared = require('fomoplayer_shared')
+import * as R from 'ramda'
+import bpApi = require('./bp-api')
+// Beatport catalog entities are third-party payloads read field by field here and in the extension transforms
+type BeatportEntities = any[] // eslint-disable-line @typescript-eslint/no-explicit-any
 
-const { beatportV4TracksTransform } = require('fomoplayer_browser_extension/src/js/transforms/beatport')
-const logger = require('fomoplayer_shared').logger(__filename)
+import { searchGenres, genreTop100Url } from './genres'
+import { processChunks } from '../../shared/requests'
+import { beatportV4TracksTransform } from 'fomoplayer_browser_extension/src/js/transforms/beatport'
 
-const storeName = (module.exports.storeName = 'Beatport')
-module.exports.storeUrl = 'https://www.beatport.com'
-module.exports.getPlaylistId = (id) => id
+const logger = fomoplayerShared.logger(__filename)
 
-const storefrontUrl = (type, slug, id) => `https://www.beatport.com/${type}/${slug}/${id}`
+export const storeName = 'Beatport'
+export const storeUrl = 'https://www.beatport.com'
+export const getPlaylistId = (id: string) => id
 
-const parseEntityUrl = (url) => {
+const storefrontUrl = (type: string, slug: string, id: string | number) => `https://www.beatport.com/${type}/${slug}/${id}`
+
+const parseEntityUrl = (url: string) => {
   const match = url.match(/^https:\/\/www\.beatport\.com\/(artist|label)\/([^/]+)\/(\d+)/)
   return match ? { type: match[1], slug: match[2], id: match[3] } : null
 }
 
-const getPlaylistName = (module.exports.getPlaylistName = async ({ url }) => {
+export const getPlaylistName = async ({ url }: { url: string }) => {
   const playlist = await bpApi.getPlaylist(url)
   return playlist.name
-})
+}
 
-const getDetails = (module.exports.getArtistDetails = async (url) => {
+export const getArtistDetails = async (url: string) => {
   const parsed = parseEntityUrl(url)
   if (!parsed) {
     throw new Error(`Unable to extract Beatport details from url: ${url}`)
@@ -30,12 +34,14 @@ const getDetails = (module.exports.getArtistDetails = async (url) => {
   const { type, id, slug } = parsed
   const entity = type === 'artist' ? await bpApi.getArtist(id) : await bpApi.getLabel(id)
   return { url, name: entity.name, img: entity.image?.uri, type, id, slug: entity.slug ?? slug }
-})
+}
+const getDetails = getArtistDetails
 
-module.exports.getLabelName = module.exports.getArtistName = async (url) => (await getDetails(url)).name
+export const getArtistName = async (url: string) => (await getDetails(url)).name
+export const getLabelName = getArtistName
 
-module.exports.getFollowDetails = async ({ id, url, type }) => {
-  let details
+export const getFollowDetails = async ({ id, url, type }: { id: string; url: string; type: string }) => {
+  let details: { id?: string; name: string; [key: string]: unknown }
 
   if (type === 'artist' || type === 'label') {
     details = await getDetails(url)
@@ -48,7 +54,7 @@ module.exports.getFollowDetails = async ({ id, url, type }) => {
   return [{ id, ...details, type, store: { name: storeName }, url }]
 }
 
-module.exports.getArtistTracks = async function* ({ artistStoreId }) {
+export const getArtistTracks = async function* ({ artistStoreId }: { artistStoreId: string | number }) {
   const tracks = beatportV4TracksTransform(await bpApi.getArtistTracks(artistStoreId))
   if (tracks.length === 0) {
     logger.warn(`No tracks found for artist ${artistStoreId}`)
@@ -56,7 +62,7 @@ module.exports.getArtistTracks = async function* ({ artistStoreId }) {
   yield { tracks, errors: [] }
 }
 
-module.exports.getLabelTracks = async function* ({ labelStoreId }) {
+export const getLabelTracks = async function* ({ labelStoreId }: { labelStoreId: string | number }) {
   const tracks = beatportV4TracksTransform(await bpApi.getLabelTracks(labelStoreId))
   if (tracks.length === 0) {
     logger.warn(`No tracks found for label ${labelStoreId}`, { labelStoreId })
@@ -64,7 +70,7 @@ module.exports.getLabelTracks = async function* ({ labelStoreId }) {
   yield { tracks, errors: [] }
 }
 
-module.exports.getPlaylistTracks = async function* ({ playlistStoreId: url }) {
+export const getPlaylistTracks = async function* ({ playlistStoreId: url }: { playlistStoreId: string }) {
   const tracks = beatportV4TracksTransform(await bpApi.getPlaylistTracks(url))
   if (tracks.length === 0) {
     logger.warn(`No tracks found for playlist at ${url}`)
@@ -75,7 +81,7 @@ module.exports.getPlaylistTracks = async function* ({ playlistStoreId: url }) {
 // Matching genres are surfaced as their top-100 chart, which is the playlist a
 // user follows to track a whole genre. The genre set is cached locally, so this
 // adds no API call.
-const genrePlaylistResults = (query) =>
+const genrePlaylistResults = (query: string) =>
   searchGenres(query).map((genre) => {
     const url = genreTop100Url(genre)
     return {
@@ -87,7 +93,7 @@ const genrePlaylistResults = (query) =>
     }
   })
 
-const mapEntities = (items, type) =>
+const mapEntities = (items: BeatportEntities, type: 'artist' | 'label') =>
   items.map((item) => ({
     type,
     id: item.id,
@@ -97,7 +103,7 @@ const mapEntities = (items, type) =>
     store: { name: storeName.toLowerCase() },
   }))
 
-const searchEntities = async (query, type) => {
+const searchEntities = async (query: string, type: 'artist' | 'label') => {
   const { artists = [], labels = [] } = await bpApi.search(query)
   return mapEntities(type === 'label' ? labels : artists, type)
 }
@@ -106,21 +112,21 @@ const searchEntities = async (query, type) => {
 // results can be shown as each request completes; omitting it returns everything.
 // The only followable Beatport 'playlists' are genre top-100s, sourced from the
 // local genre cache, so the playlist category makes no API call.
-module.exports.search = async (query, type) => {
+export const search = async (query: string, type?: string) => {
   if (type === 'artist' || type === 'label') return searchEntities(query, type)
   if (type === 'playlist') return genrePlaylistResults(query)
   const { artists = [], labels = [] } = await bpApi.search(query)
   return [...mapEntities(artists, 'artist'), ...mapEntities(labels, 'label'), ...genrePlaylistResults(query)]
 }
 
-module.exports.getTracksForISRCs = async (isrcs) => {
+export const getTracksForISRCs = async (isrcs: string[]) => {
   const tracks = (
     await processChunks(
       isrcs,
       1,
-      async ([trackISRC]) => beatportV4TracksTransform(await bpApi.getTracksByIsrc(trackISRC)),
+      async ([trackISRC]: string[]) => beatportV4TracksTransform(await bpApi.getTracksByIsrc(trackISRC)),
       { concurrency: 1 },
     )
   ).flat()
-  return R.uniq(tracks.filter(({ isrc }) => isrcs.includes(isrc)))
+  return R.uniq(tracks.filter(({ isrc }: { isrc: string }) => isrcs.includes(isrc)))
 }

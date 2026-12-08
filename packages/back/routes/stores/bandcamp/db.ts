@@ -1,10 +1,58 @@
-const pg = require('fomoplayer_shared').db.pg
-const sql = require('sql-template-strings')
-const BPromise = require('bluebird')
-const logger = require('fomoplayer_shared').logger(__filename)
-const { ensureArtistExists, refreshTrackDetails } = require('../../shared/db/store.js')
+import fomoplayerShared = require('fomoplayer_shared')
+import BPromise = require('bluebird')
+import sql, { type SQLStatement } from 'sql-template-strings'
+import { ensureArtistExists, refreshTrackDetails } from '../../shared/db/store'
+
+const pg = fomoplayerShared.db.pg
+const logger = fomoplayerShared.logger(__filename)
 
 const STORE_URL = 'https://bandcamp.com'
+
+export interface FollowEntityCandidate {
+  type: 'artist' | 'label' | 'playlist'
+  url: string
+  id: string
+  name: string
+}
+
+export interface PendingRefetch {
+  id: number
+  labelId: number | null
+  artistId: number | null
+  name: string
+  type: 'label' | 'artist'
+  releasesDone: number
+}
+
+export interface StoreArtistMapping {
+  storeArtistId: number
+  subdomain: string
+  url: string
+  name: string
+}
+
+export interface ArtistNameMismatch {
+  storeArtistId: number
+  artistId: number
+  currentName: string
+  subdomain: string
+  url: string
+  similarity: number | null
+}
+
+export interface StoreArtist {
+  storeArtistId: number
+  artistId: number
+  subdomain: string
+  url: string
+  currentName: string
+}
+
+// A transformed track as `bandcampReleasesTransform` returns it: only the fields read here.
+interface TransformedTrack {
+  id: string
+  artists: unknown[]
+}
 
 // Follow-search candidates drawn from artists/labels/playlists already in the
 // database for Bandcamp, typed by what the DB knows rather than Bandcamp's
@@ -13,10 +61,10 @@ const STORE_URL = 'https://bandcamp.com'
 // land in the right group even before they are converted. Result shape matches
 // the store autocomplete: { type, url, id, name } where id is the Bandcamp
 // store id (for playlists, the discover URL doubles as the store id).
-module.exports.searchFollowEntities = async (query) => {
+export const searchFollowEntities = async (query: string | null | undefined) => {
   const trimmed = (query || '').trim()
   if (!trimmed) return []
-  return pg.queryRowsAsync(
+  return pg.queryRowsAsync<FollowEntityCandidate>(
     // language=PostgreSQL
     sql`-- searchFollowEntities
 SELECT type, url, id, name
@@ -64,9 +112,9 @@ LIMIT 100
   )
 }
 
-module.exports.queryAlbumUrl = (storeId, storeTrackId) =>
+export const queryAlbumUrl = (storeId: number, storeTrackId: string) =>
   pg
-    .queryRowsAsync(
+    .queryRowsAsync<{ store__release_url: string }>(
       // language=PostgreSQL
       sql`-- queryAlbumUrl
 SELECT
@@ -83,9 +131,9 @@ AND store_id = ${storeId}
     )
     .then(([{ store__release_url }]) => store__release_url)
 
-module.exports.queryTrackStoreId = (trackId) =>
+export const queryTrackStoreId = (trackId: number) =>
   pg
-    .queryRowsAsync(
+    .queryRowsAsync<{ store__track_store_id: string }>(
       // language=PostgreSQL
       sql`-- queryTrackStoreId
 SELECT
@@ -97,9 +145,9 @@ WHERE
     )
     .then(([{ store__track_store_id }]) => store__track_store_id)
 
-module.exports.queryKnownReleaseUrls = async (storeId, urls) => {
+export const queryKnownReleaseUrls = async (storeId: number, urls: string[] | null | undefined): Promise<Set<string>> => {
   if (!urls || urls.length === 0) return new Set()
-  const rows = await pg.queryRowsAsync(
+  const rows = await pg.queryRowsAsync<{ url: string }>(
     // language=PostgreSQL
     sql`-- queryKnownReleaseUrls
 SELECT store__release_url AS url
@@ -115,7 +163,7 @@ WHERE  store_id            = ${storeId}
 
 // Queue (or re-queue) a label whose Bandcamp tracks should be re-attributed to
 // their real artists. Re-queuing resets a previous done/error row to pending.
-module.exports.enqueueLabelArtistRefetch = async (labelId) =>
+export const enqueueLabelArtistRefetch = async (labelId: number) =>
   pg.queryAsync(
     // language=PostgreSQL
     sql`-- enqueueLabelArtistRefetch
@@ -132,7 +180,7 @@ ON CONFLICT (label_id) DO UPDATE
 `,
   )
 
-module.exports.enqueueArtistTrackRefetch = async (artistId) =>
+export const enqueueArtistTrackRefetch = async (artistId: number) =>
   pg.queryAsync(
     // language=PostgreSQL
     sql`-- enqueueArtistTrackRefetch
@@ -149,8 +197,8 @@ ON CONFLICT (artist_id) DO UPDATE
 `,
   )
 
-module.exports.getPendingRefetches = async () =>
-  pg.queryRowsAsync(
+export const getPendingRefetches = async () =>
+  pg.queryRowsAsync<PendingRefetch>(
     // language=PostgreSQL
     sql`-- getPendingRefetches
 SELECT r.bandcamp_label_artist_refetch_id            AS id
@@ -168,7 +216,7 @@ ORDER BY r.bandcamp_label_artist_refetch_added ASC
 `,
   )
 
-module.exports.markLabelArtistRefetchStarted = async (id, releasesTotal) =>
+export const markLabelArtistRefetchStarted = async (id: number, releasesTotal: number) =>
   pg.queryAsync(
     sql`-- markLabelArtistRefetchStarted
 UPDATE bandcamp_label_artist_refetch
@@ -177,7 +225,7 @@ SET bandcamp_label_artist_refetch_started        = COALESCE(bandcamp_label_artis
 WHERE bandcamp_label_artist_refetch_id = ${id}`,
   )
 
-module.exports.setLabelArtistRefetchProgress = async (id, releasesDone) =>
+export const setLabelArtistRefetchProgress = async (id: number, releasesDone: number) =>
   pg.queryAsync(
     sql`-- setLabelArtistRefetchProgress
 UPDATE bandcamp_label_artist_refetch
@@ -185,7 +233,7 @@ SET bandcamp_label_artist_refetch_releases_done = ${releasesDone}
 WHERE bandcamp_label_artist_refetch_id = ${id}`,
   )
 
-module.exports.markLabelArtistRefetchDone = async (id) =>
+export const markLabelArtistRefetchDone = async (id: number) =>
   pg.queryAsync(
     sql`-- markLabelArtistRefetchDone
 UPDATE bandcamp_label_artist_refetch
@@ -195,7 +243,7 @@ SET bandcamp_label_artist_refetch_status   = 'done'
 WHERE bandcamp_label_artist_refetch_id = ${id}`,
   )
 
-module.exports.markLabelArtistRefetchError = async (id, message) =>
+export const markLabelArtistRefetchError = async (id: number, message: string) =>
   pg.queryAsync(
     sql`-- markLabelArtistRefetchError
 UPDATE bandcamp_label_artist_refetch
@@ -207,8 +255,8 @@ WHERE bandcamp_label_artist_refetch_id = ${id}`,
 
 // Distinct Bandcamp release URLs backing a label's tracks, ordered so the
 // re-fetch job can resume from where it stopped (e.g. after a rate limit).
-module.exports.queryLabelBandcampReleaseUrls = async (labelId) => {
-  const rows = await pg.queryRowsAsync(
+export const queryLabelBandcampReleaseUrls = async (labelId: number) => {
+  const rows = await pg.queryRowsAsync<{ url: string }>(
     // language=PostgreSQL
     sql`-- queryLabelBandcampReleaseUrls
 SELECT DISTINCT sr.store__release_url AS url
@@ -228,8 +276,8 @@ ORDER BY url ASC
 // Distinct Bandcamp release URLs published on an artist's own subdomain. Uses
 // the store page URL rather than current track credits, since the whole point
 // is to repair tracks that are currently credited to the wrong artist.
-module.exports.queryArtistBandcampReleaseUrls = async (artistId) => {
-  const rows = await pg.queryRowsAsync(
+export const queryArtistBandcampReleaseUrls = async (artistId: number) => {
+  const rows = await pg.queryRowsAsync<{ url: string }>(
     // language=PostgreSQL
     sql`-- queryArtistBandcampReleaseUrls
 SELECT DISTINCT sr.store__release_url AS url
@@ -251,8 +299,8 @@ ORDER BY url ASC
 // All Bandcamp artist mappings (subdomain + linked artist name) that are not
 // already dismissed, for the detection job to score by name/subdomain
 // similarity.
-module.exports.getBandcampArtistMappings = async () =>
-  pg.queryRowsAsync(
+export const getBandcampArtistMappings = async () =>
+  pg.queryRowsAsync<StoreArtistMapping>(
     // language=PostgreSQL
     sql`-- getBandcampArtistMappings
 SELECT sa.store__artist_id       AS "storeArtistId"
@@ -271,7 +319,17 @@ WHERE sa.store__artist_url IS NOT NULL
 `,
   )
 
-module.exports.flagArtistNameMismatch = async ({ storeArtistId, subdomain, currentName, similarity }) =>
+export const flagArtistNameMismatch = async ({
+  storeArtistId,
+  subdomain,
+  currentName,
+  similarity,
+}: {
+  storeArtistId: number
+  subdomain: string
+  currentName: string
+  similarity: number
+}) =>
   pg.queryAsync(
     // language=PostgreSQL
     sql`-- flagArtistNameMismatch
@@ -287,8 +345,8 @@ ON CONFLICT (store__artist_id) DO UPDATE
 `,
   )
 
-module.exports.getArtistNameMismatches = async () =>
-  pg.queryRowsAsync(
+export const getArtistNameMismatches = async () =>
+  pg.queryRowsAsync<ArtistNameMismatch>(
     // language=PostgreSQL
     sql`-- getArtistNameMismatches
 SELECT m.store__artist_id                         AS "storeArtistId"
@@ -306,7 +364,7 @@ ORDER BY m.bandcamp_artist_name_mismatch_similarity ASC NULLS FIRST
 `,
   )
 
-module.exports.ignoreArtistNameMismatch = async (storeArtistId) =>
+export const ignoreArtistNameMismatch = async (storeArtistId: number) =>
   pg.queryAsync(
     sql`-- ignoreArtistNameMismatch
 UPDATE bandcamp_artist_name_mismatch
@@ -314,7 +372,7 @@ SET bandcamp_artist_name_mismatch_status = 'ignored'
 WHERE store__artist_id = ${storeArtistId}`,
   )
 
-module.exports.clearArtistNameMismatch = async (storeArtistId) =>
+export const clearArtistNameMismatch = async (storeArtistId: number) =>
   pg.queryAsync(
     sql`-- clearArtistNameMismatch
 DELETE FROM bandcamp_artist_name_mismatch
@@ -322,7 +380,7 @@ WHERE store__artist_id = ${storeArtistId}
   AND bandcamp_artist_name_mismatch_status = 'new'`,
   )
 
-const STORE_ARTIST_SELECT = (where) =>
+const STORE_ARTIST_SELECT = (where: SQLStatement) =>
   sql`-- store__artist lookup
 SELECT sa.store__artist_id       AS "storeArtistId"
      , sa.artist_id              AS "artistId"
@@ -335,35 +393,35 @@ FROM
   JOIN artist a ON a.artist_id = sa.artist_id
 WHERE `.append(where)
 
-module.exports.getStoreArtistById = async (storeArtistId) => {
-  const [row] = await pg.queryRowsAsync(STORE_ARTIST_SELECT(sql`sa.store__artist_id = ${storeArtistId}`))
+export const getStoreArtistById = async (storeArtistId: number) => {
+  const [row] = await pg.queryRowsAsync<StoreArtist>(STORE_ARTIST_SELECT(sql`sa.store__artist_id = ${storeArtistId}`))
   return row || null
 }
 
-module.exports.getStoreArtistByUrl = async (url) => {
-  const [row] = await pg.queryRowsAsync(
+export const getStoreArtistByUrl = async (url: string) => {
+  const [row] = await pg.queryRowsAsync<StoreArtist>(
     STORE_ARTIST_SELECT(sql`TRIM(TRAILING '/' FROM sa.store__artist_url) = TRIM(TRAILING '/' FROM ${url})`),
   )
   return row || null
 }
 
-module.exports.getBandcampStoreArtistsForArtist = async (artistId) =>
-  pg.queryRowsAsync(STORE_ARTIST_SELECT(sql`sa.artist_id = ${artistId}`))
+export const getBandcampStoreArtistsForArtist = async (artistId: number) =>
+  pg.queryRowsAsync<StoreArtist>(STORE_ARTIST_SELECT(sql`sa.artist_id = ${artistId}`))
 
 // Replace each transformed track's artist credits with the freshly extracted
 // ones, matched to the database by Bandcamp store track id. When a labelId is
 // given (label re-fetch) the label credit is re-affirmed; for artist re-fetches
 // the labels are left untouched. Returns the number of tracks updated.
-module.exports.reattributeTracksArtists = async (tracks, labelId = null) => {
+export const reattributeTracksArtists = async (tracks: TransformedTrack[], labelId: number | null = null) => {
   let updated = 0
   // Per-track before/after image so a re-attribution can be audited and, if
   // needed, reverted: which credits were removed, which were added, and whether
   // the label credit was newly attached.
-  const audit = []
+  const audit: unknown[] = []
   await BPromise.using(pg.getTransaction(), async (tx) => {
-    const updatedTrackIds = []
+    const updatedTrackIds: number[] = []
     for (const track of tracks) {
-      const [row] = await tx.queryRowsAsync(
+      const [row] = await tx.queryRowsAsync<{ trackId: number }>(
         // language=PostgreSQL
         sql`-- reattributeTracksArtists find track
 SELECT track_id AS "trackId"
@@ -376,13 +434,13 @@ WHERE store__track_store_id = ${track.id}
       if (!row) continue
       const trackId = row.trackId
 
-      const artists = []
+      const artists: Array<{ id: number; role: string }> = []
       for (const artist of track.artists) {
         artists.push(await ensureArtistExists(tx, STORE_URL, artist, null))
       }
       if (artists.length === 0) continue
 
-      const removedCredits = await tx.queryRowsAsync(
+      const removedCredits = await tx.queryRowsAsync<{ artistId: number; role: string }>(
         // language=PostgreSQL
         sql`-- reattributeTracksArtists credits before
 SELECT artist_id AS "artistId", track__artist_role AS role
@@ -401,7 +459,7 @@ ON CONFLICT ON CONSTRAINT track__artist_track_id_artist_id_track__artist_role_ke
       }
       let labelCreditAdded = false
       if (labelId) {
-        const added = await tx.queryRowsAsync(
+        const added = await tx.queryRowsAsync<{ track_id: number }>(
           // language=PostgreSQL
           sql`-- reattributeTracksArtists ensure label
 INSERT INTO track__label (track_id, label_id)

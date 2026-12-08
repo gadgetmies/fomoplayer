@@ -1,14 +1,28 @@
-const BPromise = require('bluebird')
-const R = require('ramda')
-const logger = require('fomoplayer_shared').logger(__filename)
-const { decode } = require('html-entities')
-const jsdom = require('jsdom')
-const { JSDOM } = jsdom
-const vm = require('vm')
+import BPromise = require('bluebird')
+import * as R from 'ramda'
+import fomoplayerShared = require('fomoplayer_shared')
+import jsdom = require('jsdom')
+import vm = require('vm')
 
-let suspendedUntil = null
+import type {
+  BandcampRequestError,
+  Callback,
+  ClientItem,
+  PageInfo,
+  ReleaseIds,
+  ReleaseInfo,
+  RequestOptions,
+  SearchApiResult,
+  Tags,
+  Tralbum,
+} from './types'
+
+const logger = fomoplayerShared.logger(__filename)
+const { JSDOM } = jsdom
+
+let suspendedUntil: Date | null = null
 // What started the current pause, worded for the errors requests fail with while it lasts
-let suspensionCause = null
+let suspensionCause: string | null = null
 let requestCount = 0
 // Rate limits hit in a row without a successful request in between; each
 // one doubles the pause so a lasting block is probed less and less often.
@@ -21,11 +35,11 @@ let consecutiveRateLimits = 0
 // comment gets the real page, a bare token or a browser string is challenged.
 // Override with BANDCAMP_USER_AGENT if Bandcamp's rules change again.
 const USER_AGENT = process.env.BANDCAMP_USER_AGENT || 'ReleaseTracker/1.0 (compatible; release feed)'
-const withUserAgent = (headers = {}) => ({ 'User-Agent': USER_AGENT, ...headers })
+const withUserAgent = (headers: Record<string, string> = {}) => ({ 'User-Agent': USER_AGENT, ...headers })
 
 const SUSPENSION_MS = 10 /* minutes */ * 60 * 1000
 const MAX_SUSPENSION_MS = 2 /* hours */ * 60 * 60 * 1000
-const suspensionMs = (consecutive) => Math.min(SUSPENSION_MS * 2 ** Math.max(consecutive - 1, 0), MAX_SUSPENSION_MS)
+const suspensionMs = (consecutive: number) => Math.min(SUSPENSION_MS * 2 ** Math.max(consecutive - 1, 0), MAX_SUSPENSION_MS)
 
 // Space requests out instead of firing a job's whole batch at once: bursts
 // from one datacenter address are what Bandcamp's edge flags. Requests wait in
@@ -35,9 +49,9 @@ const suspensionMs = (consecutive) => Math.min(SUSPENSION_MS * 2 ** Math.max(con
 // interval after it.
 let minRequestIntervalMs = Number(process.env.BANDCAMP_MIN_REQUEST_INTERVAL_MS ?? 2000)
 let lastRequestAt = 0
-const requestQueue = []
-let queueTimer = null
-const releaseQueuedRequests = () => {
+const requestQueue: Array<() => void> = []
+let queueTimer: NodeJS.Timeout | null = null
+const releaseQueuedRequests = (): void => {
   if (queueTimer || requestQueue.length === 0) return
   const wait = lastRequestAt + minRequestIntervalMs - Date.now()
   if (wait > 0) {
@@ -48,15 +62,15 @@ const releaseQueuedRequests = () => {
     return
   }
   lastRequestAt = Date.now()
-  requestQueue.shift()()
+  requestQueue.shift()!()
   releaseQueuedRequests()
 }
-const waitForRequestSlot = ({ priority = false } = {}) => {
+const waitForRequestSlot = ({ priority = false }: { priority?: boolean } = {}): Promise<void> => {
   if (priority) {
     lastRequestAt = Date.now()
     return Promise.resolve()
   }
-  return new Promise((resolve) => {
+  return new Promise<void>((resolve) => {
     requestQueue.push(resolve)
     releaseQueuedRequests()
   })
@@ -64,11 +78,12 @@ const waitForRequestSlot = ({ priority = false } = {}) => {
 
 // The challenge page comes back with HTTP 200, so it has to be recognised from
 // its body: a "Client Challenge" title and assets served under /_fs-ch-<id>/.
-const isChallengePage = (html) =>
+const isChallengePage = (html: unknown) =>
   typeof html === 'string' && (/<title>\s*Client Challenge\s*<\/title>/i.test(html) || html.includes('/_fs-ch-'))
 
-const scrapeJSON = R.curry((pattern, string) => {
-  const match = string.match(new RegExp(pattern), 's')
+// TODO(types): `scrapeJSON` is not used anywhere; `'s'` is passed to `match` instead of `RegExp`, so it is ignored
+const scrapeJSON = R.curry((pattern: string, string: string) => {
+  const match = (string as any).match(new RegExp(pattern), 's') // eslint-disable-line @typescript-eslint/no-explicit-any -- the second argument is ignored at runtime (see TODO above)
   if (match === null) {
     throw new Error('No match for pattern')
   }
@@ -76,14 +91,14 @@ const scrapeJSON = R.curry((pattern, string) => {
   return vm.runInNewContext(match[1], {})
 })
 
-const extractJSON = R.curry((selector, attribute = undefined, dom) => {
+const extractJSON = (selector: string, attribute: string | undefined, dom: jsdom.JSDOM) => {
   const element = dom.window.document.querySelector(selector)
   if (element === null) {
     throw new Error(`No element matching ${selector} on page "${dom.window.document.title}"`)
   }
   const text = attribute ? element.getAttribute(attribute) : element.textContent
-  return JSON.parse(text)
-})
+  return JSON.parse(text as string)
+}
 
 // A Bandcamp subdomain ("band" page) is either an artist or a label, but many
 // labels run on a plain band account, so the obvious signals don't always
@@ -92,19 +107,19 @@ const extractJSON = R.curry((selector, attribute = undefined, dom) => {
 //   - the page data carries is_label=true, or
 //   - its discography lists releases by 2+ distinct artists (the per-tile
 //     `artist-override` names) — the tell-tale of a label-run band account.
-const isLabelAccount = (dom) => {
+const isLabelAccount = (dom: jsdom.JSDOM) => {
   const blob = dom.window.document.querySelector('#pagedata')?.getAttribute('data-blob')
   return blob ? /"is_label"\s*:\s*true/.test(blob) : false
 }
 
-const distinctOverrideArtistCount = (dom) =>
+const distinctOverrideArtistCount = (dom: jsdom.JSDOM) =>
   new Set(
     Array.from(dom.window.document.querySelectorAll('#music-grid .artist-override'))
-      .map((el) => el.textContent.trim().toLowerCase())
+      .map((el) => (el.textContent as string).trim().toLowerCase())
       .filter(Boolean),
   ).size
 
-const detectPageType = (dom) => {
+const detectPageType = (dom: jsdom.JSDOM): 'label' | 'artist' => {
   if (dom.window.document.querySelector('[href="/artists"]') !== null) return 'label'
   if (isLabelAccount(dom)) return 'label'
   if (distinctOverrideArtistCount(dom) >= 2) return 'label'
@@ -119,9 +134,9 @@ const detectPageType = (dom) => {
 // surface it in the log rather than failing.
 const NAME_SUBDOMAIN_SIMILARITY_THRESHOLD = 0.5
 
-const normalizeName = (value) => (value || '').toLowerCase().replace(/[^a-z0-9]/g, '')
+const normalizeName = (value: string | null | undefined) => (value || '').toLowerCase().replace(/[^a-z0-9]/g, '')
 
-const getSubdomain = (url) => {
+const getSubdomain = (url: string) => {
   try {
     return new URL(url).hostname.split('.')[0]
   } catch (_) {
@@ -129,11 +144,11 @@ const getSubdomain = (url) => {
   }
 }
 
-const levenshtein = (a, b) => {
+const levenshtein = (a: string, b: string) => {
   if (a.length === 0) return b.length
   if (b.length === 0) return a.length
   let prev = Array.from({ length: b.length + 1 }, (_, i) => i)
-  let curr = new Array(b.length + 1)
+  let curr: number[] = new Array(b.length + 1)
   for (let i = 1; i <= a.length; i++) {
     curr[0] = i
     for (let j = 1; j <= b.length; j++) {
@@ -146,7 +161,7 @@ const levenshtein = (a, b) => {
 }
 
 // 1 = identical (or one contains the other), 0 = completely different.
-const nameSubdomainSimilarity = (name, subdomain) => {
+const nameSubdomainSimilarity = (name: string | null | undefined, subdomain: string) => {
   const a = normalizeName(name)
   const b = normalizeName(subdomain)
   if (!a || !b) return 1 // not enough to compare -> don't warn
@@ -154,7 +169,7 @@ const nameSubdomainSimilarity = (name, subdomain) => {
   return 1 - levenshtein(a, b) / Math.max(a.length, b.length)
 }
 
-const warnOnNameSubdomainMismatch = (url, pageType, pageName) => {
+const warnOnNameSubdomainMismatch = (url: string, pageType: string, pageName: string | null) => {
   const subdomain = getSubdomain(url)
   const similarity = nameSubdomainSimilarity(pageName, subdomain)
   if (similarity < NAME_SUBDOMAIN_SIMILARITY_THRESHOLD) {
@@ -174,13 +189,13 @@ const warnOnNameSubdomainMismatch = (url, pageType, pageName) => {
 // starts. Requests made while paused fail fast with a quiet error so callers
 // can stop without logging the same condition again.
 // Only a 429 or 403 is called a rate limit; a challenge page or a refused stream is named as what it was.
-const describeSuspension = (reason) => {
+const describeSuspension = (reason: string) => {
   if (/^HTTP (429|403)$/.test(reason)) return `Bandcamp rate limited (${reason})`
   if (reason === 'client challenge page') return 'Bandcamp served a client challenge page'
   return `Bandcamp refused a request (${reason})`
 }
 
-const startSuspension = (url, reason) => {
+const startSuspension = (url: string, reason: string) => {
   consecutiveRateLimits++
   const pauseMs = suspensionMs(consecutiveRateLimits)
   suspendedUntil = new Date(Date.now() + pauseMs)
@@ -190,7 +205,7 @@ const startSuspension = (url, reason) => {
       `Pausing Bandcamp requests for ${Math.round(pauseMs / 60000)} min until ${suspendedUntil.toISOString()}` +
       (consecutiveRateLimits > 1 ? ` (${consecutiveRateLimits} pauses in a row)` : ''),
   )
-  const error = new Error(`${suspensionCause}; requests paused until ${suspendedUntil.toISOString()}`)
+  const error: BandcampRequestError = new Error(`${suspensionCause}; requests paused until ${suspendedUntil.toISOString()}`)
   error.isRateLimit = true
   error.requestCount = requestCount
   error.retryAfter = suspendedUntil
@@ -199,31 +214,31 @@ const startSuspension = (url, reason) => {
 
 const throwIfSuspended = () => {
   if (!suspendedUntil) return
-  if (suspendedUntil < Date.now()) {
+  if (suspendedUntil.getTime() < Date.now()) {
     suspendedUntil = null
     suspensionCause = null
     requestCount = 0
     return
   }
-  const error = new Error(`Bandcamp requests are paused until ${suspendedUntil.toISOString()} (${suspensionCause})`)
+  const error: BandcampRequestError = new Error(`Bandcamp requests are paused until ${suspendedUntil.toISOString()} (${suspensionCause})`)
   error.isRateLimit = true
   error.isSuspended = true
   error.retryAfter = suspendedUntil
   throw error
 }
 
-const getPageSource = async (url, { priority, ...options } = {}) => {
+const getPageSource = async (url: string, { priority, ...options }: RequestOptions = {}): Promise<string> => {
   throwIfSuspended()
   await waitForRequestSlot({ priority })
   requestCount++
   const res = await fetch(url, { method: 'GET', ...options, headers: withUserAgent(options.headers) })
   if ([429, 403].includes(res.status)) {
-    const error = startSuspension(url, `HTTP ${res.status}`)
+    const error: BandcampRequestError = startSuspension(url, `HTTP ${res.status}`)
     error.statusCode = res.status
     throw error
   }
   if (!res.ok) {
-    const error = new Error(`Request to ${url} failed with status ${res.status}`)
+    const error: BandcampRequestError = new Error(`Request to ${url} failed with status ${res.status}`)
     error.statusCode = res.status
     throw error
   }
@@ -231,7 +246,7 @@ const getPageSource = async (url, { priority, ...options } = {}) => {
   if (isChallengePage(text)) {
     // Parsed as a page it would look like an artist with no releases, and
     // hammering on would only keep us flagged.
-    const error = startSuspension(url, 'client challenge page')
+    const error: BandcampRequestError = startSuspension(url, 'client challenge page')
     error.isChallenge = true
     error.statusCode = res.status
     throw error
@@ -245,13 +260,13 @@ const getPageSource = async (url, { priority, ...options } = {}) => {
 // pause like any other request, and fetch follows the redirect to the CDN. Resolves with the response of an audio
 // stream. A 403 or 410 is returned to the caller, which looks the release up again once in case the signed URL
 // expired, and reports a second refusal with suspendRequests. A 429 or a challenge page pauses Bandcamp requests.
-const fetchStream = async (url, { priority, ...options } = {}) => {
+const fetchStream = async (url: string, { priority, ...options }: RequestOptions = {}) => {
   throwIfSuspended()
   await waitForRequestSlot({ priority })
   requestCount++
   const res = await fetch(url, { method: 'GET', ...options, headers: withUserAgent(options.headers) })
   if (res.status === 429) {
-    const error = startSuspension(url, 'HTTP 429')
+    const error: BandcampRequestError = startSuspension(url, 'HTTP 429')
     error.statusCode = 429
     throw error
   }
@@ -259,11 +274,11 @@ const fetchStream = async (url, { priority, ...options } = {}) => {
   if (/text\/html/i.test(res.headers.get('content-type') || '')) {
     const text = await res.text()
     if (isChallengePage(text)) {
-      const error = startSuspension(url, 'client challenge page')
+      const error: BandcampRequestError = startSuspension(url, 'client challenge page')
       error.isChallenge = true
       throw error
     }
-    const error = new Error(`Stream ${url} answered with a page instead of audio`)
+    const error: BandcampRequestError = new Error(`Stream ${url} answered with a page instead of audio`)
     error.statusCode = res.status
     throw error
   }
@@ -271,14 +286,14 @@ const fetchStream = async (url, { priority, ...options } = {}) => {
   return res
 }
 
-const suspendRequests = (url, reason) => startSuspension(url, reason)
+const suspendRequests = (url: string, reason: string) => startSuspension(url, reason)
 
 const isRateLimited = () => {
-  return suspendedUntil !== null && suspendedUntil >= Date.now()
+  return suspendedUntil !== null && suspendedUntil.getTime() >= Date.now()
 }
 
-const getReleaseInfo = (dom) => extractJSON('[data-tralbum]', 'data-tralbum', dom)
-const scrapeRelease = async (itemUrl, { priority } = {}) => {
+const getReleaseInfo = (dom: jsdom.JSDOM) => extractJSON('[data-tralbum]', 'data-tralbum', dom)
+const scrapeRelease = async (itemUrl: string, { priority }: { priority?: boolean } = {}) => {
   const dom = new JSDOM(await getPageSource(itemUrl, { priority }))
   const pageName = getName(dom)
   const pageType = detectPageType(dom)
@@ -294,7 +309,7 @@ const scrapeRelease = async (itemUrl, { priority } = {}) => {
 const DAY_MS = 24 * 60 * 60 * 1000
 const STREAM_URL_REFRESH_AGE_MS = Number(process.env.BANDCAMP_STREAM_URL_REFRESH_AGE_DAYS ?? 13) * DAY_MS
 
-const isRedirectStreamUrl = (url) => {
+const isRedirectStreamUrl = (url: string) => {
   try {
     return new URL(url).pathname.endsWith('/stream_redirect')
   } catch {
@@ -303,9 +318,9 @@ const isRedirectStreamUrl = (url) => {
 }
 
 // Fetches a release's details. With priority (a listener pressing play) its requests skip the queue.
-const fetchRelease = async (itemUrl, { priority = false } = {}) => {
+const fetchRelease = async (itemUrl: string, { priority = false }: { priority?: boolean } = {}): Promise<ReleaseInfo> => {
   const resolved = await resolveRelease(itemUrl, { priority })
-  let releaseInfo
+  let releaseInfo: ReleaseInfo
   if (!resolved) {
     logger.warn(`Release ${itemUrl} is not listed on its /music page, scraping the release page instead`)
     releaseInfo = await scrapeRelease(itemUrl, { priority })
@@ -317,24 +332,24 @@ const fetchRelease = async (itemUrl, { priority = false } = {}) => {
   return releaseInfo
 }
 
-const getRelease = (itemUrl, callback) => {
+const getRelease = (itemUrl: string, callback: Callback<ReleaseInfo>) => {
   return fetchRelease(itemUrl)
     .then((releaseInfo) => callback(null, releaseInfo))
-    .catch((e) => {
+    .catch((e: BandcampRequestError) => {
       if (!e.isRateLimit) logger.error(`Fetching release from ${itemUrl} failed: ${e.message}`, { statusCode: e.statusCode })
       callback(e)
     })
 }
 
-const getName = (dom) => {
+const getName = (dom: jsdom.JSDOM): string | null => {
   const siteNameElement = dom.window.document.querySelector('[property="og:site_name"]')
   const nameFromTitle = dom.window.document.title && dom.window.document.title.split(' | ')[1]
   return (siteNameElement !== null && siteNameElement.getAttribute('content')) || nameFromTitle
 }
 
-const getReleaseUrls = (host, dom) => {
+const getReleaseUrls = (host: string, dom: jsdom.JSDOM) => {
   const items = dom.window.document.querySelectorAll('#music-grid a, .featured-grid a, .results-grid-item a')
-  return Array.from(items).map((i) => new URL(i.getAttribute('href'), host).toString())
+  return Array.from(items).map((i) => new URL(i.getAttribute('href') as string, host).toString())
 }
 
 // Release pages are served as a Fastly client challenge to this backend (see
@@ -346,39 +361,43 @@ const getReleaseUrls = (host, dom) => {
 // or hash so label-page hrefs with ?label=…&tab=music resolve as well.
 const TRALBUM_DETAILS_URL = 'https://bandcamp.com/api/mobile/24/tralbum_details'
 const RELEASE_INDEX_TTL_MS = 10 /* minutes */ * 60 * 1000
-const knownReleaseIds = new Map() // normalized release url -> { type, id, bandId }
-const indexedPages = new Map() // origin -> { pageType, pageName, fetchedAt }
+const knownReleaseIds = new Map<string, ReleaseIds>() // normalized release url -> { type, id, bandId }
+const indexedPages = new Map<string, { pageType: string; pageName: string | null; fetchedAt: number }>() // origin -> { pageType, pageName, fetchedAt }
 
-const normalizeReleaseUrl = (url, base) => {
+const normalizeReleaseUrl = (url: string, base: string) => {
   const u = new URL(url, base)
   return `${u.origin}${u.pathname.replace(/\/$/, '')}`
 }
 
-const parseReleaseIndex = (host, dom) => {
-  const index = new Map()
+const parseReleaseIndex = (host: string, dom: jsdom.JSDOM) => {
+  const index = new Map<string, ReleaseIds>()
   const doc = dom.window.document
   for (const tile of doc.querySelectorAll('#music-grid li[data-item-id][data-band-id], .featured-grid li[data-item-id][data-band-id]')) {
     const link = tile.querySelector('a[href]')
     const [, type, id] = (tile.getAttribute('data-item-id') || '').match(/^(album|track)-(\d+)$/) || []
     if (!link || !type) continue
-    index.set(normalizeReleaseUrl(link.getAttribute('href'), host), { type, id, bandId: tile.getAttribute('data-band-id') })
+    index.set(normalizeReleaseUrl(link.getAttribute('href') as string, host), {
+      type: type as ReleaseIds['type'],
+      id,
+      bandId: tile.getAttribute('data-band-id') as string,
+    })
   }
   const clientItems = doc.querySelector('#music-grid[data-client-items]')?.getAttribute('data-client-items')
   if (clientItems) {
     try {
-      for (const { id, type, band_id, page_url } of JSON.parse(clientItems)) {
-        if (id && ['album', 'track'].includes(type) && band_id && page_url) {
+      for (const { id, type, band_id, page_url } of JSON.parse(clientItems) as ClientItem[]) {
+        if (id && (type === 'album' || type === 'track') && band_id && page_url) {
           index.set(normalizeReleaseUrl(page_url, host), { type, id: String(id), bandId: String(band_id) })
         }
       }
     } catch (e) {
-      logger.warn('Could not parse Bandcamp data-client-items', { host, error: e.message })
+      logger.warn('Could not parse Bandcamp data-client-items', { host, error: (e as Error).message })
     }
   }
   return index
 }
 
-const rememberPage = (url, dom) => {
+const rememberPage = (url: string, dom: jsdom.JSDOM) => {
   const origin = new URL(url).origin
   for (const [releaseUrl, ids] of parseReleaseIndex(origin, dom)) knownReleaseIds.set(releaseUrl, ids)
   const page = { pageType: detectPageType(dom), pageName: getName(dom), fetchedAt: Date.now() }
@@ -393,7 +412,7 @@ const resetReleaseIndex = () => {
 
 // Find the ids of a release, fetching its subdomain's /music page when the
 // release has not been seen on an indexed page recently.
-const resolveRelease = async (itemUrl, { priority = false } = {}) => {
+const resolveRelease = async (itemUrl: string, { priority = false }: { priority?: boolean } = {}) => {
   const origin = new URL(itemUrl).origin
   const key = normalizeReleaseUrl(itemUrl, origin)
   const page = indexedPages.get(origin)
@@ -408,12 +427,12 @@ const resolveRelease = async (itemUrl, { priority = false } = {}) => {
 
 // Bandcamp's pages format dates as "12 Sep 2025 00:00:00 GMT"; the JSON
 // endpoint sends epoch seconds. Keep the page format so downstream stays equal.
-const bandcampDate = (epochSeconds) =>
+const bandcampDate = (epochSeconds: number | null | undefined) =>
   epochSeconds ? new Date(epochSeconds * 1000).toUTCString().replace(/^\w+, /, '') : null
 
 // Shape the JSON endpoint's response like the data-tralbum blob scraped from a
 // release page, which is what bandcampReleasesTransform consumes.
-const tralbumToReleaseInfo = (tralbum, itemUrl, now = Date.now()) => {
+const tralbumToReleaseInfo = (tralbum: Tralbum, itemUrl: string, now = Date.now()): ReleaseInfo => {
   const bandName = tralbum.band?.name || null
   const releaseDate = bandcampDate(tralbum.release_date)
   // The endpoint carries no publish date. A release already out was published
@@ -456,7 +475,10 @@ const tralbumToReleaseInfo = (tralbum, itemUrl, now = Date.now()) => {
   }
 }
 
-const getTralbumDetails = async ({ bandId, type, id }, { priority = false } = {}) => {
+const getTralbumDetails = async (
+  { bandId, type, id }: ReleaseIds,
+  { priority = false }: { priority?: boolean } = {},
+): Promise<Tralbum> => {
   const text = await getPageSource(TRALBUM_DETAILS_URL, {
     priority,
     method: 'POST',
@@ -470,9 +492,9 @@ const getTralbumDetails = async ({ bandId, type, id }, { priority = false } = {}
   return tralbum
 }
 
-const getIdFromUrl = (url) => url.substring(0, url.indexOf('.'))
+const getIdFromUrl = (url: string) => url.substring(0, url.indexOf('.'))
 
-const getPageInfo = (url, callback) => {
+const getPageInfo = (url: string, callback: Callback<PageInfo>) => {
   const id = getIdFromUrl(url)
   getPageSource(url + '/music')
     .then((res) => {
@@ -490,17 +512,17 @@ const getPageInfo = (url, callback) => {
     })
 }
 
-const getTagUrl = function (tags) {
+const getTagUrl = function (tags: Tags) {
   return `https://bandcamp.com/discover/${tags.genre}${tags.format ? `/${tags.format}` : ''}${
     tags.subgenre ? `?tags=${tags.subgenre}` : ''
   }`
 }
 
-const getTagsFromUrl = function (playlistUrl) {
+const getTagsFromUrl = function (playlistUrl: string): Tags {
   const match = playlistUrl.match(/^https:\/\/bandcamp.com\/discover\/(([^/?]+)\/?)?([^/?]*)?(\?tags=([^/?]+))?/)
-  const subgenre = match[5]
-  const format = match[3]
-  const genre = match[2]
+  const subgenre = match![5]
+  const format = match![3]
+  const genre = match![2]
   return { genre, subgenre, format }
 }
 
@@ -508,19 +530,19 @@ const getTagsFromUrl = function (playlistUrl) {
 // https://bandcamp.com/discover/drum-bass or .../bass-music+drum-bass+dubstep.
 // Slugify a free-text query into such a tag term so any search can offer the
 // matching "Music tagged with ..." playlist.
-const getTagSlug = (query) =>
+const getTagSlug = (query: string | null | undefined) =>
   (query || '')
     .trim()
     .toLowerCase()
     .replace(/[^a-z0-9+]+/g, '-')
     .replace(/^-+|-+$/g, '')
 
-const getTagName = (tags) => {
+const getTagName = (tags: Tags) => {
   const term = [tags.genre, tags.subgenre].filter((part) => part && part !== 'all').join('+')
   return `Music tagged with ${term || 'all music'}${tags.format ? ` (${tags.format})` : ''}`
 }
 
-const getTagDetails = (tags, callback) => {
+const getTagDetails = (tags: Tags, callback: Callback<{ id: string; name: string }>) => {
   callback(null, {
     id: getTagUrl(tags),
     name: getTagName(tags),
@@ -532,13 +554,13 @@ const getTagDetails = (tags, callback) => {
 const DISCOVER_API_URL = 'https://bandcamp.com/api/discover/1/discover_web'
 const DISCOVER_RESULT_COUNT = 60
 // Ids of the discover page's format filter, keyed by the slug used in its URL.
-const discoverCategoryIds = { all: 0, digital: 1, vinyl: 2, cd: 3, cassette: 4, tshirt: 5 }
+const discoverCategoryIds: Record<string, number> = { all: 0, digital: 1, vinyl: 2, cd: 3, cassette: 4, tshirt: 5 }
 
-const getDiscoverParams = (tags) => ({
-  category_id: discoverCategoryIds[tags.format] ?? 0,
+const getDiscoverParams = (tags: Tags) => ({
+  category_id: discoverCategoryIds[tags.format as string] ?? 0,
   tag_norm_names: [tags.genre, tags.subgenre]
     .filter((part) => part && part !== 'all')
-    .flatMap((part) => part.split('+')),
+    .flatMap((part) => (part as string).split('+')),
   geoname_id: 0,
   slice: 'top',
   time_facet_id: null,
@@ -547,7 +569,7 @@ const getDiscoverParams = (tags) => ({
   include_result_types: ['a', 's'],
 })
 
-const getDiscoverReleaseUrls = ({ results }) =>
+const getDiscoverReleaseUrls = ({ results }: { results: Array<{ item_url: string }> }) =>
   R.uniq(
     results.map(({ item_url }) => {
       const url = new URL(item_url)
@@ -556,8 +578,8 @@ const getDiscoverReleaseUrls = ({ results }) =>
     }),
   )
 
-const getTagReleases = (tags, callback) => {
-  const parsedTags = tags instanceof String ? JSON.parse(tags) : tags
+const getTagReleases = (tags: Tags, callback: Callback<{ id: string; name: string; releaseUrls: string[] }>) => {
+  const parsedTags: Tags = tags instanceof String ? JSON.parse(tags as unknown as string) : tags
   return getPageSource(DISCOVER_API_URL, {
     method: 'POST',
     body: JSON.stringify(getDiscoverParams(parsedTags)),
@@ -573,7 +595,7 @@ const getTagReleases = (tags, callback) => {
     .catch((e) => callback(e))
 }
 
-const getPageDetails = (url, callback) => {
+const getPageDetails = (url: string, callback: Callback<{ id: string; name: string | null; type: 'label' | 'artist' }>) => {
   return getPageSource(url)
     .then((res) => {
       const dom = new JSDOM(res)
@@ -589,7 +611,7 @@ const getPageDetails = (url, callback) => {
     })
 }
 
-const mapSearchResults = ({ auto: { results } }) =>
+const mapSearchResults = ({ auto: { results } }: { auto: { results: SearchApiResult[] } }) =>
   results.map(({ is_label, item_url_path, item_url_root, id, name, img }) => ({
     type: is_label ? 'label' : 'artist',
     url: item_url_path || item_url_root,
@@ -602,7 +624,7 @@ const SEARCH_API_URL = 'https://bandcamp.com/api/bcsearch_public_api/1/autocompl
 
 // Through getPageSource so a search honours the pause and its challenge page is recognised. Someone is waiting for
 // the results, so the request does not queue behind the fetch jobs.
-const getSearchResults = (query, callback) => {
+const getSearchResults = (query: string, callback: Callback<ReturnType<typeof mapSearchResults>>) => {
   return getPageSource(SEARCH_API_URL, {
     priority: true,
     method: 'POST',
@@ -617,7 +639,7 @@ const getSearchResults = (query, callback) => {
     .then((res) => {
       callback(null, mapSearchResults(JSON.parse(res)))
     })
-    .catch((e) => {
+    .catch((e: BandcampRequestError) => {
       if (!e.isRateLimit) logger.error(`Searching for ${query} failed: ${e.message}`, { statusCode: e.statusCode })
       logger.silly(e)
       callback(e)
@@ -638,8 +660,19 @@ const resetRateLimit = () => {
   consecutiveRateLimits = 0
 }
 
-module.exports = {
-  ...BPromise.promisifyAll({
+// BPromise.promisifyAll adds an `...Async` function (returning a promise) for each callback-style function.
+interface PromisifiedApi {
+  getReleaseAsync(itemUrl: string): Promise<ReleaseInfo>
+  getArtistAsync(url: string): Promise<PageInfo>
+  getLabelAsync(url: string): Promise<PageInfo>
+  getTagDetailsAsync(tags: Tags): Promise<{ id: string; name: string }>
+  getTagReleasesAsync(tags: Tags): Promise<{ id: string; name: string; releaseUrls: string[] }>
+  getPageDetailsAsync(url: string): Promise<{ id: string; name: string | null; type: 'label' | 'artist' }>
+  getSearchResultsAsync(query: string): Promise<ReturnType<typeof mapSearchResults>>
+}
+
+const bandcampApi = {
+  ...(BPromise.promisifyAll({
     getRelease,
     getArtist: getPageInfo,
     getLabel: getPageInfo,
@@ -647,14 +680,14 @@ module.exports = {
     getTagReleases,
     getPageDetails,
     getSearchResults,
-  }),
+  }) as unknown as PromisifiedApi),
   fetchRelease,
   fetchStream,
   suspendRequests,
   static: {
     isRedirectStreamUrl,
     streamUrlRefreshAgeMs: STREAM_URL_REFRESH_AGE_MS,
-    setMinRequestInterval: (ms) => {
+    setMinRequestInterval: (ms: number) => {
       minRequestIntervalMs = ms
     },
     getTagsFromUrl,
@@ -678,3 +711,5 @@ module.exports = {
     nameSubdomainSimilarityThreshold: NAME_SUBDOMAIN_SIMILARITY_THRESHOLD,
   },
 }
+
+export = bandcampApi

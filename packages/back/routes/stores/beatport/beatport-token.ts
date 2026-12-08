@@ -1,3 +1,5 @@
+import { CookieJar, Cookie } from 'tough-cookie'
+
 /**
  * App-level OAuth token manager for the Beatport v4 API.
  *
@@ -10,7 +12,6 @@
  * Subsequent renewals use the refresh_token grant; if that fails the full
  * login/authorize dance runs again. Access tokens are cached in memory.
  */
-const { CookieJar, Cookie } = require('tough-cookie')
 
 const IDENTITY_URL = 'https://account.beatport.com'
 // Fixed Beatport OAuth identifiers (not deployment URLs): the public client of
@@ -19,8 +20,14 @@ const REDIRECT_URI = 'https://account.beatport.com/o/post-message/?origin=https:
 const CLIENT_ID = process.env.BEATPORT_CLIENT_ID || '0GIvkCltVIuPkkwSJHp6NDb3s0potTjLBQr388Dd'
 const EXPIRY_BUFFER_MS = 60 * 1000
 
-let token = null // { accessToken, refreshToken, expiresAt }
-let inflight = null
+interface Token {
+  accessToken: string
+  refreshToken: string
+  expiresAt: number
+}
+
+let token: Token | null = null
+let inflight: Promise<Token> | null = null
 
 const credentials = () => {
   const username = process.env.BEATPORT_USERNAME
@@ -31,19 +38,19 @@ const credentials = () => {
   return { username, password }
 }
 
-const storeCookiesFrom = async (jar, response) => {
+const storeCookiesFrom = async (jar: CookieJar, response: Response) => {
   for (const raw of response.headers.getSetCookie?.() ?? []) {
     const cookie = Cookie.parse(raw)
     if (cookie) await jar.setCookie(cookie, IDENTITY_URL)
   }
 }
 
-const cookieHeader = async (jar) => {
+const cookieHeader = async (jar: CookieJar): Promise<Record<string, string>> => {
   const cookies = await jar.getCookieString(IDENTITY_URL)
   return cookies ? { Cookie: cookies } : {}
 }
 
-const exchange = async (params) => {
+const exchange = async (params: Record<string, string>): Promise<Token> => {
   const response = await fetch(`${IDENTITY_URL}/o/token/`, {
     method: 'POST',
     headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
@@ -52,7 +59,7 @@ const exchange = async (params) => {
   if (!response.ok) {
     throw new Error(`Beatport token request failed (${response.status}): ${(await response.text()).slice(0, 200)}`)
   }
-  const data = await response.json()
+  const data = (await response.json()) as { access_token: string; refresh_token: string; expires_in: number }
   token = {
     accessToken: data.access_token,
     refreshToken: data.refresh_token,
@@ -102,7 +109,7 @@ const renew = async () => {
   return loginAndAuthorize()
 }
 
-const getAccessToken = async () => {
+export const getAccessToken = async (): Promise<string> => {
   if (process.env.BEATPORT_API_MOCK) return 'mock-access-token'
   if (token && Date.now() < token.expiresAt) return token.accessToken
   if (!inflight) {
@@ -113,10 +120,7 @@ const getAccessToken = async () => {
   return (await inflight).accessToken
 }
 
-module.exports = {
-  getAccessToken,
-  _reset: () => {
-    token = null
-    inflight = null
-  },
+export const _reset = () => {
+  token = null
+  inflight = null
 }

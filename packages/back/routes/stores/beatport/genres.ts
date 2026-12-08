@@ -1,3 +1,5 @@
+
+
 /**
  * Cached Beatport genre catalog.
  *
@@ -14,7 +16,7 @@
  */
 const STORE_URL = 'https://www.beatport.com'
 
-const GENRES = [
+const GENRES: Genre[] = [
   { id: 1, name: 'Drum & Bass', slug: 'drum-bass' },
   { id: 2, name: 'Hard Techno', slug: 'hard-techno' },
   { id: 3, name: 'Electronica', slug: 'electronica' },
@@ -63,19 +65,22 @@ const GENRES = [
   { id: 111, name: 'Latin Electronic', slug: 'latin-electronic' },
 ]
 
-const byId = new Map(GENRES.map((genre) => [String(genre.id), genre]))
+export interface Genre {
+  id: number
+  name: string
+  slug: string
+}
 
-const genreTop100Url = ({ slug, id }) => `${STORE_URL}/genre/${slug}/${id}/top-100`
+const byId = new Map(GENRES.map((genre): [string, Genre] => [String(genre.id), genre]))
 
-const searchGenres = (query) => {
+const genreTop100Url = ({ slug, id }: Pick<Genre, 'slug' | 'id'>) => `${STORE_URL}/genre/${slug}/${id}/top-100`
+
+const searchGenres = (query: string) => {
   const needle = query.trim().toLowerCase()
   if (!needle) return []
   return GENRES.filter(({ name, slug }) => name.toLowerCase().includes(needle) || slug.includes(needle))
 }
 
-module.exports = {
-  genres: GENRES,
-  genreById: (id) => byId.get(String(id)),
-  genreTop100Url,
-  searchGenres,
-}
+export const genres = GENRES
+export const genreById = (id: string | number) => byId.get(String(id))
+export { genreTop100Url, searchGenres }

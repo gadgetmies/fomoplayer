@@ -1,7 +1,10 @@
-const sql = require('sql-template-strings')
-const pg = require('fomoplayer_shared').db.pg
-const bandcampApi = require('./bandcamp-api')
-const logger = require('fomoplayer_shared').logger(__filename)
+import fomoplayerShared = require('fomoplayer_shared')
+import sql from 'sql-template-strings'
+import bandcampApi = require('./bandcamp-api')
+import type { ReleaseInfo } from './types'
+
+const pg = fomoplayerShared.db.pg
+const logger = fomoplayerShared.logger(__filename)
 
 const { isRedirectStreamUrl, streamUrlRefreshAgeMs } = bandcampApi.static
 
@@ -13,16 +16,16 @@ const { isRedirectStreamUrl, streamUrlRefreshAgeMs } = bandcampApi.static
 // BANDCAMP_STREAM_URL_REFRESH_AGE_DAYS old (13 by default) or until it fails; the release is then looked up again and
 // the URLs of all its tracks are replaced, as the others were issued at the same time.
 
-const findStreamUrl = (release, storeTrackId) =>
+const findStreamUrl = (release: Pick<ReleaseInfo, 'trackinfo'> | null | undefined, storeTrackId: string | number) =>
   (release?.trackinfo || []).find((track) => String(track.track_id) === String(storeTrackId))?.file?.['mp3-128'] || null
 
 // Stores the stream URL of every preview of the release's tracks that is in the database.
-const storeStreamUrls = async (release) => {
+const storeStreamUrls = async (release: Pick<ReleaseInfo, 'trackinfo'> | null | undefined) => {
   const streams = (release?.trackinfo || [])
     .map((track) => ({ store_track_id: String(track.track_id), url: track.file?.['mp3-128'] }))
     .filter(({ store_track_id, url }) => store_track_id && url && isRedirectStreamUrl(url))
   if (streams.length === 0) return 0
-  const rows = await pg.queryRowsAsync(
+  const rows = await pg.queryRowsAsync<{ store__track_preview_id: number }>(
     sql`-- storeStreamUrls
 UPDATE store__track_preview p
 SET store__track_preview_url_ephemeral            = s.url
@@ -38,8 +41,8 @@ RETURNING p.store__track_preview_id`,
 }
 
 // The stored stream URL of a preview while it is younger than the refresh age.
-const queryStoredStreamUrl = async (previewId) => {
-  const [row] = await pg.queryRowsAsync(
+const queryStoredStreamUrl = async (previewId: number | string) => {
+  const [row] = await pg.queryRowsAsync<{ url: string | null }>(
     sql`-- queryStoredStreamUrl
 SELECT store__track_preview_url_ephemeral AS url
 FROM store__track_preview
@@ -52,14 +55,14 @@ WHERE store__track_preview_id = ${previewId}
 
 // Looks the release up (with priority when a listener is waiting) and stores the stream URLs of all its tracks.
 const refreshReleaseStreamUrls = async (
-  releaseUrl,
-  { priority = false, fetchRelease = bandcampApi.fetchRelease } = {},
+  releaseUrl: string,
+  { priority = false, fetchRelease = bandcampApi.fetchRelease }: { priority?: boolean; fetchRelease?: typeof bandcampApi.fetchRelease } = {},
 ) => {
   const release = await fetchRelease(releaseUrl, { priority })
   try {
     await storeStreamUrls(release)
   } catch (error) {
-    logger.warn('Could not store Bandcamp stream URLs', { releaseUrl, error: error.message })
+    logger.warn('Could not store Bandcamp stream URLs', { releaseUrl, error: (error as Error).message })
   }
   return release
 }
@@ -67,8 +70,12 @@ const refreshReleaseStreamUrls = async (
 // The stream URL of a preview: the stored one unless refresh is asked for (a listener's player could not play it),
 // otherwise looked up from the release.
 const getStreamUrl = async (
-  { previewId, storeTrackId, releaseUrl },
-  { refresh = false, priority = false, fetchRelease } = {},
+  { previewId, storeTrackId, releaseUrl }: { previewId: number | string; storeTrackId: string; releaseUrl: string },
+  {
+    refresh = false,
+    priority = false,
+    fetchRelease,
+  }: { refresh?: boolean; priority?: boolean; fetchRelease?: typeof bandcampApi.fetchRelease } = {},
 ) => {
   if (!refresh) {
     const stored = await queryStoredStreamUrl(previewId)
@@ -78,10 +85,4 @@ const getStreamUrl = async (
   return findStreamUrl(release, storeTrackId)
 }
 
-module.exports = {
-  findStreamUrl,
-  storeStreamUrls,
-  queryStoredStreamUrl,
-  refreshReleaseStreamUrls,
-  getStreamUrl,
-}
+export { findStreamUrl, storeStreamUrls, queryStoredStreamUrl, refreshReleaseStreamUrls, getStreamUrl }

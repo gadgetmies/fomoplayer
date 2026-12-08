@@ -1,6 +1,8 @@
-const router = require('express').Router()
+import { Router } from 'express'
+import { getPreviewDetails, search } from './logic'
 
-const { getPreviewDetails, search } = require('./logic.js')
+const router = Router()
+
 
 // ?refresh=true when the player could not play the URL it got; ?prefetch=true when it asks ahead for the next track.
 router.get('/previews/:previewId', ({ params: { previewId }, query: { refresh, prefetch } }, res) => {
@@ -9,6 +11,6 @@ router.get('/previews/:previewId', ({ params: { previewId }, query: { refresh, p
   )
 })
 
-router.get('/search', ({ query: { q, type } }, res) => search(q, type).then((results) => res.send(results)))
+router.get('/search', ({ query: { q, type } }, res) => search(q as string, type as string | undefined).then((results) => res.send(results)))
 
-module.exports = router
+export = router

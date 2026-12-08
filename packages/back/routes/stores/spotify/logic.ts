@@ -1,26 +1,19 @@
-const { BadRequest } = require('../../shared/httpErrors')
-const {
-  spotifyApi,
-  storeName,
-  storeCode,
-  requestUserFollowedArtists,
-  requestUserPlaylists,
-} = require('../../shared/spotify.js')
-const {
-  spotifyTracksTransform,
-  spotifyAlbumTracksTransform,
-} = require('fomoplayer_browser_extension/src/js/transforms/spotify')
-const R = require('ramda')
-const L = require('partial.lenses')
-const { processChunks } = require('../../shared/requests')
-const { addArtistsToUserFollowed } = require('../../shared/spotify')
-const { getStoreDetailsFromUrls } = require('../logic')
-const logger = require('fomoplayer_shared').logger(__filename)
+import fomoplayerShared = require('fomoplayer_shared')
+import { BadRequest } from '../../shared/httpErrors'
+import { spotifyApi, storeName, storeCode, requestUserFollowedArtists, requestUserPlaylists } from '../../shared/spotify'
+import { spotifyTracksTransform, spotifyAlbumTracksTransform } from 'fomoplayer_browser_extension/src/js/transforms/spotify'
+import * as R from 'ramda'
+import * as L from 'partial.lenses'
+import { processChunks } from '../../shared/requests'
+import { addArtistsToUserFollowed } from '../../shared/spotify'
+import { getStoreDetailsFromUrls } from '../logic'
 
-module.exports.storeUrl = 'https://www.spotify.com'
-module.exports.storeName = storeName
+const logger = fomoplayerShared.logger(__filename)
 
-module.exports.getUserPlaylists = async (userId) => {
+export const storeUrl = 'https://www.spotify.com'
+export { storeName }
+
+export const getUserPlaylists = async (userId: number) => {
   logger.info('Fetching user playlists from Spotify', { userId })
   try {
     return await requestUserPlaylists(userId)
@@ -30,7 +23,7 @@ module.exports.getUserPlaylists = async (userId) => {
   }
 }
 
-module.exports.getUserFollowedArtists = async (userId) => {
+export const getUserFollowedArtists = async (userId: number) => {
   logger.info("Fetching user's followed artists from Spotify", { userId })
   try {
     return await requestUserFollowedArtists(userId)
@@ -40,7 +33,7 @@ module.exports.getUserFollowedArtists = async (userId) => {
   }
 }
 
-module.exports.followArtists = async (userId, artistUrls) => {
+export const followArtists = async (userId: number, artistUrls: string[]) => {
   logger.info(`Following Spotify artists for user ${userId}`, { artistUrls })
   try {
     const artistIds = (await getStoreDetailsFromUrls(artistUrls, [storeName])).map(({ id }) => id)
@@ -51,7 +44,7 @@ module.exports.followArtists = async (userId, artistUrls) => {
   }
 }
 
-const getPlaylistDetails = (module.exports.getPlaylistDetails = async (playlistId) => {
+export const getPlaylistDetails = async (playlistId: string) => {
   const details = await spotifyApi.getPlaylist(playlistId)
   const {
     name: title,
@@ -59,12 +52,12 @@ const getPlaylistDetails = (module.exports.getPlaylistDetails = async (playlistI
   } = details.body
 
   return { title, author }
-})
+}
 
-module.exports.getPlaylistDetailsWithTracks = async (playlistUrl) => {
+export const getPlaylistDetailsWithTracks = async (playlistUrl: string) => {
   const playlistId = getPlaylistId(playlistUrl)
   const generator = getPlaylistTracks({ playlistStoreId: playlistId })
-  let tracks = []
+  let tracks: TransformedTrack[] = []
   for await (const { tracks: t } of generator) {
     tracks = [...tracks, ...t]
   }
@@ -74,35 +67,35 @@ module.exports.getPlaylistDetailsWithTracks = async (playlistUrl) => {
   return { ...details, tracks }
 }
 
-const getArtistDetails = (module.exports.getArtistDetails = async (url) => {
+export const getArtistDetails = async (url: string) => {
   // TODO: get regex from db
-  const artistId = url.match('^https://(api|open).spotify.com/(v1/)?artists?/([0-9A-Za-z]+)')[3]
+  const artistId = url.match('^https://(api|open).spotify.com/(v1/)?artists?/([0-9A-Za-z]+)')![3]
   const res = await spotifyApi.getArtist(artistId)
   const {
     body: { name, genres, id },
   } = res
-  return { id, name, genres: genres.map((name) => ({ name, id: name })), url }
-})
+  return { id, name, genres: genres.map((name: string) => ({ name, id: name })), url }
+}
 
-const getArtistsDetails = async (artistIds) => {
+const getArtistsDetails = async (artistIds: string[]) => {
   const {
     body: { artists },
   } = await spotifyApi.getArtists(artistIds)
-  return artists.map(({ genres, ...rest }) => ({ genres: genres.map((name) => ({ name, id: name })), ...rest }))
+  return artists.map(({ genres, ...rest }: { genres: string[]; [key: string]: unknown }) => ({ genres: genres.map((name: string) => ({ name, id: name })), ...rest }))
 }
 
-const getArtistName = (module.exports.getArtistName = async (url) => (await getArtistDetails(url)).name)
+export const getArtistName = async (url: string) => (await getArtistDetails(url)).name
 
-const getPlaylistId = (module.exports.getPlaylistId = (url) => {
-  const id = url.match(/^https:\/\/open.spotify.com\/playlist\/([0-9A-Za-z]*)/)[1]
+export const getPlaylistId = (url: string) => {
+  const id = url.match(/^https:\/\/open.spotify.com\/playlist\/([0-9A-Za-z]*)/)![1]
   if (!id) {
     throw new BadRequest('Invalid Spotify URL')
   }
 
   return id
-})
+}
 
-const getPlaylistName = (module.exports.getPlaylistName = async (url) => {
+export const getPlaylistName = async (url: string) => {
   const id = getPlaylistId(url)
   const { title, author } = await getPlaylistDetails(id)
 
@@ -111,15 +104,16 @@ const getPlaylistName = (module.exports.getPlaylistName = async (url) => {
   }
 
   return `${author}: ${title}`
-})
+}
 
-module.exports.getFollowDetails = async ({ id, type, url }) => {
-  let name
+export const getFollowDetails = async ({ id, type, url }: { id: string; type: string; url: string }) => {
+  let name: string
 
   if (type === 'artist') {
     name = await getArtistName(url)
   } else if (type === 'playlist') {
-    name = await getPlaylistName({ url, type })
+    // TODO(types): getPlaylistName takes the playlist url, but receives { url, type } here (the regex of an object never matches)
+    name = await getPlaylistName({ url, type } as unknown as string)
   } else {
     throw new Error('Regex type not handled in code!')
   }
@@ -127,8 +121,7 @@ module.exports.getFollowDetails = async ({ id, type, url }) => {
   return [{ id, name, type, store: { name: storeCode }, url }]
 }
 
-module.exports.getTracks = getTracks
-async function getTracks(trackIds) {
+export async function getTracks(trackIds: string[]) {
   const { body, statusCode } = await spotifyApi.getTracks(trackIds)
 
   if (statusCode !== 200) {
@@ -150,8 +143,7 @@ async function getTracks(trackIds) {
   return trackInfos
 }
 
-module.exports.getTrackAudioFeatures = getTrackAudioFeatures
-async function getTrackAudioFeatures(trackIds) {
+export async function getTrackAudioFeatures(trackIds: string[]) {
   const { body, statusCode } = await spotifyApi.getAudioFeaturesForTracks(trackIds)
 
   if (statusCode !== 200) {
@@ -173,13 +165,20 @@ async function getTrackAudioFeatures(trackIds) {
   return trackAudioFeatures
 }
 
-const appendTrackDetails = async (tracks) => {
+// The tracks `spotifyTracksTransform` produces; only the fields read here are named.
+interface TransformedTrack {
+  id: string
+  artists: Array<{ id: string }>
+  [key: string]: unknown
+}
+
+const appendTrackDetails = async (tracks: TransformedTrack[]) => {
   const trackIds = tracks.map(({ id }) => id)
   const trackInfos = await processChunks(trackIds, 50, getTracks, { concurrency: 4 })
 
   return tracks.map(({ id, ...rest }) => {
-    const idMatch = (track) => id === track?.id
-    const info = trackInfos.find(idMatch) || {}
+    const idMatch = (track: { id?: string } | null) => id === track?.id
+    const info = trackInfos.find(idMatch) || ({} as { external_ids?: { isrc?: string } })
 
     return {
       id,
@@ -189,14 +188,14 @@ const appendTrackDetails = async (tracks) => {
   })
 }
 
-const appendArtistDetails = async (tracks) => {
+const appendArtistDetails = async (tracks: TransformedTrack[]) => {
   const artistIds = R.uniq(L.collect([L.elems, 'artists', L.elems, 'id'], tracks))
   const artistDetails = await processChunks(artistIds, 50, getArtistsDetails, { concurrency: 4 })
   return tracks.map(({ artists, ...rest }) => {
     return {
       artists: artists.map(({ id, ...rest }) => ({
         id,
-        genres: artistDetails.find(({ id: aid }) => aid === id).genres,
+        genres: artistDetails.find(({ id: aid }) => aid === id)!.genres,
         ...rest,
       })),
       ...rest,
@@ -204,7 +203,7 @@ const appendArtistDetails = async (tracks) => {
   })
 }
 
-const getPlaylistTracks = (module.exports.getPlaylistTracks = async function* ({ playlistStoreId }) {
+export const getPlaylistTracks = async function* ({ playlistStoreId }: { playlistStoreId: string }) {
   const res = await spotifyApi.getPlaylistTracks(playlistStoreId, { market: 'US' })
   const transformed = spotifyTracksTransform(res.body.items)
   if (transformed.length === 0) {
@@ -215,9 +214,9 @@ const getPlaylistTracks = (module.exports.getPlaylistTracks = async function* ({
   }
 
   yield { tracks: await appendArtistDetails(await appendTrackDetails(transformed)), errors: [] }
-})
+}
 
-module.exports.getArtistTracks = async function* ({ artistStoreId }) {
+export const getArtistTracks = async function* ({ artistStoreId }: { artistStoreId: string }) {
   const albumIds = (await spotifyApi.getArtistAlbums(artistStoreId)).body.items.map(R.prop('id'))
   logger.info('Got albums for artist', { artistStoreId, albumIds })
   const albums = (await spotifyApi.getAlbums(albumIds)).body.albums
@@ -234,10 +233,10 @@ module.exports.getArtistTracks = async function* ({ artistStoreId }) {
 
 // `type` (artist | label | playlist) lets the caller fetch a single category so
 // results can be shown as each request completes; Spotify only contributes artists.
-module.exports.search = async (query, type) => {
+export const search = async (query: string, type?: string) => {
   if (type && type !== 'artist') return []
   const items = (await spotifyApi.searchArtists(query)).body.artists.items
-  return items.map(({ external_urls: { spotify }, id, name, type, images }) => ({
+  return items.map(({ external_urls: { spotify }, id, name, type, images }: SpotifyApi.ArtistObjectFull) => ({
     url: spotify,
     id,
     name,
@@ -247,11 +246,11 @@ module.exports.search = async (query, type) => {
   }))
 }
 
-function processIsrc([isrc]) {
+function processIsrc([isrc]: string[]) {
   return spotifyApi.searchTracks(`isrc:${isrc}`)
 }
 
-module.exports.getTracksForISRCs = async (isrcs) => {
+export const getTracksForISRCs = async (isrcs: string[]) => {
   const results = (await processChunks(isrcs, 1, processIsrc, { concurrency: 4 })).flat()
   const tracks = results.map(R.path(['body', 'tracks', 'items'])).flat()
   return spotifyTracksTransform(tracks)

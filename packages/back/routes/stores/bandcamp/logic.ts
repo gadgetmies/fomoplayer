@@ -1,8 +1,16 @@
-const R = require('ramda')
-const BPromise = require('bluebird')
-const { bandcampReleasesTransform } = require('fomoplayer_browser_extension/src/js/transforms/bandcamp')
-const { queryPreviewDetails } = require('../../shared/db/preview.js')
-const { queryStoreId } = require('../../shared/db/store.js')
+import fomoplayerShared = require('fomoplayer_shared')
+import * as R from 'ramda'
+import BPromise = require('bluebird')
+import { bandcampReleasesTransform } from 'fomoplayer_browser_extension/src/js/transforms/bandcamp'
+import { queryPreviewDetails } from '../../shared/db/preview'
+import { queryStoreId } from '../../shared/db/store'
+import { queryAlbumUrl, queryKnownReleaseUrls, searchFollowEntities } from './db'
+import { getStreamUrl } from './stream-urls'
+import { flagMislabeledByUrl, clearMislabeledByUrl } from '../../shared/db/bandcampMislabeledCache'
+
+import bandcampApi = require('./bandcamp-api')
+import type { BandcampRequestError, ReleaseInfo } from './types'
+
 const {
   getReleaseAsync,
   getArtistAsync,
@@ -10,18 +18,15 @@ const {
   getPageDetailsAsync,
   getTagReleasesAsync,
   getSearchResultsAsync,
-  static: { getTagsFromUrl, getTagName, getTagUrl, getTagSlug, isRateLimited },
-} = require('./bandcamp-api.js')
+  static: { getTagsFromUrl, getTagName, getTagUrl, getTagSlug },
+} = bandcampApi
 
-const { queryAlbumUrl, queryKnownReleaseUrls, searchFollowEntities } = require('./db.js')
-const { getStreamUrl } = require('./stream-urls.js')
-const { flagMislabeledByUrl, clearMislabeledByUrl } = require('../../shared/db/bandcampMislabeledCache.js')
-const logger = require('fomoplayer_shared').logger(__filename)
+const logger = fomoplayerShared.logger(__filename)
 
 // As the watch fetch loads each artist/label page anyway, classify it and keep
 // the mislabeled cache in sync — no extra Bandcamp requests. `expected` is the
 // entity type we follow it as; if the page is the other type, flag it.
-const updateMislabeledFlag = async (expected, url, pageType) => {
+const updateMislabeledFlag = async (expected: 'artist' | 'label', url: string, pageType: string) => {
   try {
     const other = expected === 'artist' ? 'label' : 'artist'
     if (pageType === other) {
@@ -31,19 +36,19 @@ const updateMislabeledFlag = async (expected, url, pageType) => {
       await clearMislabeledByUrl(expected, url)
     }
   } catch (e) {
-    logger.warn(`Failed to update mislabeled flag for ${expected} ${url}: ${e.message}`)
+    logger.warn(`Failed to update mislabeled flag for ${expected} ${url}: ${(e as Error).message}`)
   }
 }
 
-let storeDbId = null
-const storeName = (module.exports.storeName = 'Bandcamp')
-module.exports.storeUrl = 'https://bandcamp.com'
+let storeDbId: number | null = null
+export const storeName = 'Bandcamp'
+export const storeUrl = 'https://bandcamp.com'
 
 const getStoreDbId = () => {
   if (storeDbId) {
     return BPromise.resolve(storeDbId)
   } else {
-    return queryStoreId(storeName).then((store_id) => {
+    return queryStoreId(storeName).then((store_id: number) => {
       storeDbId = store_id
       return storeDbId
     })
@@ -54,7 +59,10 @@ const getStoreDbId = () => {
 // (the player could not play the URL it got) the release is looked up again and the URLs of all its tracks are
 // replaced. A listener is waiting, so the lookup skips the Bandcamp request queue (but takes its slot); a prefetch of
 // the next track does not.
-module.exports.getPreviewDetails = async (previewId, { refresh = false, prefetch = false } = {}) => {
+export const getPreviewDetails = async (
+  previewId: number | string,
+  { refresh = false, prefetch = false }: { refresh?: boolean; prefetch?: boolean } = {},
+) => {
   const storeId = await getStoreDbId()
   const details = await queryPreviewDetails(previewId)
   for (const detail of details) {
@@ -72,26 +80,26 @@ module.exports.getPreviewDetails = async (previewId, { refresh = false, prefetch
   throw new Error('Preview url not found for id')
 }
 
-const getArtistDetails = (module.exports.getArtistDetails = async (url) => ({ url, ...(await getArtistAsync(url)) }))
+export const getArtistDetails = async (url: string) => ({ url, ...(await getArtistAsync(url)) })
 
-module.exports.getArtistName = async (url) => {
+export const getArtistName = async (url: string) => {
   const { name } = await getArtistDetails(url)
   return name
 }
 
-module.exports.getLabelName = async ({ url }) => {
+export const getLabelName = async ({ url }: { url: string }) => {
   const { name } = await getLabelAsync(url)
   return name
 }
 
-const getPlaylistName = (module.exports.getPlaylistName = ({ url, type }) => {
+export const getPlaylistName = ({ url, type }: { url: string; type: string }) => {
   if (type === 'tag') {
     return getTagName(getTagsFromUrl(url))
   }
-})
+}
 
-module.exports.getFollowDetails = async ({ id, type, url }) => {
-  let details
+export const getFollowDetails = async ({ id, type, url }: { id: string; type: string; url: string }) => {
+  let details: { id: string; name: string | null | undefined; type: string; url: string }
   if (['artist', 'label'].includes(type)) {
     const { name, type: pageType } = await getPageDetailsAsync(url)
     details = { id, name, type: pageType, url }
@@ -109,7 +117,7 @@ module.exports.getFollowDetails = async ({ id, type, url }) => {
 // page, so tracks are attributed to their real artists rather than collapsed
 // onto the (mis-detected) page artist. Used by the label artist re-fetch job
 // after a mislabeled artist is converted into a label.
-module.exports.fetchLabelReleaseTracks = async (releaseUrl, labelName) => {
+export const fetchLabelReleaseTracks = async (releaseUrl: string, labelName: string) => {
   const releaseInfo = await getReleaseAsync(releaseUrl)
   releaseInfo.pageType = 'label'
   releaseInfo.pageName = labelName
@@ -119,16 +127,16 @@ module.exports.fetchLabelReleaseTracks = async (releaseUrl, labelName) => {
 // Re-fetch a release as an artist page so each track is attributed to the page
 // artist (the subdomain) instead of a mis-parsed title prefix. Used to repair
 // artists whose tracks were wrongly attributed during normal ingestion.
-module.exports.fetchArtistReleaseTracks = async (releaseUrl, artistName) => {
+export const fetchArtistReleaseTracks = async (releaseUrl: string, artistName: string) => {
   const releaseInfo = await getReleaseAsync(releaseUrl)
   releaseInfo.pageType = 'artist'
   releaseInfo.pageName = artistName
   return bandcampReleasesTransform([releaseInfo])
 }
 
-const releaseTracksWithFiles = (releaseDetails) => {
-  const tracks = releaseDetails.reduce((acc, { trackinfo }) => acc.concat(trackinfo), [])
-  return tracks.filter(R.complement(R.propEq(null, 'file')))
+const releaseTracksWithFiles = (releaseDetails: ReleaseInfo[]) => {
+  const tracks = releaseDetails.reduce<ReleaseInfo['trackinfo']>((acc, { trackinfo }) => acc.concat(trackinfo), [])
+  return tracks.filter(({ file }) => file !== null) // @types/ramda has propEq's arguments in the other order
 }
 
 // `pageContext` carries the entity type/name detected on the followed page's
@@ -140,10 +148,13 @@ const releaseTracksWithFiles = (releaseDetails) => {
 // treated as a label release — otherwise label releases collapse onto a single
 // subdomain artist. The tag/discover path passes no context (its releases have
 // no single owning page) and keeps per-release detection.
-const getTracksFromReleases = async (releaseUrls, pageContext = null) => {
-  const errors = []
+const getTracksFromReleases = async (
+  releaseUrls: string[],
+  pageContext: { pageType: string; pageName: string | null } | null = null,
+) => {
+  const errors: unknown[] = []
 
-  let releaseDetails = []
+  const releaseDetails: ReleaseInfo[] = []
   for (const releaseUrl of releaseUrls) {
     logger.debug(`Processing release: ${releaseUrl}`)
     try {
@@ -155,14 +166,14 @@ const getTracksFromReleases = async (releaseUrls, pageContext = null) => {
       releaseDetails.push(releaseInfo)
     } catch (e) {
       // A rate limit stops the whole fetch; it is logged where it starts.
-      if (e.isRateLimit) throw e
-      const error = [`Failed to fetch release details from ${releaseUrl}`, e]
-      logger.error(...error)
+      if ((e as BandcampRequestError).isRateLimit) throw e
+      const error = [`Failed to fetch release details from ${releaseUrl}`, e] as const
+      logger.error(error[0], error[1])
       errors.push(error)
     }
   }
 
-  let transformed = []
+  let transformed: ReturnType<typeof bandcampReleasesTransform> = []
   try {
     transformed = bandcampReleasesTransform(releaseDetails)
     logger.debug(`Found ${transformed.length} tracks for ${releaseUrls.length} releases`)
@@ -176,7 +187,8 @@ const getTracksFromReleases = async (releaseUrls, pageContext = null) => {
   if (
     transformed.length === 0 &&
     releaseDetails.length > 0 &&
-    releaseDetails.filter(R.complement(R.prop('is_prerelease'))) > 0 &&
+    // TODO(types): compares an array with a number, so this is never true; probably meant `.length > 0`
+    (releaseDetails.filter((release) => !release.is_prerelease) as unknown as number) > 0 &&
     tracksWithFiles.length > 0
   ) {
     logger.error(`Track transformation failed`, { releaseUrls, releaseDetails, tracksWithFiles })
@@ -188,18 +200,18 @@ const getTracksFromReleases = async (releaseUrls, pageContext = null) => {
   return { errors, tracks: transformed }
 }
 
-const filterToUnknownUrls = async (urls) => {
+const filterToUnknownUrls = async (urls: string[] | null | undefined) => {
   if (!urls || urls.length === 0) return { unknownUrls: [], skipped: 0 }
   const storeId = await getStoreDbId()
   const known = await queryKnownReleaseUrls(storeId, urls)
-  const unknownUrls = urls.filter((u) => !known.has(u))
+  const unknownUrls = urls.filter((u: string) => !known.has(u))
   return { unknownUrls, skipped: known.size }
 }
 
 // Fetch the first listed release of an artist/label page with the same page
 // context the watch generators use, ignoring whether it is already stored. Used
 // by the integration test, which must see tracks even when every release is known.
-module.exports.getPageReleaseTracks = async (url, entityType) => {
+export const getPageReleaseTracks = async (url: string, entityType: string) => {
   const { type, name, releaseUrls } = await (entityType === 'label' ? getLabelAsync : getArtistAsync)(url)
   if (releaseUrls.length === 0) {
     return { tracks: [], errors: [`No releases listed on ${url}`] }
@@ -207,7 +219,7 @@ module.exports.getPageReleaseTracks = async (url, entityType) => {
   return getTracksFromReleases(releaseUrls.slice(0, 1), { pageType: type, pageName: name })
 }
 
-module.exports.getArtistTracks = async function* ({ url }) {
+export const getArtistTracks = async function* ({ url }: { url: string }) {
   const { type, name, releaseUrls } = await getArtistAsync(url)
   await updateMislabeledFlag('artist', url, type)
   const { unknownUrls, skipped } = await filterToUnknownUrls(releaseUrls)
@@ -224,14 +236,14 @@ module.exports.getArtistTracks = async function* ({ url }) {
       yield await getTracksFromReleases([releaseUrl], pageContext)
     } catch (e) {
       // Rate limits propagate so the caller does not mark the page updated.
-      if (e.isRateLimit) throw e
+      if ((e as BandcampRequestError).isRateLimit) throw e
       logger.error('Error getting artist tracks from release', e)
       yield { tracks: [], errors: [e] }
     }
   }
 }
 
-module.exports.getLabelTracks = async function* ({ url }) {
+export const getLabelTracks = async function* ({ url }: { url: string }) {
   const { type, name, releaseUrls } = await getLabelAsync(url)
   await updateMislabeledFlag('label', url, type)
   const { unknownUrls, skipped } = await filterToUnknownUrls(releaseUrls)
@@ -248,14 +260,14 @@ module.exports.getLabelTracks = async function* ({ url }) {
       yield await getTracksFromReleases([releaseUrl], pageContext)
     } catch (e) {
       // Rate limits propagate so the caller does not mark the page updated.
-      if (e.isRateLimit) throw e
+      if ((e as BandcampRequestError).isRateLimit) throw e
       logger.error('Error getting label tracks from release', e)
       yield { tracks: [], errors: [e] }
     }
   }
 }
 
-module.exports.getPlaylistTracks = async function* ({ playlistStoreId, type }) {
+export const getPlaylistTracks = async function* ({ playlistStoreId, type }: { playlistStoreId: string; type: string }) {
   if (type !== 'tag') {
     throw new Error(`Unsupported playlist type: '${type}' (supported: 'tag')`)
   }
@@ -268,7 +280,7 @@ module.exports.getPlaylistTracks = async function* ({ playlistStoreId, type }) {
     } catch (e) {
       // Rate limits propagate so the caller stops and does not mark the
       // playlist updated; they are logged where they start.
-      if (e.isRateLimit) throw e
+      if ((e as BandcampRequestError).isRateLimit) throw e
       yield { tracks: [], errors: [e] }
     }
   }
@@ -277,7 +289,7 @@ module.exports.getPlaylistTracks = async function* ({ playlistStoreId, type }) {
 // Bandcamp's discover pages are tag playlists, so every search can offer the
 // "Music tagged with <term>" playlist for the query in addition to the matching
 // artists/labels.
-const tagPlaylistResult = (query) => {
+const tagPlaylistResult = (query: string) => {
   const slug = getTagSlug(query)
   if (!slug) return []
   const url = getTagUrl({ genre: slug })
@@ -294,18 +306,27 @@ const tagPlaylistResult = (query) => {
 // Bandcamp still reports as an artist) land in the right group; store-only hits
 // are kept as-is so newly discovered pages still show up. Playlists are the
 // local tag result, so that category needs no remote request.
-module.exports.search = async (query, type) => {
+interface SearchResult {
+  type: string
+  url: string
+  id: string | number
+  name: string
+  img?: string | null
+  store: { name: string }
+}
+
+export const search = async (query: string, type?: string) => {
   if (type === 'playlist') return tagPlaylistResult(query)
   const store = { name: storeName.toLowerCase() }
   const [storeResults, dbEntities] = await Promise.all([
-    getSearchResultsAsync(query).catch((e) => {
+    getSearchResultsAsync(query).catch((e: Error) => {
       logger.warn(`Bandcamp store search failed for "${query}": ${e.message}`)
       return []
     }),
     searchFollowEntities(query),
   ])
 
-  const byUrl = new Map()
+  const byUrl = new Map<string, SearchResult>()
   for (const { type: entityType, url, id, name } of dbEntities) {
     byUrl.set(url, { type: entityType, url, id, name, img: null, store })
   }

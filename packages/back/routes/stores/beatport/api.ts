@@ -1,10 +1,13 @@
-const { search } = require('./logic')
-const logger = require('fomoplayer_shared').logger(__filename)
-const router = require('express').Router()
+import fomoplayerShared = require('fomoplayer_shared')
+import { Router } from 'express'
+import { search } from './logic'
+
+const logger = fomoplayerShared.logger(__filename)
+const router = Router()
 
 router.get('/search', ({ query: { q, type } }, res) => {
   logger.info(`Beatport search requested`, { query: q, type })
-  return search(q, type)
+  return search(q as string, type as string | undefined)
     .then((results) => {
       logger.info(`Beatport search succeeded`, { query: q, type, resultCount: results.length })
       res.send(results)
@@ -15,4 +18,4 @@ router.get('/search', ({ query: { q, type } }, res) => {
     })
 })
 
-module.exports = router
+export = router
