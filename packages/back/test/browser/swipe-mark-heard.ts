@@ -124,7 +124,7 @@ test({
     const heardRequest = page.waitForRequest(isHeardPost, { timeout: 5000 })
     await dispatchRowTouch(page, 'touchend', startX + 138, y)
 
-    const request = await waitForWithTimeoutMessage(
+    const request = await waitForWithTimeoutMessage<Request>(
       () => heardRequest,
       'Releasing a past-threshold swipe should POST the track as heard.',
     )
@@ -187,7 +187,7 @@ test({
     const unheardRequest = page.waitForRequest(isHeardPost, { timeout: 5000 })
     await dispatchRowTouch(page, 'touchend', undoStartX + 138, undoY)
 
-    const undoRequest = await waitForWithTimeoutMessage(
+    const undoRequest = await waitForWithTimeoutMessage<Request>(
       () => unheardRequest,
       'Releasing a past-threshold swipe on a heard track should POST it as unheard.',
     )
