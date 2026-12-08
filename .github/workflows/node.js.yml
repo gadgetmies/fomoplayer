@@ -76,6 +76,10 @@ jobs:
       - name: Type-check
         run: yarn typecheck
 
+      # ESLint over the migrations and the web app's source (eslint.config.ts).
+      - name: Lint
+        run: yarn lint
+
       - name: Setup database
         run: psql -h postgres -U postgres -c 'CREATE DATABASE "multi-store-player-test";'
         env:

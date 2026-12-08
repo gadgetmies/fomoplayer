@@ -18,7 +18,7 @@ interface GlobalClickHandlerArgs {
 
 const globalClickHandler = ({ e, open: isOpen, setOpen, onOpenChanged, closePrevious }: GlobalClickHandlerArgs) => {
   if (!isOpen) {
-    closePreviousFn ? closePreviousFn() : ''
+    if (closePreviousFn) closePreviousFn()
     closePreviousFn = closePrevious
   }
 
