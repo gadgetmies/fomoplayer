@@ -5,6 +5,31 @@ import { FontAwesomeIcon } from '@fortawesome/react-fontawesome'
 import { NavLink } from 'react-router-dom'
 import React, { useState } from 'react'
 import { cartNameMatches } from './cartNameMatches'
+import type { Cart } from 'fomoplayer_shared/types'
+
+type CartListEntry = Pick<Cart, 'id' | 'name'>
+
+export interface CartDropDownButtonProps {
+  processingTrack?: boolean
+  processingCart?: boolean
+  inCart?: boolean
+  removeLabel?: string
+  addLabel?: string
+  trackId: number
+  carts: CartListEntry[]
+  currentCartId?: number | string
+  cartFilter: string
+  inCarts: { id: number }[]
+  buttonClassName?: string
+  popupClassName?: string
+  onCartFilterChange: (value: string) => void
+  onClearCartFilter: () => void
+  onCartButtonClick: (trackId: number, cartId: number | string | undefined, inCart: unknown) => unknown
+  onCreateCartClick: (name: string) => Promise<{ id: number }>
+  selectedCartIsPurchased?: boolean
+  onMarkPurchasedButtonClick: (trackId: number) => unknown
+  disabled?: boolean
+}
 
 export const CartDropDownButton = ({
   processingTrack,
@@ -26,7 +51,7 @@ export const CartDropDownButton = ({
   selectedCartIsPurchased,
   onMarkPurchasedButtonClick,
   disabled,
-}) => {
+}: CartDropDownButtonProps) => {
   const [newCartName, setNewCartName] = useState('')
   return (
     <DropDownButton
@@ -52,7 +77,11 @@ export const CartDropDownButton = ({
           placeholder={'Search'}
           styles={'large dark'}
           value={cartFilter}
-          onChange={(e) => onCartFilterChange(e.target.value)}
+          onChange={(e: React.ChangeEvent<HTMLInputElement>) => onCartFilterChange(e.target.value)}
+          // SearchBar is still JavaScript, so its inferred props are all required; passed as undefined until it is typed.
+          loading={undefined}
+          disabled={undefined}
+          className={undefined}
           onClearSearch={onClearCartFilter}
         />
       </div>

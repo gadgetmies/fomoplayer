@@ -1,11 +1,32 @@
 import React, { Component } from 'react'
 import { requestWithCredentials } from './request-json-with-credentials'
 import { FontAwesomeIcon } from '@fortawesome/react-fontawesome'
-import PillButton from './PillButton.js'
-import SpinneButton from './SpinnerButton.js'
+import PillButton from './PillButton'
+import SpinneButton from './SpinnerButton'
 
-export default class CookieLogin extends Component {
-  constructor(props) {
+interface CookieLoginProps {
+  loginPath: string
+  logoutPath: string
+  onLoginDone: () => void
+  onLogoutDone: () => unknown
+  loggedIn?: boolean
+  loggedInContent?: React.ReactNode
+  loggedOutContent?: React.ReactNode
+  className?: string
+  size?: string
+}
+
+interface CookieLoginState {
+  loggingIn: boolean
+  loggingOut: boolean
+  loginError: boolean
+  logoutError: boolean
+  copied: boolean
+  cookie: string
+}
+
+export default class CookieLogin extends Component<CookieLoginProps, CookieLoginState> {
+  constructor(props: CookieLoginProps) {
     super(props)
     this.state = {
       loggingIn: false,
@@ -78,7 +99,7 @@ export default class CookieLogin extends Component {
             Cookie
             <br />
             <PillButton
-              onClick={(e) => {
+              onClick={(e: React.MouseEvent) => {
                 const el = document.createElement('textarea')
                 el.value = 'copy(document.cookie)'
                 document.body.appendChild(el)
@@ -110,7 +131,7 @@ export default class CookieLogin extends Component {
             onKeyPress={(e) => {
               if (e.key === 'Enter') {
                 e.preventDefault()
-                this.submitLogin(e)
+                this.submitLogin()
               }
             }}
           />

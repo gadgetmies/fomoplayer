@@ -1,7 +1,14 @@
 import React from 'react'
 import SpinnerButton from './SpinnerButton'
 
-const ConfirmButton = ({ onClick, label, confirmLabel, processingLabel, ...props }) => {
+interface ConfirmButtonProps extends Omit<React.ComponentProps<typeof SpinnerButton>, 'onClick' | 'label'> {
+  onClick: () => unknown
+  label?: React.ReactNode
+  confirmLabel?: React.ReactNode
+  processingLabel?: React.ReactNode
+}
+
+const ConfirmButton = ({ onClick, label, confirmLabel, processingLabel, ...props }: ConfirmButtonProps) => {
   const [confirming, setConfirming] = React.useState(false)
   const [processing, setProcessing] = React.useState(false)
   return (

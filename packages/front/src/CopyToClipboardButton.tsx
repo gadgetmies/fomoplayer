@@ -1,8 +1,19 @@
 import { FontAwesomeIcon } from '@fortawesome/react-fontawesome'
 import React, { Component } from 'react'
 
-class CopyToClipboardButton extends Component {
-  constructor(props) {
+interface CopyToClipboardButtonProps {
+  content: string
+  title?: string
+  style?: React.CSSProperties
+  label?: React.ReactNode
+}
+
+interface CopyToClipboardButtonState {
+  copied: boolean
+}
+
+class CopyToClipboardButton extends Component<CopyToClipboardButtonProps, CopyToClipboardButtonState> {
+  constructor(props: CopyToClipboardButtonProps) {
     super(props)
 
     this.state = {

@@ -4,13 +4,13 @@ import { requestWithCredentials } from './request-json-with-credentials'
 import './buttons.css'
 import './ErrorFallback.css'
 
-const serializeError = (error) =>
+const serializeError = (error: unknown) =>
   error instanceof Error ? { name: error.name, message: error.message, stack: error.stack } : { message: String(error) }
 
 // React does not forward errors caught by an error boundary to the global error handlers in
 // production builds, so report them explicitly: to Sentry (works without a session) and to the
 // backend log (needs a session; failures are ignored so reporting never throws).
-export const reportRenderError = (error, { componentStack } = {}) => {
+export const reportRenderError = (error: unknown, { componentStack }: { componentStack?: string | null } = {}) => {
   Sentry.captureException(error, { contexts: { react: { componentStack } } })
   requestWithCredentials({
     path: '/log/error',
@@ -38,7 +38,7 @@ export const ErrorFallback = () => (
 // restored the part): ?crashTest=<part> makes the part fail until it has been restored once, and
 // ?crashTest=<part>:<n> until it has been restored n times. Counting restores rather than renders keeps it stable
 // when React retries a failed render before the boundary catches it.
-export const CrashTest = ({ part, restores = 0 }) => {
+export const CrashTest = ({ part, restores = 0 }: { part?: string; restores?: number }) => {
   const value = new URLSearchParams(window.location.search).get('crashTest')
   if (!value) return null
   if (!part) {

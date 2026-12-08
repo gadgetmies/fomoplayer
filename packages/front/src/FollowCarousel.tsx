@@ -15,8 +15,14 @@ const ARROW_SCROLL_RATIO = 0.8
 //   pointer, see Settings.css) and Shift + wheel. A plain vertical wheel always
 //   scrolls the page, never the row.
 // - A fade on either edge marks the side that has more cards.
-const FollowCarousel = ({ children, 'data-test': dataTest, label }) => {
-  const listRef = useRef(null)
+interface FollowCarouselProps {
+  children?: React.ReactNode
+  'data-test'?: string
+  label: string
+}
+
+const FollowCarousel = ({ children, 'data-test': dataTest, label }: FollowCarouselProps) => {
+  const listRef = useRef<HTMLUListElement>(null)
   const [scrollState, setScrollState] = useState({ canScrollLeft: false, canScrollRight: false })
 
   const updateScrollState = useCallback(() => {
@@ -42,7 +48,7 @@ const FollowCarousel = ({ children, 'data-test': dataTest, label }) => {
     // turn Shift + wheel into a horizontal delta (deltaX) are left alone, and
     // so is the wheel once the row is at the end it is scrolling towards, so the
     // gesture never feels stuck.
-    const onWheel = (event) => {
+    const onWheel = (event: WheelEvent) => {
       if (!event.shiftKey || Math.abs(event.deltaY) <= Math.abs(event.deltaX)) return
       const delta = event.deltaMode === 1 ? event.deltaY * WHEEL_LINE_HEIGHT : event.deltaY
       const maxScrollLeft = list.scrollWidth - list.clientWidth
@@ -69,7 +75,7 @@ const FollowCarousel = ({ children, 'data-test': dataTest, label }) => {
   // ignored) without the list resizing, so re-check after every render.
   useEffect(updateScrollState)
 
-  const scrollByPage = (direction) => {
+  const scrollByPage = (direction: number) => {
     const list = listRef.current
     if (!list) return
     list.scrollBy({ left: direction * list.clientWidth * ARROW_SCROLL_RATIO, behavior: 'smooth' })

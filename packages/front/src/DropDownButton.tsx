@@ -5,7 +5,30 @@ import React from 'react'
 import DropDown from './DropDown'
 import './buttons.css'
 
-const DropDownButton = (props) => {
+interface DropDownButtonProps
+  extends Omit<React.ComponentProps<typeof SpinnerButton>, 'onClick' | 'label' | 'style' | 'className' | 'size'> {
+  className?: string
+  buttonClassName?: string
+  icon?: string
+  popupAbove?: boolean
+  label?: React.ReactNode
+  loading?: boolean
+  loadingLabel?: React.ReactNode
+  disabled?: boolean
+  popupDisabled?: boolean
+  children?: React.ReactNode
+  size?: string
+  style?: React.CSSProperties
+  buttonStyle?: React.CSSProperties
+  onClick?: (e: React.MouseEvent<HTMLButtonElement>) => void
+  popupClassName?: string
+  popupStyle?: React.CSSProperties
+  open?: boolean
+  openOnHover?: boolean
+  onOpenChanged?: (open: boolean) => void
+}
+
+const DropDownButton = (props: DropDownButtonProps) => {
   const {
     className,
     buttonClassName,
@@ -38,7 +61,7 @@ const DropDownButton = (props) => {
         {...{ loading, loadingLabel, disabled, size, style: buttonStyle, icon }}
         {...rest}
         disabled={disabled}
-        onClick={(e) => {
+        onClick={(e: React.MouseEvent<HTMLButtonElement>) => {
           onClick && onClick(e)
         }}
       >

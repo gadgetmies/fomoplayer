@@ -1,8 +1,16 @@
 import React, { Component } from 'react'
 import { FontAwesomeIcon } from '@fortawesome/react-fontawesome'
 
-class FullScreenPopup extends Component {
-  constructor(props) {
+interface FullScreenPopupProps {
+  open?: boolean
+  className?: string
+  title?: React.ReactNode
+  onCloseClicked: () => void
+  children?: React.ReactNode
+}
+
+class FullScreenPopup extends Component<FullScreenPopupProps> {
+  constructor(props: FullScreenPopupProps) {
     super(props)
   }
 

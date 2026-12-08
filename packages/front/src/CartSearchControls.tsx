@@ -2,25 +2,70 @@ import React, { useEffect, useState } from 'react'
 import { FontAwesomeIcon } from '@fortawesome/react-fontawesome'
 import './CartSearchControls.css'
 import TabSelector from './TabSelector'
+import type { Track } from 'fomoplayer_shared/types'
+
+// The parts of the cart similarity search (`cartSearch` of App's state, see `CartSearch` in App.tsx) that the result
+// header reads.
+interface CartSearchGroup {
+  index: number
+  name: string
+  size: number
+  resultCount: number
+}
+
+interface CartSearchResultView {
+  groups: CartSearchGroup[]
+  maxK?: number
+  map: { members: { trackId: number | string; group: number; x: number; y: number }[] }
+  excluded?: { heard: number; ignored: number; purchased: number; knownArtists: number }
+  cartTracks?: { used: number; total: number; analysed: number; limit: number }
+  tracks: unknown[]
+}
+
+type CartSearchChip = 'all' | number
+
+interface CartSearchView {
+  result: CartSearchResultView | null
+  chip: CartSearchChip
+  k: number | null
+  newArtistsOnly: boolean
+  misses: { id: number | string; label: string }[]
+  mapOpen: boolean
+  saved: { k: number | null; group: number; name: string }[]
+  toast: string
+  name?: string
+}
+
+type CartSearchTrack = Pick<Track, 'id' | 'title'> & {
+  cartSearch: { x: number; y: number; group: number; fit: number | string }
+}
 
 // Group colours: warm tones that sit with the grey UI and stay clear of the brand purple and the blue used for the
 // playing row and active toggles.
 export const GROUP_COLORS = ['#f2a93b', '#7cc66a', '#ef6f57', '#e6d36a', '#c98a5b', '#d8a07a', '#a8c97a', '#e89a7a']
-export const groupColor = (group) => GROUP_COLORS[group % GROUP_COLORS.length]
+export const groupColor = (group: number) => GROUP_COLORS[group % GROUP_COLORS.length]
 
-export const GroupDot = ({ group, size = 9 }) => (
+export const GroupDot = ({ group, size = 9 }: { group: number; size?: number }) => (
   <span className="cart-search-dot" style={{ background: groupColor(group), width: size, height: size }} />
 )
 
-const shortName = (name) => (name || '').split(', ').slice(0, 2).join(', ')
+const shortName = (name?: string) => (name || '').split(', ').slice(0, 2).join(', ')
 
-const CartSearchMap = ({ result, tracks, chip, highlightedTrackId, onPointClick }) => {
+interface CartSearchMapProps {
+  result: CartSearchResultView
+  tracks: CartSearchTrack[]
+  chip: CartSearchChip
+  highlightedTrackId?: number | string | null
+  onPointClick: (trackId: number) => void
+}
+
+const CartSearchMap = ({ result, tracks, chip, highlightedTrackId, onPointClick }: CartSearchMapProps) => {
   const W = 300
   const H = 190
   const P = 10
-  const sx = (x) => P + x * (W - 2 * P)
-  const sy = (y) => P + (1 - y) * (H - 2 * P)
-  const dim = (group) => (chip !== 'all' && group !== chip ? 0.18 : 1)
+  const sx = (x: number) => P + x * (W - 2 * P)
+  const sy = (y: number) => P + (1 - y) * (H - 2 * P)
+  const dim = (group: number) => (chip !== 'all' && group !== chip ? 0.18 : 1)
   return (
     <div className="cart-search-map">
       <svg viewBox={`0 0 ${W} ${H}`} role="img" aria-label="Map of the cart's tracks and the results">
@@ -71,6 +116,16 @@ const CartSearchMap = ({ result, tracks, chip, highlightedTrackId, onPointClick 
  * the session's "Not this" list, group chips with Save group as cart, and the map. Rendered inside the track
  * table's <thead>, so every row is a <tr> with a single cell.
  */
+interface CartSearchControlsProps {
+  cartSearch: CartSearchView
+  tracks: CartSearchTrack[]
+  searchInProgress?: boolean
+  highlightedTrackId?: number | string | null
+  onChange: (change: Partial<CartSearchView>) => void
+  onSaveGroup: (group: CartSearchChip, name: string) => Promise<unknown>
+  onPointClick: (trackId: number) => void
+}
+
 const CartSearchControls = ({
   cartSearch,
   tracks,
@@ -79,9 +134,9 @@ const CartSearchControls = ({
   onChange,
   onSaveGroup,
   onPointClick,
-}) => {
+}: CartSearchControlsProps) => {
   const { result, chip, k, newArtistsOnly, misses, mapOpen, saved, toast } = cartSearch
-  const [saving, setSaving] = useState(null)
+  const [saving, setSaving] = useState<CartSearchChip | null>(null)
   const [saveName, setSaveName] = useState('')
   const [saveInProgress, setSaveInProgress] = useState(false)
   const [kInput, setKInput] = useState(String(k || ''))
@@ -99,7 +154,7 @@ const CartSearchControls = ({
   const currentK = Math.min(k || 1, maxK)
 
   // Fewer groups is coarser, more is finer. An empty or out-of-range entry snaps back into 1…maxK.
-  const commitK = (value) => {
+  const commitK = (value: number) => {
     const next = Math.min(Math.max(1, Math.round(value) || currentK), maxK)
     setKInput(String(next))
     if (next !== k) onChange({ k: next })
@@ -107,10 +162,10 @@ const CartSearchControls = ({
 
   const startSaving = () => {
     setSaving(chip)
-    setSaveName(`${cartLabel.split(' · ')[0] || 'Cart'} · ${shortName(selectedGroup.name)}`)
+    setSaveName(`${cartLabel.split(' · ')[0] || 'Cart'} · ${shortName(selectedGroup!.name)}`)
   }
 
-  const submitSave = async (e) => {
+  const submitSave = async (e: React.FormEvent) => {
     e.preventDefault()
     if (!saveName.trim()) return
     setSaveInProgress(true)
@@ -244,12 +299,12 @@ const CartSearchControls = ({
               label="Groups"
               className="cart-search-chips"
               selected={chip}
-              onSelect={(key) => onChange({ chip: key })}
+              onSelect={(key: CartSearchChip) => onChange({ chip: key })}
               options={[
                 {
                   key: 'all',
                   label: 'All',
-                  count: result.tracks.length,
+                  count: result!.tracks.length,
                   testId: 'cart-search-chip-all',
                   className: 'cart-search-chip',
                 },

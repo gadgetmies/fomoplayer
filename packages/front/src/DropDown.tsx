@@ -1,7 +1,21 @@
 import React from 'react'
 import Popup from './Popup'
 
-const DropDown = (props) => {
+interface DropDownProps {
+  disabled?: boolean
+  className?: string
+  style?: React.CSSProperties
+  open?: boolean
+  openOnHover?: boolean
+  onOpenChanged?: (open: boolean) => void
+  anchor?: React.ReactNode
+  popupClassName?: string
+  popupStyle?: React.CSSProperties
+  popupAbove?: boolean
+  children?: React.ReactNode
+}
+
+const DropDown = (props: DropDownProps) => {
   return (
     <Popup
       disabled={props.disabled}

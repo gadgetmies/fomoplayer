@@ -2,8 +2,20 @@ import { FontAwesomeIcon } from '@fortawesome/react-fontawesome'
 import SpinnerButton from './SpinnerButton'
 import React, { Component } from 'react'
 
-class FollowItemButton extends Component {
-  constructor(props) {
+interface FollowItemButtonProps extends Omit<React.HTMLAttributes<HTMLDivElement>, 'id' | 'onClick'> {
+  id?: number | string
+  name?: string
+  storeName: string
+  type?: string
+  url?: string
+  img?: string | null
+  disabled?: boolean
+  loading?: boolean
+  onClick?: React.MouseEventHandler<HTMLDivElement>
+}
+
+class FollowItemButton extends Component<FollowItemButtonProps> {
+  constructor(props: FollowItemButtonProps) {
     super(props)
   }
 

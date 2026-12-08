@@ -8,9 +8,47 @@ import { requestJSONwithCredentials } from './request-json-with-credentials'
 import { apiURL } from './config'
 import Spinner from './Spinner'
 import FollowItem from './FollowItem'
+import type { ArtistFollow, LabelFollow, StoreName, TrackArtist, TrackLabel } from 'fomoplayer_shared/types'
 
-class FollowPopup extends Component {
-  constructor(props) {
+// One store entry of an artist or label from GET /artists/:id and /labels/:id.
+interface EntityStoreDetails {
+  id: string
+  // Entries without a url are filtered out before they are used.
+  url: string
+  store: { name: StoreName }
+}
+
+interface EntityDetails {
+  id: number
+  name: string
+  stores: EntityStoreDetails[]
+}
+
+interface FollowPopupProps {
+  open?: boolean
+  track?: { artists: TrackArtist[]; remixers: TrackArtist[]; labels: TrackLabel[] }
+  follows: { artists: ArtistFollow[]; labels: LabelFollow[] }
+  onCloseClicked: () => void
+  onFollowStoreArtist: (storeArtistId: string, storeArtistUrl: string, name: string, follow: boolean) => Promise<void>
+  onFollowStoreLabel: (storeLabelId: string, storeLabelUrl: string, name: string, follow: boolean) => Promise<void>
+  onRefreshAndCloseClicked: () => Promise<void>
+}
+
+interface FollowPopupState {
+  subscribingToStoreLabel: string | null
+  subscribingToStoreArtist: string | null
+  subscribingToAllStoreLabels: boolean
+  subscribingToStoreArtists: boolean
+  // TODO(types): the constructor sets `subscribingToStoreArtists`, but the rest of the component uses
+  // `subscribingToAllStoreArtists`, so that one starts out undefined.
+  subscribingToAllStoreArtists?: boolean
+  refreshingList: boolean
+  artistDetails?: EntityDetails[]
+  labelDetails?: EntityDetails[]
+}
+
+class FollowPopup extends Component<FollowPopupProps, FollowPopupState> {
+  constructor(props: FollowPopupProps) {
     super(props)
 
     this.state = {
@@ -22,23 +60,24 @@ class FollowPopup extends Component {
     }
   }
 
-  async componentDidUpdate(prevProps) {
+  async componentDidUpdate(prevProps: FollowPopupProps) {
     if (prevProps.track !== this.props.track) {
       const [artistDetails, labelDetails] = await Promise.all([
         Promise.all(
-          this.props.track?.artists
-            .concat(this.props.track.remixers)
+          // TODO(types): `track` can be undefined here, which makes both Promise.all calls reject.
+          this.props.track!.artists
+            .concat(this.props.track!.remixers)
             .map(({ id }) => id)
-            .map((id) => requestJSONwithCredentials({ url: `${apiURL}/artists/${id}` })),
+            .map((id) => requestJSONwithCredentials<EntityDetails>({ url: `${apiURL}/artists/${id}` })),
         ),
         Promise.all(
-          this.props.track?.labels
+          this.props.track!.labels
             .map(({ id }) => id)
-            .map((id) => requestJSONwithCredentials({ url: `${apiURL}/labels/${id}` })),
+            .map((id) => requestJSONwithCredentials<EntityDetails>({ url: `${apiURL}/labels/${id}` })),
         ),
       ])
 
-      this.setState({ artistDetails: R.uniqBy(R.prop('id'), artistDetails) || [], labelDetails: labelDetails || [] })
+      this.setState({ artistDetails: R.uniqBy((artist: EntityDetails) => artist.id, artistDetails) || [], labelDetails: labelDetails || [] })
     }
   }
 
@@ -113,7 +152,7 @@ class FollowPopup extends Component {
             onClick={async () => {
               this.setState({ subscribingToAllStoreArtists: true })
               await Promise.all(
-                artistsNotFollowed.map(({ url, storeId, name }) =>
+                artistsNotFollowed!.map(({ url, storeId, name }) =>
                   this.props.onFollowStoreArtist(storeId, url, name, true),
                 ),
               )
@@ -174,7 +213,7 @@ class FollowPopup extends Component {
                 onClick={async () => {
                   this.setState({ subscribingToAllStoreLabels: true })
                   await Promise.all(
-                    labelsNotFollowed.map(({ url, storeId, name }) =>
+                    labelsNotFollowed!.map(({ url, storeId, name }) =>
                       this.props.onFollowStoreLabel(storeId, url, name, true),
                     ),
                   )
@@ -220,11 +259,11 @@ class FollowPopup extends Component {
     )
   }
 
-  getFollowingArtist(id) {
+  getFollowingArtist(id: string) {
     return this.props.follows.artists.find(({ storeArtistId }) => storeArtistId === id) !== undefined
   }
 
-  getFollowingLabel(id) {
+  getFollowingLabel(id: string) {
     return this.props.follows.labels.find(({ storeLabelId }) => storeLabelId === id) !== undefined
   }
 }

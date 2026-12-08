@@ -4,8 +4,22 @@ import { faStar as faStarRegular } from '@fortawesome/free-regular-svg-icons'
 import React, { Component } from 'react'
 import './FollowedItem.css'
 
-class FollowedItem extends Component {
-  constructor(props) {
+interface FollowedItemProps {
+  storeName: string
+  title: string
+  disabled?: boolean
+  starred?: boolean | null
+  onStarClick?: React.MouseEventHandler<HTMLButtonElement>
+  onNotifyClick?: React.MouseEventHandler<HTMLButtonElement>
+  notifyOn?: boolean
+  notifyDisabled?: boolean
+  notifyDisabledReason?: string
+  onUnfollowClick?: React.MouseEventHandler<HTMLButtonElement>
+  url?: string | null
+}
+
+class FollowedItem extends Component<FollowedItemProps> {
+  constructor(props: FollowedItemProps) {
     super(props)
   }
 

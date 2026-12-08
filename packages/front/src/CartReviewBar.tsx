@@ -1,6 +1,7 @@
 import './CartReviewBar.css'
 import React, { useState } from 'react'
 import { FontAwesomeIcon } from '@fortawesome/react-fontawesome'
+import type { IconProp } from '@fortawesome/fontawesome-svg-core'
 import { isMobile } from 'react-device-detect'
 import DropDown from './DropDown'
 import ToggleButton from './ToggleButton'
@@ -13,9 +14,20 @@ import {
   openAcceptedNotice,
   openInNewTabs,
 } from './cartReview'
+import type { CartReview } from './cartReview'
+import type { CartReviewCounts, StoreDetails } from 'fomoplayer_shared/types'
+
+type MoveBody = { action: 'move'; targetCartId: number } | { action: 'move'; newCartName: string }
+type ReviewedCart = { id: number; name: string; deleted?: boolean }
+
+interface CartReviewSwitchProps {
+  cartReview: CartReview
+  disabled?: boolean
+  onChange: (enabled: boolean) => void
+}
 
 // The Review switch of the cart bar, for the cart's owner.
-export const CartReviewSwitch = ({ cartReview, disabled, onChange }) => (
+export const CartReviewSwitch = ({ cartReview, disabled, onChange }: CartReviewSwitchProps) => (
   <span className="cart-review-switch">
     <label htmlFor="cart-review-switch" className="noselect">
       Review
@@ -33,7 +45,17 @@ export const CartReviewSwitch = ({ cartReview, disabled, onChange }) => (
 
 // A bar button that opens its menu on click (on every device, not on hover). The menu lines up with the button's
 // right edge, so it stays on screen at the bar's right end.
-const MenuButton = ({ open, onOpenChanged, disabled, testId, title, label, children }) => (
+interface MenuButtonProps {
+  open: boolean
+  onOpenChanged: (open: boolean) => void
+  disabled?: boolean
+  testId: string
+  title: string
+  label: React.ReactNode
+  children?: React.ReactNode
+}
+
+const MenuButton = ({ open, onOpenChanged, disabled, testId, title, label, children }: MenuButtonProps) => (
   <DropDown
     open={open}
     openOnHover={false}
@@ -58,7 +80,14 @@ const MenuButton = ({ open, onOpenChanged, disabled, testId, title, label, child
   </DropDown>
 )
 
-const MenuItem = ({ icon, testId, onClick, children }) => (
+interface MenuItemProps {
+  icon: IconProp
+  testId?: string
+  onClick: () => void
+  children?: React.ReactNode
+}
+
+const MenuItem = ({ icon, testId, onClick, children }: MenuItemProps) => (
   <button
     type="button"
     data-testid={testId}
@@ -70,7 +99,7 @@ const MenuItem = ({ icon, testId, onClick, children }) => (
 )
 
 // Move to one of the user's other carts, or to a new cart named here.
-const MoveToCartItems = ({ carts, onMove }) => {
+const MoveToCartItems = ({ carts, onMove }: { carts: ReviewedCart[]; onMove: (body: MoveBody) => void }) => {
   const [newCartName, setNewCartName] = useState('')
   return (
     <>
@@ -111,6 +140,18 @@ const MoveToCartItems = ({ carts, onMove }) => {
 
 // The review controls of a cart under review: the review-state tabs, the store tabs, Modify accepted and Modify
 // rejected.
+interface CartReviewBarProps {
+  cartReview: CartReview
+  carts?: ReviewedCart[] | null
+  stores?: Pick<StoreDetails, 'storeName'>[] | null
+  disabled?: boolean
+  onSetFilter: (filter: string) => void
+  onSetStoreFocus: (store: string | null) => void
+  onModifyReviewed: (state: 'accepted' | 'rejected', body: unknown) => Promise<unknown>
+  onMarkAcceptedPurchased: () => Promise<unknown>
+  onShowNotice: (notice: { message: string }) => void
+}
+
 const CartReviewBar = ({
   cartReview,
   carts,
@@ -121,13 +162,13 @@ const CartReviewBar = ({
   onModifyReviewed,
   onMarkAcceptedPurchased,
   onShowNotice,
-}) => {
-  const [openMenu, setOpenMenu] = useState(null)
+}: CartReviewBarProps) => {
+  const [openMenu, setOpenMenu] = useState<string | null>(null)
   const [busy, setBusy] = useState(false)
   if (!isReviewing(cartReview)) return null
 
-  const counts = cartReview.counts || {}
-  const appStores = (stores || []).map(({ storeName }) => storeName)
+  const counts: Partial<CartReviewCounts> = cartReview.counts || {}
+  const appStores: string[] = (stores || []).map(({ storeName }) => storeName)
   const storeCounts = (cartReview.storeCounts || []).filter(({ store }) => appStores.includes(store))
   const storeTabs = [
     { key: 'all', label: 'All', count: storeCounts.reduce((sum, { count }) => sum + count, 0) },
@@ -139,14 +180,14 @@ const CartReviewBar = ({
   const acceptedCount = counts.accepted || 0
   const rejectedCount = counts.rejected || 0
   const otherCarts = (carts || []).filter(({ id, deleted }) => id !== cartReview.cartId && !deleted)
-  const menuProps = (name) => ({
+  const menuProps = (name: string) => ({
     open: openMenu === name,
-    onOpenChanged: (open) => setOpenMenu(open ? name : null),
+    onOpenChanged: (open: boolean) => setOpenMenu(open ? name : null),
   })
 
   // Opens every accepted track carried by the store in a new tab, within the click so the browser lets them open.
   // Phones open one tab per tap at most, so the option is offered on desktops only.
-  const openInStore = (store) => {
+  const openInStore = (store: string) => {
     setOpenMenu(null)
     const { urls } = acceptedUrlsToOpen(cartReview.acceptedLinks, [store])
     const { blocked } = openInNewTabs(urls)
@@ -154,7 +195,7 @@ const CartReviewBar = ({
     if (message) onShowNotice({ message })
   }
 
-  const run = async (action, failure) => {
+  const run = async (action: () => Promise<unknown>, failure: string) => {
     setOpenMenu(null)
     setBusy(true)
     try {
@@ -172,7 +213,7 @@ const CartReviewBar = ({
       <TabSelector
         name="cart-review-tab"
         label="Review state"
-        options={REVIEW_TABS.map(({ key, label, count }) => ({ key, label, count: counts[count] }))}
+        options={REVIEW_TABS.map(({ key, label, count }) => ({ key, label, count: counts[count as keyof CartReviewCounts] }))}
         selected={cartReview.reviewFilter}
         disabled={disabled}
         onSelect={onSetFilter}
@@ -183,7 +224,7 @@ const CartReviewBar = ({
         options={storeTabs}
         selected={cartReview.storeFocus || 'all'}
         disabled={disabled}
-        onSelect={(key) => onSetStoreFocus(key === 'all' ? null : key)}
+        onSelect={(key: string) => onSetStoreFocus(key === 'all' ? null : key)}
       />
       <span className="cart-review-actions">
         <MenuButton

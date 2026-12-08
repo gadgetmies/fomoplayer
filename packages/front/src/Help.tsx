@@ -1,7 +1,23 @@
 import { Joyride, STATUS } from 'react-joyride'
 import React, { Component } from 'react'
-class Help extends Component {
-  constructor(props) {
+import type { Step } from 'react-joyride'
+
+interface HelpProps {
+  steps: Record<string, Step> | Step[]
+  active?: boolean
+  onActiveChanged?: (active: boolean) => void
+  onStateChanged?: () => void
+}
+
+interface HelpState {
+  active: boolean | undefined
+  onboardingIndex: number
+  onboardingHelpers: null
+  state?: unknown
+}
+
+class Help extends Component<HelpProps, HelpState> {
+  constructor(props: HelpProps) {
     super(props)
     this.state = {
       active: props.active,
@@ -14,7 +30,7 @@ class Help extends Component {
   static state = null
   static onboarding = false
 
-  componentDidUpdate = ({ active }) => {
+  componentDidUpdate = ({ active }: HelpProps) => {
     if (active !== this.props.active) {
       this.setState({ active: this.props.active })
     }

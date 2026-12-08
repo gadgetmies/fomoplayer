@@ -3,8 +3,18 @@ import React, { Component } from 'react'
 import ExternalLink from './ExternalLink'
 import SpinnerButton from './SpinnerButton'
 
-class FollowItem extends Component {
-  constructor(props) {
+interface FollowItemProps {
+  onClick?: () => unknown
+  loading?: boolean
+  disabled?: boolean | string | null
+  following?: boolean
+  url?: string
+  title?: React.ReactNode
+  storeName: string
+}
+
+class FollowItem extends Component<FollowItemProps> {
+  constructor(props: FollowItemProps) {
     super(props)
   }
 

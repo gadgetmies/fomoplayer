@@ -1,5 +1,5 @@
-import React from 'react'
-import { createRoot } from 'react-dom/client'
+import React, { ComponentProps } from 'react'
+import { createRoot, Root } from 'react-dom/client'
 import { act } from 'react-dom/test-utils'
 import { MemoryRouter } from 'react-router-dom'
 import { CartDropDownButton } from './CartDropDownButton'
@@ -8,10 +8,10 @@ import { CartDropDownButton } from './CartDropDownButton'
 // track in several carts without reopening it. While the request runs only the buttons inside the popup are disabled
 // and the main cart button shows its spinner.
 
-globalThis.IS_REACT_ACT_ENVIRONMENT = true
+;(globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true
 
-let container
-let root
+let container: HTMLDivElement
+let root: Root
 
 beforeEach(() => {
   container = document.createElement('div')
@@ -27,9 +27,9 @@ afterEach(() => {
 const carts = [
   { id: 1, name: 'Default' },
   { id: 2, name: 'Gig' },
-]
+] as ComponentProps<typeof CartDropDownButton>['carts']
 
-const renderCartButton = (props) =>
+const renderCartButton = (props?: Partial<ComponentProps<typeof CartDropDownButton>>) =>
   act(() => {
     root.render(
       <MemoryRouter>
@@ -52,7 +52,7 @@ const renderCartButton = (props) =>
     )
   })
 
-const cartButtons = () => Array.from(container.querySelectorAll('.cart-popup .cart-button'))
+const cartButtons = () => Array.from(container.querySelectorAll<HTMLButtonElement>('.cart-popup .cart-button'))
 
 describe('cart popup while a cart request runs', () => {
   it('stays open with its cart buttons disabled', () => {
@@ -68,7 +68,7 @@ describe('cart popup while a cart request runs', () => {
 
   it('keeps the main cart button disabled and showing its spinner', () => {
     renderCartButton({ processingCart: true, processingTrack: true })
-    const mainButton = container.querySelector('.button-drop_down-left')
+    const mainButton = container.querySelector<HTMLButtonElement>('.button-drop_down-left')!
     expect(mainButton.disabled).toBe(true)
     expect(mainButton.querySelector('.loading-indicator')).not.toBeNull()
   })

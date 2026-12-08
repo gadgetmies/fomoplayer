@@ -1,8 +1,13 @@
 import './Collection.css'
 import React from 'react'
 
-class Collection extends React.Component {
-  constructor(props) {
+interface CollectionProps {
+  totalTracks?: number
+  newTracks?: number
+}
+
+class Collection extends React.Component<CollectionProps> {
+  constructor(props: CollectionProps) {
     super(props)
   }
 

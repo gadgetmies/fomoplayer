@@ -3,18 +3,47 @@ import React, { useEffect, useRef, useState } from 'react'
 import SearchBarBase from './SearchBarBase'
 import Spinner from './Spinner'
 import { parseSingleTerm } from './searchTerms'
+import type { SearchTerm } from './searchTerms'
 import { requestJSONwithCredentials } from './request-json-with-credentials'
 
 const ENTITY_TYPES = ['artist', 'label', 'release', 'track']
 
-const getTermLabel = (term) => {
+// An entity (artist, label, release or track) from GET /entities/search, or the genre picked from the genre popup.
+interface EntityResult {
+  id: number
+  name: string
+}
+
+export interface PickedEntity {
+  type: string | null
+  id: number
+  name: string
+}
+
+interface GlobalSearchBarProps {
+  terms?: SearchTerm[]
+  onChange: (terms: SearchTerm[], inputValue: string) => void
+  onSearch: (terms: SearchTerm[], inputValue: string) => void
+  onClearSearch: () => void
+  loading?: boolean
+  disabled?: boolean
+  placeholder?: string
+  styles?: string
+  className?: string
+  genres?: EntityResult[]
+  entityTypes?: string[]
+  onEntitySelect?: (entity: PickedEntity) => void
+  showEntitySearchStatus?: boolean
+}
+
+const getTermLabel = (term: SearchTerm) => {
   switch (term.type) {
     case 'bpm':
       if (term.min !== undefined) return `${term.min}–${term.max}`
       if (term.fuzzy) return `~${term.bpm}`
       return `${term.bpm}`
     case 'key':
-      return term.compatible ? `~${term.key.toUpperCase()}` : term.key.toUpperCase()
+      return term.compatible ? `~${term.key!.toUpperCase()}` : term.key!.toUpperCase()
     case 'genre':
       return term.name ?? `${term.id}`
     case 'track':
@@ -28,6 +57,13 @@ const getTermLabel = (term) => {
     default:
       return term.name ?? term.value
   }
+}
+
+// What a lookup of a term's entity found: the term it applies to, and the id and name to set on it.
+interface TermUpdate {
+  match: (term: SearchTerm) => boolean
+  id?: number
+  name?: string
 }
 
 const GlobalSearchBar = ({
@@ -46,24 +82,24 @@ const GlobalSearchBar = ({
   entityTypes = ENTITY_TYPES,
   onEntitySelect,
   showEntitySearchStatus = false,
-}) => {
+}: GlobalSearchBarProps) => {
   const [inputValue, setInputValue] = useState('')
   const [inQuote, setInQuote] = useState(false)
   const [selectedGenreIndex, setSelectedGenreIndex] = useState(-1)
-  const [selectedPillStart, setSelectedPillStart] = useState(null)
-  const [selectedPillEnd, setSelectedPillEnd] = useState(null)
-  const inputRef = useRef(null)
+  const [selectedPillStart, setSelectedPillStart] = useState<number | null>(null)
+  const [selectedPillEnd, setSelectedPillEnd] = useState<number | null>(null)
+  const inputRef = useRef<HTMLInputElement>(null)
   const selectAllPressedRef = useRef(false)
   const entitySearchSeqRef = useRef(0)
-  const entityResolveInFlightRef = useRef(new Set())
+  const entityResolveInFlightRef = useRef(new Set<string>())
   const inputValueRef = useRef('')
-  const [entityResults, setEntityResults] = useState([])
-  const [entitySearchType, setEntitySearchType] = useState(null)
+  const [entityResults, setEntityResults] = useState<EntityResult[]>([])
+  const [entitySearchType, setEntitySearchType] = useState<string | null>(null)
   const [selectedEntityIndex, setSelectedEntityIndex] = useState(-1)
   // The "<prefix>:<text>" the current entityResults answer, so a stale answer reads as still searching
-  const [entityResultsFor, setEntityResultsFor] = useState(null)
+  const [entityResultsFor, setEntityResultsFor] = useState<string | null>(null)
   // The "<prefix>:<text>" whose popup Escape closed; it reopens once the text changes
-  const [entityPopupDismissedFor, setEntityPopupDismissedFor] = useState(null)
+  const [entityPopupDismissedFor, setEntityPopupDismissedFor] = useState<string | null>(null)
 
   inputValueRef.current = inputValue
 
@@ -89,8 +125,8 @@ const GlobalSearchBar = ({
     setSelectedPillEnd(null)
   }
   const hasSelectedPills = selectedPillStart !== null && selectedPillEnd !== null
-  const selectedPillFrom = hasSelectedPills ? Math.min(selectedPillStart, selectedPillEnd) : -1
-  const selectedPillTo = hasSelectedPills ? Math.max(selectedPillStart, selectedPillEnd) : -1
+  const selectedPillFrom = hasSelectedPills ? Math.min(selectedPillStart!, selectedPillEnd!) : -1
+  const selectedPillTo = hasSelectedPills ? Math.max(selectedPillStart!, selectedPillEnd!) : -1
 
   const genreSearchText = inputValue.match(/^genre:(.*)/i)?.[1] ?? null
   const showGenrePopup = genreSearchText !== null && genres.length > 0
@@ -100,7 +136,7 @@ const GlobalSearchBar = ({
 
   const entityPrefixMatch = inputValue.match(/^(artist|label|release|track):(~?)(.+)$/i)
   const matchedPrefix = entityPrefixMatch?.[1].toLowerCase() ?? null
-  const entitySearchPrefix = entityTypes.includes(matchedPrefix) ? matchedPrefix : null
+  const entitySearchPrefix = entityTypes.includes(matchedPrefix as string) ? matchedPrefix : null
   const entitySearchSimilar = entityPrefixMatch?.[2] === '~'
   const entitySearchText = entityPrefixMatch?.[3] ?? null
   const entitySearchIsId = entitySearchText !== null && /^\d+$/.test(entitySearchText)
@@ -135,7 +171,7 @@ const GlobalSearchBar = ({
     const seq = ++entitySearchSeqRef.current
     const handle = setTimeout(async () => {
       try {
-        const results = await requestJSONwithCredentials({
+        const results = await requestJSONwithCredentials<EntityResult[] | null>({
           path: `/entities/search?type=${entitySearchPrefix}&q=${encodeURIComponent(entitySearchText)}`,
         })
         if (seq !== entitySearchSeqRef.current) return
@@ -162,7 +198,7 @@ const GlobalSearchBar = ({
       .map((t, i) => ({ t, i }))
       .filter(({ t }) => ENTITY_TYPES.includes(t.type) && (t.id === undefined || t.id === null) && t.name)
 
-    const todo = []
+    const todo: Promise<TermUpdate | null>[] = []
 
     namelessIdTerms.forEach(({ t }) => {
       const key = `${t.type}:id:${t.id}`
@@ -172,19 +208,19 @@ const GlobalSearchBar = ({
         (async () => {
           try {
             if (t.type === 'track') {
-              const { tracks } = await requestJSONwithCredentials({
+              const { tracks } = await requestJSONwithCredentials<{ tracks?: { title: string; version?: string | null }[] }>({
                 path: `/tracks/?q=${encodeURIComponent(`track:${t.id}`)}&limit=1&offset=0`,
               })
               const track = tracks?.[0]
               if (!track) return null
               const trackVersion = track.version ? ` (${track.version})` : ''
               return {
-                match: (term) => term.type === 'track' && term.id === t.id,
+                match: (term: SearchTerm) => term.type === 'track' && term.id === t.id,
                 name: `${track.title}${trackVersion}`,
               }
             }
-            const data = await requestJSONwithCredentials({ path: `/${t.type}s/${t.id}` })
-            return data?.name ? { match: (term) => term.type === t.type && term.id === t.id, name: data.name } : null
+            const data = await requestJSONwithCredentials<{ name?: string } | null>({ path: `/${t.type}s/${t.id}` })
+            return data?.name ? { match: (term: SearchTerm) => term.type === t.type && term.id === t.id, name: data.name } : null
           } catch {
             return null
           } finally {
@@ -195,20 +231,20 @@ const GlobalSearchBar = ({
     })
 
     nameOnlyTerms.forEach(({ t }) => {
-      const key = `${t.type}:name:${t.name.toLowerCase()}`
+      const key = `${t.type}:name:${t.name!.toLowerCase()}`
       if (entityResolveInFlightRef.current.has(key)) return
       entityResolveInFlightRef.current.add(key)
       todo.push(
         (async () => {
           try {
-            const results = await requestJSONwithCredentials({
-              path: `/entities/search?type=${t.type}&q=${encodeURIComponent(t.name)}&limit=5`,
+            const results = await requestJSONwithCredentials<EntityResult[] | null>({
+              path: `/entities/search?type=${t.type}&q=${encodeURIComponent(t.name!)}&limit=5`,
             })
             const exact =
-              (results || []).find((r) => r.name.toLowerCase() === t.name.toLowerCase()) || (results || [])[0]
+              (results || []).find((r) => r.name.toLowerCase() === t.name!.toLowerCase()) || (results || [])[0]
             if (!exact) return null
             return {
-              match: (term) =>
+              match: (term: SearchTerm) =>
                 term.type === t.type && (term.id === undefined || term.id === null) && term.name === t.name,
               id: exact.id,
               name: exact.name,
@@ -225,12 +261,12 @@ const GlobalSearchBar = ({
     if (todo.length === 0) return
     Promise.all(todo).then((updates) => {
       if (cancelled) return
-      const filtered = updates.filter(Boolean)
+      const filtered = updates.filter((update): update is TermUpdate => Boolean(update))
       if (filtered.length === 0) return
       const updatedTerms = terms.map((term) => {
         const u = filtered.find((x) => x.match(term))
         if (!u) return term
-        const next = { ...term }
+        const next: SearchTerm = { ...term }
         if (u.id !== undefined) next.id = u.id
         if (u.name !== undefined) next.name = u.name
         const similarPrefix = term.type === 'track' && term.similar ? '~' : ''
@@ -257,8 +293,8 @@ const GlobalSearchBar = ({
     onClearSearch()
   }
 
-  const commitGenre = (genre) => {
-    const newTerm = { type: 'genre', value: `genre:${genre.id}`, id: genre.id, name: genre.name }
+  const commitGenre = (genre: EntityResult) => {
+    const newTerm: SearchTerm = { type: 'genre', value: `genre:${genre.id}`, id: genre.id, name: genre.name }
     const newTerms = [...terms, newTerm]
     setInputValue('')
     setSelectedGenreIndex(-1)
@@ -266,7 +302,7 @@ const GlobalSearchBar = ({
     focusInput()
   }
 
-  const commitEntity = (entity) => {
+  const commitEntity = (entity: EntityResult) => {
     if (onEntitySelect) {
       setInputValue('')
       setSelectedEntityIndex(-1)
@@ -278,8 +314,8 @@ const GlobalSearchBar = ({
       return
     }
     const similarPrefix = entitySearchPrefix === 'track' && entitySearchSimilar ? '~' : ''
-    const newTerm = {
-      type: entitySearchPrefix,
+    const newTerm: SearchTerm = {
+      type: entitySearchPrefix!,
       value: `${entitySearchPrefix}:${similarPrefix}${entity.id}`,
       id: entity.id,
       name: entity.name,
@@ -294,7 +330,7 @@ const GlobalSearchBar = ({
     focusInput()
   }
 
-  const handleChange = (e) => {
+  const handleChange = (e: React.ChangeEvent<HTMLInputElement>) => {
     const value = e.target.value
     selectAllPressedRef.current = false
     clearPillSelection()
@@ -339,7 +375,7 @@ const GlobalSearchBar = ({
     onChange(terms, value)
   }
 
-  const handleKeyDown = (e) => {
+  const handleKeyDown = (e: React.KeyboardEvent<HTMLInputElement>) => {
     if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'a') {
       selectAllPressedRef.current = true
       if (terms.length > 0) {
@@ -509,7 +545,7 @@ const GlobalSearchBar = ({
     }
   }
 
-  const removeTerm = (index) => {
+  const removeTerm = (index: number) => {
     clearPillSelection()
     const newTerms = [...terms.slice(0, index), ...terms.slice(index + 1)]
     onChange(newTerms, inputValue)
@@ -537,7 +573,7 @@ const GlobalSearchBar = ({
         focusInput()
       }}
       onInputFocusChange={scrollBarToInputOrTerms}
-      onInputClick={(e) => {
+      onInputClick={(e: React.MouseEvent) => {
         e.stopPropagation()
         clearPillSelection()
       }}

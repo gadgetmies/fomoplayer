@@ -2,8 +2,12 @@ import React, { Component } from 'react'
 import * as R from 'ramda'
 import { FontAwesomeIcon } from '@fortawesome/react-fontawesome'
 
-class ExternalLink extends Component {
-  constructor(props) {
+interface ExternalLinkProps extends React.AnchorHTMLAttributes<HTMLAnchorElement> {
+  showIcon?: boolean
+}
+
+class ExternalLink extends Component<ExternalLinkProps> {
+  constructor(props: ExternalLinkProps) {
     super(props)
   }
 

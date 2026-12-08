@@ -2,7 +2,11 @@ import React from 'react'
 import { FontAwesomeIcon } from '@fortawesome/react-fontawesome'
 import './CollapseHeader.css'
 
-const CollapseHeader = (props) => {
+interface CollapseHeaderProps {
+  children?: React.ReactNode
+}
+
+const CollapseHeader = (props: CollapseHeaderProps) => {
   const [collapsed, setCollapsed] = React.useState(false)
   return (
     <h4

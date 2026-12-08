@@ -5,6 +5,17 @@ import { FontAwesomeIcon } from '@fortawesome/react-fontawesome'
 import { NavLink } from 'react-router-dom'
 import React, { useState } from 'react'
 import { cartNameMatches } from './cartNameMatches'
+import type { Cart } from 'fomoplayer_shared/types'
+
+interface CartSelectorDropDownButtonProps {
+  carts: Pick<Cart, 'id' | 'name' | 'isDefault'>[]
+  selectedCartId?: number | string | null
+  onSelectCart: (cartId: string) => void
+  onCreateCartClick: (name: string) => Promise<{ id?: number | null } | null | undefined>
+  disabled?: boolean
+  buttonClassName?: string
+  popupClassName?: string
+}
 
 export const CartSelectorDropDownButton = ({
   carts,
@@ -14,7 +25,7 @@ export const CartSelectorDropDownButton = ({
   disabled,
   buttonClassName,
   popupClassName,
-}) => {
+}: CartSelectorDropDownButtonProps) => {
   const [cartFilter, setCartFilter] = useState('')
   const [newCartName, setNewCartName] = useState('')
   const [open, setOpen] = useState(false)
@@ -22,7 +33,7 @@ export const CartSelectorDropDownButton = ({
   const selectedCart = selectedCartId ? carts.find(({ id }) => String(id) === String(selectedCartId)) : undefined
   const label = selectedCart ? selectedCart.name : 'Default cart'
 
-  const selectCart = (cartId) => {
+  const selectCart = (cartId: string) => {
     onSelectCart(cartId)
     setOpen(false)
   }
@@ -45,7 +56,11 @@ export const CartSelectorDropDownButton = ({
           placeholder={'Search'}
           styles={'large dark'}
           value={cartFilter}
-          onChange={(e) => setCartFilter(e.target.value)}
+          onChange={(e: React.ChangeEvent<HTMLInputElement>) => setCartFilter(e.target.value)}
+          // SearchBar is still JavaScript, so its inferred props are all required; passed as undefined until it is typed.
+          loading={undefined}
+          disabled={undefined}
+          className={undefined}
           onClearSearch={() => setCartFilter('')}
         />
       </div>

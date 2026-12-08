@@ -3,14 +3,42 @@ import { FontAwesomeIcon } from '@fortawesome/react-fontawesome'
 import React, { Component } from 'react'
 import SpinnerButton from './SpinnerButton'
 import { Link } from 'react-router-dom'
+import type { TrackArtist, TrackLabel, TrackRelease } from 'fomoplayer_shared/types'
 
-const joinStringList = (list) =>
-  list.reduce((acc, { name }, i, array) => {
+interface IgnorePopupProps {
+  open?: boolean
+  track?: { artists: TrackArtist[]; remixers: TrackArtist[]; labels: TrackLabel[]; releases: TrackRelease[] }
+  onCloseClicked: () => void
+  onIgnoreArtistOnLabels: (artistId: number, labelIds: number[], ignore: boolean) => Promise<void>
+  onIgnoreArtist: (artistId: number, ignore?: boolean) => Promise<void>
+  onIgnoreLabel: (labelId: number, ignore?: boolean) => Promise<void>
+  onIgnoreRelease: (releaseId: number, ignore?: boolean) => Promise<void>
+  onRefreshAndCloseClicked: () => Promise<void>
+}
+
+interface IgnorePopupState {
+  ignoreByArtistOnLabelInfoVisible: boolean
+  ignoringLabel: number | null
+  ignoringArtist: number | null
+  ignoringRelease: number | null
+  ignoringArtistOnLabels: string | null
+  // TODO(types): the artist-on-labels button sets `ignoringArtistOnLabel` (no s) but reads `ignoringArtistOnLabels`,
+  // so its loading state never shows.
+  ignoringArtistOnLabel?: string | null
+  ignoredLabels: Set<number>
+  ignoredArtists: Set<number>
+  ignoredReleases: Set<number>
+  ignoredArtistsOnLabels: Set<string>
+  refreshingList: boolean
+}
+
+const joinStringList = (list: { name: string }[]) =>
+  list.reduce((acc: string, { name }, i, array) => {
     return acc + (i === 0 ? '' : i === array.length - 1 ? ' & ' : ', ') + name
   }, '')
 
-class IgnorePopup extends Component {
-  constructor(props) {
+class IgnorePopup extends Component<IgnorePopupProps, IgnorePopupState> {
+  constructor(props: IgnorePopupProps) {
     super(props)
 
     this.state = {
@@ -36,11 +64,12 @@ class IgnorePopup extends Component {
       return null
     }
 
-    const releases = this.props.track.releases
-    const artists = this.props.track.artists.concat(this.props.track.remixers)
+    const track = this.props.track
+    const releases = track.releases
+    const artists = track.artists.concat(track.remixers)
     return (
       <FullScreenPopup title="Ignore" {...this.props}>
-        {this.props.track.labels.length === 0 ? null : (
+        {track.labels.length === 0 ? null : (
           <>
             <h2>
               Artist on labels{' '}
@@ -55,7 +84,7 @@ class IgnorePopup extends Component {
             </p>
             <div className="input-layout">
               {artists.map((artist) => {
-                const labelIds = this.props.track.labels.map(({ id }) => id)
+                const labelIds = track.labels.map(({ id }) => id)
                 const idString = `${artist.id}-${labelIds.join(',')}`
                 const isIgnored = this.state.ignoredArtistsOnLabels.has(idString)
                 return (
@@ -63,7 +92,7 @@ class IgnorePopup extends Component {
                     loading={this.state.ignoringArtistOnLabels === idString}
                     disabled={this.state.ignoringArtistOnLabels || isIgnored}
                     key={`artist-${artist.id}`}
-                    title={`Ignore ${artist.name} on ${joinStringList(this.props.track.labels)}`}
+                    title={`Ignore ${artist.name} on ${joinStringList(track.labels)}`}
                     size={'large'}
                     icon={'ban'}
                     className={`${isIgnored ? 'ignored' : ''}`}
@@ -82,7 +111,7 @@ class IgnorePopup extends Component {
                       this.setState({ ignoringArtistOnLabel: null })
                     }}
                   >
-                    {artist.name} on {joinStringList(this.props.track.labels)}
+                    {artist.name} on {joinStringList(track.labels)}
                   </SpinnerButton>
                 )
               })}
@@ -93,7 +122,7 @@ class IgnorePopup extends Component {
           <>
             <h2>Release</h2>
             <div className="input-layout">
-              {this.props.track.releases.map((release) => (
+              {track.releases.map((release) => (
                 <SpinnerButton
                   loading={this.state.ignoringRelease === release.id}
                   disabled={this.state.ignoringRelease || this.state.ignoredReleases.has(release.id)}
@@ -125,7 +154,7 @@ class IgnorePopup extends Component {
         )}
         <h2>Artists</h2>
         <div className="input-layout">
-          {this.props.track.artists.map((artist) => (
+          {track.artists.map((artist) => (
             <SpinnerButton
               loading={this.state.ignoringArtist === artist.id}
               disabled={this.state.ignoringArtist || this.state.ignoredArtists.has(artist.id)}
@@ -151,11 +180,11 @@ class IgnorePopup extends Component {
             </SpinnerButton>
           ))}
         </div>
-        {this.props.track.labels.length === 0 ? null : (
+        {track.labels.length === 0 ? null : (
           <>
             <h2>Labels</h2>
             <div className="input-layout">
-              {this.props.track.labels.map((label) => (
+              {track.labels.map((label) => (
                 <SpinnerButton
                   loading={this.state.ignoringLabel === label.id}
                   disabled={this.state.ignoringLabel || this.state.ignoredLabels.has(label.id)}

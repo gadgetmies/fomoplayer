@@ -1,12 +1,18 @@
 import './UndoNotice.css'
 import './ErrorNotice.css'
 import React, { useEffect, useRef } from 'react'
+import type { ErrorNotice as ErrorNoticeState } from './frontErrors'
 
 export const ERROR_NOTICE_SECONDS = 15
 
 // The band below the top bar that reports an error the page recovered from. It goes away by itself after a while or
 // when closed; it offers Reload page only when the page could not recover by itself.
-const ErrorNotice = ({ notice, onDismiss }) => {
+interface ErrorNoticeProps {
+  notice: ErrorNoticeState | null | undefined
+  onDismiss: (id: number) => void
+}
+
+const ErrorNotice = ({ notice, onDismiss }: ErrorNoticeProps) => {
   const dismiss = useRef(onDismiss)
   dismiss.current = onDismiss
   useEffect(() => {
