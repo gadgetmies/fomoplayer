@@ -98,7 +98,7 @@ export interface TrackDetails {
 /**
  * A track as the search (GET /api/tracks?q=), the cart tracks (GET /api/me/carts/:id) and the notification event
  * endpoints return it: `track_details` row plus `id`, `heard` and `carts` (`searchForTracks` in
- * back/routes/shared/db/search.js, `queryCartDetails` in back/routes/shared/db/cart.js).
+ * back/routes/shared/db/search.ts, `queryCartDetails` in back/routes/shared/db/cart.ts).
  */
 export interface Track extends TrackDetails {
   id: number

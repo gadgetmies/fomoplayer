@@ -1,7 +1,7 @@
 """Match users' audio samples against previews in the local fingerprint
 database, and upload the matches to production.
 
-A Python twin of packages/back/routes/shared/db/fingerprint-matching.js (the
+A Python twin of packages/back/routes/shared/db/fingerprint-matching.ts (the
 tempo-aware two-stage Panako matcher): both must reproduce
 packages/back/test/fixtures/sample-matching/matcher-parity.json.
 
