@@ -1,14 +1,15 @@
-'use strict'
+import type { Rule } from 'eslint'
 
-module.exports = {
+// ESTree nodes are walked structurally (the same checks as before the conversion), so they are typed as any.
+type AnyNode = any
+
+const migrationConsoleLogRule: Rule.RuleModule = {
   meta: {
     type: 'problem',
     docs: {
       description: 'Ensure console.log calls with "received data: " + data are guarded by isSilent check in migrations',
-      category: 'Best Practices',
       recommended: true,
     },
-    fixable: null,
     schema: [],
     messages: {
       missingGuard: 'console.log with "received data: " + data must be guarded by "if (db.log.isSilent !== true)" check',
@@ -16,7 +17,7 @@ module.exports = {
   },
 
   create(context) {
-    function isConsoleLogWithReceivedData(node) {
+    function isConsoleLogWithReceivedData(node: AnyNode): boolean {
       if (
         node.type !== 'CallExpression' ||
         node.callee.type !== 'MemberExpression' ||
@@ -62,7 +63,7 @@ module.exports = {
       return false
     }
 
-    function isGuardedByIsSilentCheck(node) {
+    function isGuardedByIsSilentCheck(node: AnyNode): boolean {
       let current = node
       while (current && current.parent) {
         const parent = current.parent
@@ -89,7 +90,7 @@ module.exports = {
             }
           }
         }
-        
+
         if (parent.type === 'Program') {
           break
         }
@@ -99,7 +100,7 @@ module.exports = {
       return false
     }
 
-    function isNodeInConsequent(node, block) {
+    function isNodeInConsequent(node: AnyNode, block: AnyNode): boolean {
       if (block.type !== 'BlockStatement') {
         return false
       }
@@ -117,7 +118,7 @@ module.exports = {
     }
 
     return {
-      CallExpression(node) {
+      CallExpression(node: AnyNode) {
         if (isConsoleLogWithReceivedData(node)) {
           if (!isGuardedByIsSilentCheck(node)) {
             context.report({
@@ -131,3 +132,4 @@ module.exports = {
   },
 }
 
+export = migrationConsoleLogRule
