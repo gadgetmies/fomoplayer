@@ -1,10 +1,12 @@
 'use strict'
 
-// Sentry initialisation for the backend. Loaded at the very top of index.js
+// Sentry initialisation for the backend. Loaded at the very top of index.ts
 // before any code that could throw, so unhandled errors during bootstrap are
 // captured.
 
-let Sentry
+import type express = require('express')
+
+let Sentry: typeof import('@sentry/node') | null
 try {
   Sentry = require('@sentry/node')
 } catch (e) {
@@ -29,7 +31,8 @@ const init = () => {
   const dsn = process.env.SENTRY_DSN
   if (!dsn) return { enabled: false, reason: 'no_dsn' }
 
-  Sentry.init({
+  // TODO(types): `profilesSampleRate` is not a known NodeOptions property in this SDK version; kept unchanged.
+  const options = {
     dsn,
     environment: process.env.SENTRY_ENVIRONMENT || process.env.NODE_ENV || 'development',
     release: resolveRelease(),
@@ -37,23 +40,25 @@ const init = () => {
     tracesSampleRate: 0,
     profilesSampleRate: 0,
     sendDefaultPii: false,
-    integrations: (defaults) => defaults.filter((i) => i.name !== 'Http' && i.name !== 'NodeFetch'),
-  })
+    integrations: (defaults: { name: string }[]) =>
+      defaults.filter((i) => i.name !== 'Http' && i.name !== 'NodeFetch'),
+  }
+  Sentry.init(options)
 
   Sentry.setTag('runtime', RUNTIME_TAG)
 
   return { enabled: true }
 }
 
-const setupExpressErrorHandler = (app) => {
+const setupExpressErrorHandler = (app: express.Application) => {
   if (!Sentry || typeof Sentry.setupExpressErrorHandler !== 'function') return
   Sentry.setupExpressErrorHandler(app)
 }
 
-const captureException = (error, context) => {
+const captureException = (error: unknown, context?: Record<string, unknown>) => {
   if (!Sentry) return
   if (context) {
-    Sentry.withScope((scope) => {
+    Sentry.withScope((scope: { setExtra: (key: string, value: unknown) => void }) => {
       Object.entries(context).forEach(([key, value]) => scope.setExtra(key, value))
       Sentry.captureException(error)
     })
@@ -62,4 +67,4 @@ const captureException = (error, context) => {
   }
 }
 
-module.exports = { init, setupExpressErrorHandler, captureException, RUNTIME_TAG }
+export { init, setupExpressErrorHandler, captureException, RUNTIME_TAG }

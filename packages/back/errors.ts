@@ -1,5 +1,7 @@
 class AccessDeniedError extends Error {
-  constructor(...params) {
+  status: number
+
+  constructor(...params: ConstructorParameters<typeof Error>) {
     // Pass remaining arguments (including vendor specific ones) to parent constructor
     super(...params)
 
@@ -12,4 +14,4 @@ class AccessDeniedError extends Error {
   }
 }
 
-module.exports = { AccessDeniedError }
+export { AccessDeniedError }

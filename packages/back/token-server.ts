@@ -1,10 +1,16 @@
+import type { JWTPayload, CryptoKey, KeyObject } from 'jose'
+
+type Jose = typeof import('jose')
+type RemoteJwks = ReturnType<Jose['createRemoteJWKSet']>
+type SigningKey = CryptoKey | KeyObject | Uint8Array | RemoteJwks
+
 const googleOidcIssuers = ['accounts.google.com', 'https://accounts.google.com']
 
-let joseModulePromise
-let googleJwks
-const internalRemoteJwks = new Map()
-const internalPrivateKeyCache = new Map()
-const internalPublicKeyCache = new Map()
+let joseModulePromise: Promise<Jose> | undefined
+let googleJwks: RemoteJwks | undefined
+const internalRemoteJwks = new Map<string, RemoteJwks>()
+const internalPrivateKeyCache = new Map<string, CryptoKey | KeyObject>()
+const internalPublicKeyCache = new Map<string, CryptoKey | KeyObject>()
 
 const getJose = async () => {
   if (!joseModulePromise) {
@@ -21,33 +27,33 @@ const getGoogleJwks = async () => {
   return googleJwks
 }
 
-const getSecret = (secret) => new TextEncoder().encode(secret)
+const getSecret = (secret: string) => new TextEncoder().encode(secret)
 
-const getInternalRemoteJwks = async (jwksUrl) => {
+const getInternalRemoteJwks = async (jwksUrl: string) => {
   if (!internalRemoteJwks.has(jwksUrl)) {
     const { createRemoteJWKSet } = await getJose()
     internalRemoteJwks.set(jwksUrl, createRemoteJWKSet(new URL(jwksUrl)))
   }
-  return internalRemoteJwks.get(jwksUrl)
+  return internalRemoteJwks.get(jwksUrl) as RemoteJwks
 }
 
-const getInternalPrivateKey = async (privateKey) => {
+const getInternalPrivateKey = async (privateKey: string) => {
   if (!internalPrivateKeyCache.has(privateKey)) {
     const { importPKCS8 } = await getJose()
     internalPrivateKeyCache.set(privateKey, await importPKCS8(privateKey, 'RS256'))
   }
-  return internalPrivateKeyCache.get(privateKey)
+  return internalPrivateKeyCache.get(privateKey) as CryptoKey | KeyObject
 }
 
-const getInternalPublicKey = async (publicKey) => {
+const getInternalPublicKey = async (publicKey: string) => {
   if (!internalPublicKeyCache.has(publicKey)) {
     const { importSPKI } = await getJose()
     internalPublicKeyCache.set(publicKey, await importSPKI(publicKey, 'RS256'))
   }
-  return internalPublicKeyCache.get(publicKey)
+  return internalPublicKeyCache.get(publicKey) as CryptoKey | KeyObject
 }
 
-module.exports.issueInternalToken = async ({
+export const issueInternalToken = async ({
   secret,
   privateKey,
   keyId,
@@ -56,6 +62,15 @@ module.exports.issueInternalToken = async ({
   subject,
   expiresInSeconds,
   payload = {},
+}: {
+  secret?: string
+  privateKey?: string
+  keyId?: string
+  issuer: string
+  audience: string
+  subject: string
+  expiresInSeconds: number
+  payload?: JWTPayload
 }) => {
   const { SignJWT } = await getJose()
   const now = Math.floor(Date.now() / 1000)
@@ -79,10 +94,24 @@ module.exports.issueInternalToken = async ({
   return await signedToken.sign(getSecret(secret))
 }
 
-module.exports.verifyInternalToken = async ({ token, secret, publicKey, jwksUrl, issuer, audience }) => {
+export const verifyInternalToken = async ({
+  token,
+  secret,
+  publicKey,
+  jwksUrl,
+  issuer,
+  audience,
+}: {
+  token: string
+  secret?: string
+  publicKey?: string
+  jwksUrl?: string
+  issuer?: string
+  audience?: string
+}) => {
   const { jwtVerify } = await getJose()
-  let key
-  let algorithms
+  let key: SigningKey
+  let algorithms: string[]
   if (secret) {
     key = getSecret(secret)
     algorithms = ['HS256']
@@ -96,11 +125,11 @@ module.exports.verifyInternalToken = async ({ token, secret, publicKey, jwksUrl,
     throw new Error('Internal token verification key is not configured')
   }
 
-  const { payload } = await jwtVerify(token, key, { issuer, audience, algorithms })
+  const { payload } = await jwtVerify(token, key as Parameters<Jose['jwtVerify']>[1], { issuer, audience, algorithms })
   return payload
 }
 
-module.exports.verifyGoogleIdToken = async ({ id_token, googleClientId }) => {
+export const verifyGoogleIdToken = async ({ id_token, googleClientId }: { id_token: string; googleClientId?: string }) => {
   const { jwtVerify } = await getJose()
   const { payload } = await jwtVerify(id_token, await getGoogleJwks(), {
     issuer: googleOidcIssuers,
@@ -109,7 +138,7 @@ module.exports.verifyGoogleIdToken = async ({ id_token, googleClientId }) => {
   return payload
 }
 
-module.exports.getInternalPublicJwk = async ({ publicKey, keyId }) => {
+export const getInternalPublicJwk = async ({ publicKey, keyId }: { publicKey?: string; keyId?: string }) => {
   if (!publicKey) {
     return undefined
   }

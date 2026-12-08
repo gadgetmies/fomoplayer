@@ -1,22 +1,23 @@
 'use strict'
 
-const config = require('./config.js')
-const passport = require('passport')
-const account = require('./db/account.js')
-const LocalStrategy = require('passport-local').Strategy
-const OpenIDStrategy = require('passport-openidconnect').Strategy
-const logger = require('fomoplayer_shared').logger(__filename)
+import config = require('./config')
+import passport = require('passport')
+import account = require('./db/account')
+import { Strategy as LocalStrategy } from 'passport-local'
+import { Strategy as OpenIDStrategy } from 'passport-openidconnect'
+import shared = require('fomoplayer_shared')
+const logger = shared.logger(__filename)
 
-const pgrm = require('fomoplayer_shared').db.pg
-const sql = require('sql-template-strings')
-const { queryAccountCount } = require('./routes/db')
-const { deleteInviteCode } = require('./db/account')
-const { isGoogleSubAllowed } = require('./routes/shared/auth-flow')
-const { StatelessStateStore } = require('./routes/shared/oidc-state-store')
+const pgrm = shared.db.pg
+import sql from 'sql-template-strings'
+import { queryAccountCount } from './routes/db'
+import { deleteInviteCode } from './db/account'
+import { isGoogleSubAllowed } from './routes/shared/auth-flow'
+import { StatelessStateStore } from './routes/shared/oidc-state-store'
 
-module.exports = function passportSetup() {
+export = function passportSetup() {
   if (process.env.NODE_ENV !== 'production') {
-    const checkCredentials = async (username, password, done) => {
+    const checkCredentials = async (username: string, password: string, done: (...args: any[]) => unknown) => {
       const result = await account.authenticate(username, password)
       if (result) {
         return done(null, result)
@@ -37,14 +38,14 @@ module.exports = function passportSetup() {
     passport.use(new OpenIDStrategy(
       {
         issuer: googleOpenIDIssuer,
-        clientID: config.googleClientId,
-        clientSecret: config.googleClientSecret,
+        clientID: config.googleClientId as string,
+        clientSecret: config.googleClientSecret as string,
         authorizationURL: 'https://accounts.google.com/o/oauth2/auth',
         tokenURL: 'https://www.googleapis.com/oauth2/v3/token',
         callbackURL: config.googleOidcApiRedirect || `${config.authApiURL || config.apiURL}/auth/login/google/return`,
         passReqToCallback: true,
         store: new StatelessStateStore({
-          secret: config.sessionSecret,
+          secret: config.sessionSecret as string,
           issuer: stateStoreIssuer,
         }),
       },
@@ -70,10 +71,10 @@ module.exports = function passportSetup() {
             return done(null, false, { message: 'Account not allowed in preview environment' })
           }
 
-          const inviteCode = req.session?.inviteCode
+          const inviteCode = (req.session as { inviteCode?: string } | undefined)?.inviteCode
           const accountCount = await queryAccountCount()
           const signUpAvailable = accountCount <= config.maxAccountCount
-          let user = await account.findByIdentifier(normalizedIssuer, profile.id)
+          let user: { id: number } | undefined = await account.findByIdentifier(normalizedIssuer, profile.id)
 
           if (!user) {
             if (!signUpAvailable) {
@@ -109,14 +110,14 @@ UPDATE meta_account SET meta_account_last_login = NOW() WHERE meta_account_user_
             )
           } catch (e) {
             logger.error('Failed to update last login timestamp after OIDC login', {
-              errorMessage: e?.message ?? String(e),
-              stack: e?.stack,
+              errorMessage: (e as Error | undefined)?.message ?? String(e),
+              stack: (e as Error | undefined)?.stack,
             })
           }
         } catch (e) {
           logger.error('Creating or fetching user for OIDC failed', {
-            errorMessage: e?.message ?? String(e),
-            stack: e?.stack,
+            errorMessage: (e as Error | undefined)?.message ?? String(e),
+            stack: (e as Error | undefined)?.stack,
           })
           done(e)
         }
@@ -125,9 +126,9 @@ UPDATE meta_account SET meta_account_last_login = NOW() WHERE meta_account_user_
   }
 
 
-  const CustomStrategy = require('passport-custom').Strategy
-  const { findApiKeyByRaw, touchApiKey } = require('./db/api-key')
-  const { apiKeyRateLimiter } = require('./routes/shared/api-key-rate-limiter')
+  const { Strategy: CustomStrategy }: typeof import('passport-custom') = require('passport-custom')
+  const { findApiKeyByRaw, touchApiKey }: typeof import('./db/api-key') = require('./db/api-key')
+  const { apiKeyRateLimiter }: typeof import('./routes/shared/api-key-rate-limiter') = require('./routes/shared/api-key-rate-limiter')
 
   passport.use('api-key', new CustomStrategy(async (req, done) => {
     try {
@@ -142,11 +143,11 @@ UPDATE meta_account SET meta_account_last_login = NOW() WHERE meta_account_user_
       })
       if (!rl.allowed) return done(null, false, { rateLimited: true, ...rl })
       touchApiKey(keyRecord.api_key_id).catch(() => {})
-      let user
+      let user: Awaited<ReturnType<typeof account.findByUserId>> | undefined
       try {
         user = await account.findByUserId(keyRecord.meta_account_user_id)
       } catch (e) {
-        if (e.message && e.message.includes('User not found')) return done(null, false)
+        if ((e as Error).message && (e as Error).message.includes('User not found')) return done(null, false)
         throw e
       }
       return done(null, user ?? false)
@@ -156,7 +157,7 @@ UPDATE meta_account SET meta_account_last_login = NOW() WHERE meta_account_user_
   }))
 
   if (config.internalAuthHandoffJwksUrl && config.internalAuthHandoffIssuer) {
-    const { verifyInternalToken } = require('./token-server')
+    const { verifyInternalToken }: typeof import('./token-server') = require('./token-server')
     passport.use(
       'jwt-internal',
       new CustomStrategy(async (req, done) => {
@@ -166,7 +167,7 @@ UPDATE meta_account SET meta_account_last_login = NOW() WHERE meta_account_user_
           const token = authHeader.slice('Bearer '.length).trim()
           if (!token || token.startsWith('fp_')) return done(null, false)
 
-          let payload
+          let payload: Awaited<ReturnType<typeof verifyInternalToken>>
           try {
             payload = await verifyInternalToken({
               token,
@@ -176,7 +177,7 @@ UPDATE meta_account SET meta_account_last_login = NOW() WHERE meta_account_user_
               audience: config.internalAuthApiAudience,
             })
           } catch (e) {
-            return done(null, false, { message: e?.message ?? 'Invalid internal token' })
+            return done(null, false, { message: (e as Error | undefined)?.message ?? 'Invalid internal token' })
           }
 
           const subject = payload?.sub
@@ -186,11 +187,11 @@ UPDATE meta_account SET meta_account_last_login = NOW() WHERE meta_account_user_
           const userId = Number(subject)
           if (!Number.isInteger(userId)) return done(null, false, { message: 'Internal token sub is not numeric' })
 
-          let user
+          let user: Awaited<ReturnType<typeof account.findByUserId>> | undefined
           try {
             user = await account.findByUserId(userId)
           } catch (e) {
-            if (e.message && e.message.includes('User not found')) return done(null, false)
+            if ((e as Error).message && (e as Error).message.includes('User not found')) return done(null, false)
             throw e
           }
           return done(null, user ?? false)
@@ -204,14 +205,14 @@ UPDATE meta_account SET meta_account_last_login = NOW() WHERE meta_account_user_
 
   passport.serializeUser(async (userToSerialize, done) => {
     try {
-      return done(null, userToSerialize.id)
+      return done(null, (userToSerialize as { id: number }).id)
     } catch (e) {
       done(e)
     }
   })
   passport.deserializeUser(async (id, done) => {
     try {
-      done(null, await account.findByUserId(id))
+      done(null, await account.findByUserId(id as number))
     } catch (e) {
       done(e)
     }

@@ -1,11 +1,14 @@
 const nodeEnv = process.env.NODE_ENV || 'development'
 process.env.NODE_ENV = nodeEnv
-require('dotenv').config({ path: `.env.${nodeEnv}`, quiet: true })
+import dotenv = require('dotenv')
+dotenv.config({ path: `.env.${nodeEnv}`, quiet: true })
 
-const resolveServiceURL = require('fomoplayer_shared').resolveServiceURL
-const sharedConfig = require('fomoplayer_shared/config')(nodeEnv).config
-const { parseOriginRegexes } = require('./cors-origin')
-const { validateAuthConfig } = require('./routes/shared/auth-config-validator')
+import shared = require('fomoplayer_shared')
+import createSharedConfig = require('fomoplayer_shared/config')
+const resolveServiceURL = shared.resolveServiceURL
+const sharedConfig = createSharedConfig(nodeEnv).config
+import { parseOriginRegexes } from './cors-origin'
+import { validateAuthConfig } from './routes/shared/auth-config-validator'
 
 const port = sharedConfig.API_PORT
 const frontendURL = resolveServiceURL(sharedConfig.FRONTEND_URL, sharedConfig.IP, sharedConfig.FRONTEND_PORT)
@@ -17,9 +20,9 @@ const allowedOriginRegexes = parseOriginRegexes(process.env.ALLOWED_ORIGIN_REGEX
 const isPreviewEnv = process.env.PREVIEW_ENV === 'true'
 const allowedPreviewOriginRegexes = isPreviewEnv ? parseOriginRegexes(process.env.ALLOWED_PREVIEW_ORIGIN_REGEX) : []
 
-const safeOrigin = (url) => {
+const safeOrigin = (url: string | undefined) => {
   try {
-    return new URL(url).origin
+    return new URL(url as string).origin
   } catch {
     return null
   }
@@ -67,7 +70,7 @@ const extensionOauthAllowedRedirectPatterns = (
   .filter((pattern) => pattern.length > 0)
   .map((pattern) => new RegExp(pattern))
 
-const parseEnvInt = (raw, name) => {
+const parseEnvInt = (raw: string | undefined, name: string) => {
   if (raw === undefined || raw === '') return undefined
   const value = Number(raw)
   if (!Number.isInteger(value)) {
@@ -95,7 +98,7 @@ const trackMaxAgeDays = (() => {
   return value
 })()
 
-const decodePem = (value) => (typeof value === 'string' ? value.replace(/\\n/g, '\n') : undefined)
+const decodePem = (value: string | undefined) => (typeof value === 'string' ? value.replace(/\\n/g, '\n') : undefined)
 const internalAuthHandoffPrivateKey = decodePem(process.env.INTERNAL_AUTH_HANDOFF_PRIVATE_KEY) || undefined
 const internalAuthHandoffPublicKey = decodePem(process.env.INTERNAL_AUTH_HANDOFF_PUBLIC_KEY) || undefined
 const internalAuthHandoffKeyId = process.env.INTERNAL_AUTH_HANDOFF_KEY_ID || undefined
@@ -103,7 +106,7 @@ const internalAuthHandoffIssuer = process.env.INTERNAL_AUTH_HANDOFF_ISSUER || un
 const internalAuthHandoffJwksUrl = process.env.INTERNAL_AUTH_HANDOFF_JWKS_URL || undefined
 const internalAuthApiAudience = process.env.INTERNAL_AUTH_API_AUDIENCE || undefined
 
-module.exports = {
+export = {
   // Extension and per-deployment origins (chrome-extension://, moz-extension://,
   // safari-web-extension://, preview-env hosts, etc.) come from the
   // ADDITIONAL_ORIGINS or ALLOWED_ORIGIN_REGEX env vars — see

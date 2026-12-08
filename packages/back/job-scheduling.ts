@@ -1,40 +1,35 @@
-const sql = require('sql-template-strings')
-const pg = require('fomoplayer_shared').db.pg
-const { scheduleJob } = require('node-schedule')
-const fetchBeatportWatches = require('./jobs/watches/fetch-beatport-watches')
-const fetchSpotifyWatches = require('./jobs/watches/fetch-spotify-watches')
-const fetchBandcampWatches = require('./jobs/watches/fetch-bandcamp-watches')({
+import sql from 'sql-template-strings'
+import shared = require('fomoplayer_shared')
+const pg = shared.db.pg
+import { scheduleJob, type Job } from 'node-schedule'
+import fetchBeatportWatches = require('./jobs/watches/fetch-beatport-watches')
+import fetchSpotifyWatches = require('./jobs/watches/fetch-spotify-watches')
+import createFetchBandcampWatches = require('./jobs/watches/fetch-bandcamp-watches')
+const fetchBandcampWatches = createFetchBandcampWatches({
   batchSize: 20,
   refreshInterval: '6 hours',
 })
-const { sendNextEmailBatch, scheduleEmail } = require('./services/mailer')
-const { updateNotifications } = require('./jobs/notifications')
-const { notifySampleMatches } = require('./jobs/sample-match-notifications')
-const { updateTrackDetails } = require('./jobs/track_details')
-const {
-  updateDateReleasedScore,
-  updateDatePublishedScore,
-  updateDateAddedScore,
-  updatePurchasedScores,
-  updateArtistCollaborationScores,
-  updateArtistLabelTrackCounts,
-} = require('./jobs/scores')
-const { findMatchingTracks } = require('./jobs/find-matching-tracks')
-const { syncCarts } = require('./jobs/cart-sync')
-const beatportIntegrationTest = require('./jobs/integration/beatport')
-const bandcampIntegrationTest = require('./jobs/integration/bandcamp')
-const checkBeatportGenres = require('./jobs/check-beatport-genres')
-const logger = require('fomoplayer_shared').logger(__filename)
-const radiator = require('./jobs/radiator/radiator')
-const { removeOldSources } = require('./jobs/remove-old-sources')
-const { sendInvites } = require('./jobs/send-invites')
-const refetchBandcampLabelArtists = require('./jobs/refetch-bandcamp-label-artists')
-const detectBandcampArtistNameMismatches = require('./jobs/detect-bandcamp-artist-name-mismatches')
-const detectArtistSplitCandidates = require('./jobs/detect-artist-split-candidates')
-const { findDuplicates } = require('./jobs/find-duplicates')
-const { renderSampleWaveforms } = require('./jobs/render-sample-waveforms')
-const { embedNotificationAudioSamples } = require('./jobs/sample-embeddings')
-const { prefetchPreviewAudio } = require('./jobs/prefetch-preview-audio')
+import { sendNextEmailBatch, scheduleEmail } from './services/mailer'
+import { updateNotifications } from './jobs/notifications'
+import { notifySampleMatches } from './jobs/sample-match-notifications'
+import { updateTrackDetails } from './jobs/track_details'
+import { updateDateReleasedScore, updateDatePublishedScore, updateDateAddedScore, updatePurchasedScores, updateArtistCollaborationScores, updateArtistLabelTrackCounts } from './jobs/scores'
+import { findMatchingTracks } from './jobs/find-matching-tracks'
+import { syncCarts } from './jobs/cart-sync'
+import beatportIntegrationTest = require('./jobs/integration/beatport')
+import bandcampIntegrationTest = require('./jobs/integration/bandcamp')
+import checkBeatportGenres = require('./jobs/check-beatport-genres')
+const logger = shared.logger(__filename)
+import radiator = require('./jobs/radiator/radiator')
+import { removeOldSources } from './jobs/remove-old-sources'
+import { sendInvites } from './jobs/send-invites'
+import refetchBandcampLabelArtists = require('./jobs/refetch-bandcamp-label-artists')
+import detectBandcampArtistNameMismatches = require('./jobs/detect-bandcamp-artist-name-mismatches')
+import detectArtistSplitCandidates = require('./jobs/detect-artist-split-candidates')
+import { findDuplicates } from './jobs/find-duplicates'
+import { renderSampleWaveforms } from './jobs/render-sample-waveforms'
+import { embedNotificationAudioSamples } from './jobs/sample-embeddings'
+import { prefetchPreviewAudio } from './jobs/prefetch-preview-audio'
 
 const init = async () => {
   await pg.queryAsync(
@@ -52,12 +47,25 @@ WHERE job_run_ended IS NULL
   await jobs.updateJobs()
 }
 
-let scheduled = {}
+interface ScheduledJob {
+  task: Job
+  enabled: boolean
+  schedule: string
+}
 
-const runJob = async (jobName) => {
+interface JobResult {
+  success: boolean
+  result?: unknown
+}
+
+type JobFn = (jobRun: { id: number; name: string }) => Promise<JobResult>
+
+let scheduled: Record<string, ScheduledJob> = {}
+
+const runJob = async (jobName: string) => {
   logger.info(`Running job ${jobName}`)
 
-  const [{ running }] = await pg.queryRowsAsync(
+  const [{ running }] = await pg.queryRowsAsync<{ running: boolean }>(
     // language=PostgreSQL
     sql`SELECT EXISTS(SELECT 1
             FROM job_run
@@ -72,7 +80,7 @@ const runJob = async (jobName) => {
     return
   }
 
-  const [{ job_run_id }] = await pg.queryRowsAsync(
+  const [{ job_run_id }] = await pg.queryRowsAsync<{ job_run_id: number }>(
     // language=PostgreSQL
     sql`INSERT INTO job_run (job_id)
 SELECT job_id
@@ -81,15 +89,15 @@ WHERE job_name = ${jobName}
 RETURNING job_run_id`,
   )
 
-  let result
-  let success
+  let result: unknown
+  let success: boolean
   try {
     const res = await jobs[jobName]({ id: job_run_id, name: jobName })
     result = res.result
     success = res.success
   } catch (e) {
     success = false
-    result = { error: e.toString() }
+    result = { error: (e as Error).toString() }
     logger.error(`Job ${jobName} run failed (job_run_id: ${job_run_id}). Check job_run_result for details`)
   }
 
@@ -119,7 +127,7 @@ WHERE job_run_id = ${job_run_id}`,
           'admin',
         )
       } catch (e) {
-        logger.error(`Failed to queue failure notification email for ${jobName}: ${e.toString()}`)
+        logger.error(`Failed to queue failure notification email for ${jobName}: ${(e as Error).toString()}`)
       }
     } else {
       logger.warn(
@@ -131,7 +139,7 @@ WHERE job_run_id = ${job_run_id}`,
   logger.info(`Job ${jobName} run complete`)
 }
 
-const jobs = {
+const jobs: { updateJobs: () => Promise<{ success: boolean }> } & Record<string, JobFn> = {
   updateJobs: async () => {
     logger.info('Updating job schedules')
     await pg.queryAsync(
@@ -142,7 +150,7 @@ WHERE (job_run_started < NOW() - interval '10 days' AND job_run_success = TRUE)
    OR (job_run_started < NOW() - interval '20 days' AND job_run_success = FALSE)`,
     )
 
-    const jobSchedules = await pg.queryRowsAsync(sql`
+    const jobSchedules = await pg.queryRowsAsync<{ name: string; schedule: string | null; enabled: boolean }>(sql`
 SELECT job_name AS name, job_schedule AS schedule, job_enabled AS enabled FROM job NATURAL LEFT JOIN job_schedule
   `)
 
@@ -204,7 +212,8 @@ SELECT job_name AS name, job_schedule AS schedule, job_enabled AS enabled FROM j
   fetchBeatportWatches,
   fetchSpotifyWatches,
   fetchBandcampWatches,
-  sendNextEmailBatch,
+  // The scheduler passes the job run as the first argument, where sendNextEmailBatch expects its options.
+  sendNextEmailBatch: sendNextEmailBatch as unknown as JobFn,
   updateNotifications,
   notifySampleMatches,
   updateTrackDetails,
@@ -213,7 +222,8 @@ SELECT job_name AS name, job_schedule AS schedule, job_enabled AS enabled FROM j
   beatportIntegrationTest,
   bandcampIntegrationTest,
   checkBeatportGenres,
-  removeOldSources,
+  // TODO(types): removeOldSources returns the query result, not `{ success }`, so the run is stored without a success value.
+  removeOldSources: removeOldSources as unknown as JobFn,
   sendInvites,
   refetchBandcampLabelArtists,
   detectBandcampArtistNameMismatches,
@@ -233,10 +243,7 @@ const cancelAll = () => {
   }
 }
 
-module.exports = {
-  init,
-  runJob,
-  updateJobs: jobs.updateJobs,
-  getScheduled: () => scheduled,
-  cancelAll,
-}
+const updateJobs = jobs.updateJobs
+const getScheduled = () => scheduled
+
+export { init, runJob, updateJobs, getScheduled, cancelAll }

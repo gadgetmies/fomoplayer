@@ -1,7 +1,7 @@
-const normalizeOriginList = (origins = []) =>
+const normalizeOriginList = (origins: string[] = []) =>
   origins.filter(Boolean).map((origin) => origin.toLowerCase())
 
-const parseOriginRegexes = (value) =>
+const parseOriginRegexes = (value?: string) =>
   (value || '')
     .split(',')
     .map((entry) => entry.trim())
@@ -11,10 +11,16 @@ const parseOriginRegexes = (value) =>
       return new RegExp(`^(?:${stripped})$`)
     })
 
-const createCorsOriginValidator = ({ allowedOrigins = [], allowedOriginRegexes = [] }) => {
+const createCorsOriginValidator = ({
+  allowedOrigins = [],
+  allowedOriginRegexes = [],
+}: {
+  allowedOrigins?: string[]
+  allowedOriginRegexes?: RegExp[]
+}) => {
   const exactOrigins = new Set(normalizeOriginList(allowedOrigins))
 
-  return (origin, callback) => {
+  return (origin: string | undefined, callback: (err: Error | null, allow?: boolean) => void) => {
     if (!origin) {
       callback(null, true)
       return
@@ -30,7 +36,4 @@ const createCorsOriginValidator = ({ allowedOrigins = [], allowedOriginRegexes =
   }
 }
 
-module.exports = {
-  createCorsOriginValidator,
-  parseOriginRegexes,
-}
+export { createCorsOriginValidator, parseOriginRegexes }

@@ -1,9 +1,21 @@
-const pg = require('fomoplayer_shared').db.pg
-const sql = require('sql-template-strings')
+import shared = require('fomoplayer_shared')
+const pg = shared.db.pg
+import sql from 'sql-template-strings'
 
-module.exports.createOperation = async (name, userId, data, f) => {
-  const [{ meta_operation_uuid: uuid }] = await pg
-    .queryRowsAsync(
+interface OperationRow {
+  uuid: string
+  name: string
+  data: unknown
+  created: Date
+  finished: Date | null
+  error: boolean | null
+}
+
+export const createOperation = async (name: string, userId: number, data: unknown, f: unknown) => {
+  // TODO(types): the awaited chain resolves to the result of the UPDATE query (not the inserted rows), so this
+  // destructuring would throw; `createOperation` is unused. Left unchanged.
+  const [{ meta_operation_uuid: uuid }] = (await pg
+    .queryRowsAsync<{ meta_operation_uuid: string }>(
       // language=PostgreSQL
       sql`
 INSERT INTO meta_operation (meta_operation_name, meta_account_user_id, meta_operation_data)
@@ -35,14 +47,14 @@ RETURNING meta_operation_uuid
     WHERE meta_operation_uuid = ${uuid}
     `,
       ),
-    )
+    )) as unknown as { meta_operation_uuid: string }[]
 
   return uuid
 }
 
-module.exports.getOperation = (userId, uuid) =>
+export const getOperation = (userId: number, uuid: string) =>
   pg
-    .queryRowsAsync(
+    .queryRowsAsync<OperationRow>(
       // language=PostgreSQL
       sql`
 SELECT
