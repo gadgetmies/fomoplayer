@@ -6,7 +6,7 @@ name: PR Demo (local)
 # cascade-test path:
 #
 #   ```demo-test
-#   test/browser/admin-radiator.js
+#   test/browser/admin-radiator-local.ts
 #   ```
 #
 # Because the test drives a local backend it can seed the database directly,
@@ -18,7 +18,7 @@ name: PR Demo (local)
 # as it was before the PR, in parallel:
 #
 #   ```demo-test-before
-#   test/browser/admin-tab-bar-local.js
+#   test/browser/admin-tab-bar-local.ts
 #   ```
 #
 #   after  — the ```demo-test``` file on the merge commit GitHub checks out for

@@ -41,11 +41,11 @@ to `packages/back/`:
 
 ````
 ```demo-test
-test/browser/<feature>-local.js
+test/browser/<feature>-local.ts
 ```
 
 ```demo-preview
-test/browser/<feature>-preview.js
+test/browser/<feature>-preview.ts
 ```
 ````
 
@@ -72,14 +72,14 @@ Factor a feature into three pieces:
    `seedViaDb()` fallback used *only* by the local test when UI/API seeding is
    impractical.
 3. **Two thin entry files** under `test/browser/`:
-   - `<feature>-local.js` → the `demo-test` target
-   - `<feature>-preview.js` → the `demo-preview` target
+   - `<feature>-local.ts` → the `demo-test` target
+   - `<feature>-preview.ts` → the `demo-preview` target
 
    They should be near-identical, differing on a single seeding call. Reuse the
    shared steps object verbatim.
 
 The canonical example already in the tree is the admin Radiator pair —
-`admin-radiator-local.js` and `admin-radiator-preview.js` are each ~25 lines and
+`admin-radiator-local.ts` and `admin-radiator-preview.ts` are each ~25 lines and
 differ only in `seedRadiatorPresets/runRadiatorJobs` `ViaDb` vs `ViaApi`; all
 steps live in `test/lib/admin-radiator-steps.ts` and all seeding in
 `test/lib/radiator-mock.ts`. Copy that shape.
@@ -146,7 +146,7 @@ Build on these so a test runs unchanged in both environments:
 - `teardownSharedContext` → pass as the suite `teardown` so the video flushes
   (Playwright only writes the `.webm` when the context closes).
 - `getMobileContext()` → touch-enabled Pixel-5 context reusing the session, for
-  swipe/mobile-only features (see `swipe-mark-heard.js`).
+  swipe/mobile-only features (see `swipe-mark-heard.ts`).
 - `dismissOnboarding(page)`, `waitForWithTimeoutMessage(op, message)` — always
   wrap `waitFor`/`waitForSelector` with a descriptive message; the demo videos
   and failures read far better for it.
@@ -184,7 +184,7 @@ test({
 })
 ```
 
-The `-local.js` file is the same, except it may swap `seedViaUi` for a
+The `-local.ts` file is the same, except it may swap `seedViaUi` for a
 `seedViaDb` fallback if (and only if) UI/API seeding isn't feasible there.
 
 ## Open the PR early so the videos are recorded early
@@ -209,9 +209,9 @@ current one.
 
 ## Demo tests are opt-in — they do NOT run in the default browser CI
 
-`<feature>-local.js` and `<feature>-preview.js` live in `test/browser/`, but the
+`<feature>-local.ts` and `<feature>-preview.ts` live in `test/browser/`, but the
 default browser run **skips them**. `test:browser` / `ci:test:browser` pass a
-`--regex` that excludes any basename ending in `-local.js` / `-preview.js`, so
+`--regex` that excludes any basename ending in `-local.ts` / `-preview.ts`, so
 the `node.js.yml` PR job runs only the ordinary browser tests. Demo tests
 execute only when specifically requested:
 
@@ -222,7 +222,7 @@ execute only when specifically requested:
 | `yarn ci:test:browser:all` | everything, no filter |
 | `yarn workspace fomoplayer_back ci:demo <dir> --regex <file>` | one named file (what the demo workflows use) |
 
-**The `-local.js` / `-preview.js` suffix is load-bearing.** It is the only thing
+**The `-local.ts` / `-preview.ts` suffix is load-bearing.** It is the only thing
 that marks a file as a demo test; a demo pair named anything else will run in
 the default PR job.
 
@@ -240,8 +240,8 @@ local check.
 # `--regex` (the demo exclusion), and a second `--regex` would be parsed as an
 # array rather than overriding it.
 NODE_ENV=ci yarn build                     # build front-end into packages/back/public first
-yarn workspace fomoplayer_back ci:demo ./test/browser --regex '<feature>-local\.js$'
-yarn workspace fomoplayer_back ci:demo ./test/browser --regex '<feature>-preview\.js$'
+yarn workspace fomoplayer_back ci:demo ./test/browser --regex '<feature>-local\.ts$'
+yarn workspace fomoplayer_back ci:demo ./test/browser --regex '<feature>-preview\.ts$'
 
 # Or run every demo pair at once:
 yarn ci:test:browser:demo
@@ -249,7 +249,7 @@ yarn ci:test:browser:demo
 # Record a demo locally (writes a .webm, applies slow-mo + overlay):
 cd packages/back
 VIDEO_DIR="$PWD/demo-output" PW_SLOWMO=600 \
-  yarn ci:demo test/browser --regex '<feature>-local\.js$'
+  yarn ci:demo test/browser --regex '<feature>-local\.ts$'
 
 ```
 
@@ -259,7 +259,7 @@ context never closed (use `teardownSharedContext` as the suite `teardown`).
 ## Checklist before opening the PR
 
 - [ ] Shared steps/assertions in `test/lib/<feature>-steps.ts`.
-- [ ] `<feature>-local.js` and `<feature>-preview.js` differ only in seeding.
+- [ ] `<feature>-local.ts` and `<feature>-preview.ts` differ only in seeding.
 - [ ] demo-preview seeds via UI/API only (no DB); demo-test reuses that, with
       `seedViaDb` only as a justified local fallback.
 - [ ] Both pass under `ci:test:browser:demo` and record a non-empty `.webm`.
@@ -267,7 +267,7 @@ context never closed (use `teardownSharedContext` as the suite `teardown`).
       pass against `master`, and a ` ```demo-test-before ` block naming the
       file (see `before-video.md`).
 - [ ] The PR is open (as a draft if need be) so the videos are being recorded.
-- [ ] Both files are named `<feature>-local.js` / `<feature>-preview.js` — the
+- [ ] Both files are named `<feature>-local.ts` / `<feature>-preview.ts` — the
       suffix is what keeps them out of the default PR job.
 - [ ] PR body contains both ` ```demo-test ` and ` ```demo-preview ` blocks
       naming the committed paths.
