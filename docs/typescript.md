@@ -3,8 +3,7 @@
 The packages are TypeScript, and new code is TypeScript. JavaScript stays only in
 the files listed under "Files that stay JavaScript"; CI fails when another
 JavaScript file appears in `packages/` (`.github/scripts/no-new-javascript.test.js`).
-`allowJs` stays on so the TypeScript files can import those JavaScript files
-(the `fomoplayer_shared` config and theme), which TypeScript types from their JSDoc.
+`allowJs` stays on for the JavaScript files that remain.
 
 ## How each package runs TypeScript
 
@@ -13,15 +12,15 @@ JavaScript file appears in `packages/` (`.github/scripts/no-new-javascript.test.
 | `back` | `tsx` (`node --import tsx`; the test scripts set `NODE_OPTIONS='--import tsx'`) | `yarn workspace fomoplayer_back typecheck` |
 | `cli` | `tsx` (`bin/fomoplayer.js` and `bin/mcp.js` register it) | `yarn workspace fomoplayer-cli typecheck` |
 | `shared` | whatever loads it (`tsx` in Node; see the exceptions below) | `yarn workspace fomoplayer_shared typecheck` |
-| `front` | `react-scripts` (the build fails on a type error) | `yarn workspace fomoplayer_front typecheck` |
+| `front` | Vite (esbuild/Oxc strips the types; `yarn build` runs `tsc -p .` first, so a type error fails the build) | `yarn workspace fomoplayer_front typecheck` |
 | `browser-extension` | Babel's TypeScript preset in webpack | `yarn workspace fomoplayer_browser_extension typecheck` |
 
 `yarn typecheck` at the root checks every package, and CI runs it.
 
 The production image installs with `NODE_ENV=production`, which skips
 `devDependencies`, and the web app's build type-checks every file in `src`
-(tests included). So `typescript` and every `@types/*` package the web app
-needs are in `packages/front` `dependencies`, next to `react-scripts`. Nothing is
+(tests included) with `tsc -p .` before Vite bundles. So `typescript` and every `@types/*` package the web app
+needs are in `packages/front` `dependencies`, next to `vite` and `@vitejs/plugin-react`. Nothing is
 compiled to an output directory: `tsc` only checks (`noEmit`).
 
 ## Converting a file
@@ -98,10 +97,18 @@ with its reason. In short:
 - `packages/back/migrations/**`: `db-migrate` loads them as `.js`.
 - Tool configuration and build scripts: `eslint.config.js`, `eslint-rules/**`,
   `webpack.config.js`, `packages/browser-extension/utils/**`,
-  `packages/front/src/setupProxy.js`, `.github/scripts/**`, `cli/bin/*.js`,
-  `packages/front/scripts/upload-sourcemaps.js`.
-- `packages/shared` files the web app's bundle imports (`theme.js`, `config.js`
-  and the `config.*.js` files it loads): Create React App does not compile
-  TypeScript outside `src`. They get `// @ts-check` and JSDoc types instead.
-  The same goes for `resolveServiceURL.js` and `get-frontend-port.js`, which the
-  front-end's dev server loads.
+  `.github/scripts/**`, `cli/bin/*.js`.
+
+The `packages/shared` files (`config.ts`, `config.*.ts`, `resolveServiceURL.ts`, `theme.ts`) used to be JavaScript
+because Create React App compiled TypeScript only inside `packages/front/src`. Vite compiles them like any other
+file, so they are TypeScript. Two things to know:
+
+- The CommonJS forms (`export = value`, `import x = require('y')`) keep `require('fomoplayer_shared/config')(env)`
+  working for the back end and the extension's webpack config, but Vite's compiler only knows ES modules.
+  `packages/front/vite.config.mts` has a small plugin that rewrites those two statements to their ES form for the
+  files directly in `packages/shared`, and the front `tsconfig.json` uses `"module": "preserve"` so `tsc` accepts them.
+- Those files read `process.env`; the same plugin makes the bundle read `import.meta.env` instead (so only
+  `REACT_APP_*` values exist there). Node callers (back end, extension build) need `tsx` to `require` them
+  (`node --import tsx`).
+
+The front-end's own scripts (`scripts/upload-sourcemaps.ts`) run with `node --import tsx`.

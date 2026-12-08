@@ -1,3 +1,4 @@
+import { vi } from 'vitest'
 import React from 'react'
 import { createRoot, type Root } from 'react-dom/client'
 import { act } from 'react-dom/test-utils'
@@ -28,10 +29,10 @@ afterEach(() => {
 
 const renderOpenPopupInRow = () => {
   const rowHandlers = {
-    onTouchStart: jest.fn(),
-    onTouchMove: jest.fn(),
-    onTouchEnd: jest.fn(),
-    onTouchCancel: jest.fn(),
+    onTouchStart: vi.fn(),
+    onTouchMove: vi.fn(),
+    onTouchEnd: vi.fn(),
+    onTouchCancel: vi.fn(),
   }
   act(() => {
     root.render(

@@ -1,3 +1,4 @@
+import { vi } from 'vitest'
 import App from './App'
 import { requestJSONwithCredentials } from './request-json-with-credentials'
 import { emptyCartReview } from './cartReview'
@@ -7,12 +8,12 @@ import { emptyCartReview } from './cartReview'
 // player read), and when the player asks for more of the cart. The App is used without rendering; the server
 // requests are the boundary.
 
-jest.mock('./request-json-with-credentials', () => ({
-  requestJSONwithCredentials: jest.fn(),
-  requestWithCredentials: jest.fn(),
+vi.mock('./request-json-with-credentials', () => ({
+  requestJSONwithCredentials: vi.fn(),
+  requestWithCredentials: vi.fn(),
 }))
 
-const mockedRequest = jest.mocked(requestJSONwithCredentials)
+const mockedRequest = vi.mocked(requestJSONwithCredentials)
 
 const shown = { id: 1, uuid: 'uuid-shown', name: 'On screen' }
 const other = { id: 2, uuid: 'uuid-other', name: 'Other' }

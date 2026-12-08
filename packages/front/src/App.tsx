@@ -2023,7 +2023,7 @@ class App extends Component<Record<string, never>, AppState> {
                           />
                         </div>
                         <br />
-                        {process.env.NODE_ENV !== 'production' && (
+                        {!import.meta.env.PROD && (
                           <p style={{ margin: '2rem' }}>
                             <form
                               onSubmit={(e) => {

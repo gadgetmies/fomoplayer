@@ -1,3 +1,4 @@
+import { vi, type Mock } from 'vitest'
 import React from 'react'
 import { createRoot, type Root } from 'react-dom/client'
 import { act } from 'react-dom/test-utils'
@@ -14,17 +15,17 @@ import { requestJSONwithCredentials } from './request-json-with-credentials'
 library.add(fas)
 ;(globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true
 
-jest.mock('./request-json-with-credentials', () => ({
-  requestJSONwithCredentials: jest.fn(),
-  requestWithCredentials: jest.fn(),
+vi.mock('./request-json-with-credentials', () => ({
+  requestJSONwithCredentials: vi.fn(),
+  requestWithCredentials: vi.fn(),
 }))
 
 let container: HTMLDivElement
 let root: Root
 
 beforeEach(() => {
-  jest.useFakeTimers()
-  jest.mocked(requestJSONwithCredentials).mockImplementation(async ({ path = '' }: { path?: string }) => {
+  vi.useFakeTimers()
+  vi.mocked(requestJSONwithCredentials).mockImplementation(async ({ path = '' }: { path?: string }) => {
     if (path === '/genres') return []
     if (path.startsWith('/artists/')) return { name: 'Noisia' }
     return []
@@ -37,10 +38,10 @@ beforeEach(() => {
 afterEach(() => {
   act(() => root.unmount())
   container.remove()
-  jest.useRealTimers()
+  vi.useRealTimers()
 })
 
-const renderTopBar = (props: Partial<React.ComponentProps<typeof TopBar>> & { onSearch: jest.Mock }) =>
+const renderTopBar = (props: Partial<React.ComponentProps<typeof TopBar>> & { onSearch: Mock }) =>
   act(() => {
     root.render(
       <MemoryRouter>
@@ -69,7 +70,7 @@ const renderTopBar = (props: Partial<React.ComponentProps<typeof TopBar>> & { on
 const settle = async () => {
   for (let i = 0; i < 5; i++) {
     await act(async () => {
-      jest.advanceTimersByTime(1500)
+      vi.advanceTimersByTime(1500)
       await Promise.resolve()
     })
   }
@@ -89,11 +90,11 @@ const pressEnter = () =>
     input()!.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true }))
   })
 
-const searchedQueries = (onSearch: jest.Mock) =>
-  onSearch.mock.calls.map(([terms]: [{ value: string }[]]) => terms.map(({ value }) => value).join(' '))
+const searchedQueries = (onSearch: Mock) =>
+  onSearch.mock.calls.map(([terms]: { value: string }[][]) => terms.map(({ value }) => value).join(' '))
 
 test('typing words and pressing Enter searches once', async () => {
-  const onSearch = jest.fn()
+  const onSearch = vi.fn()
   renderTopBar({ onSearch })
   type('noisia')
   pressEnter()
@@ -102,7 +103,7 @@ test('typing words and pressing Enter searches once', async () => {
 })
 
 test('a word finished with a space and then Enter searches once', async () => {
-  const onSearch = jest.fn()
+  const onSearch = vi.fn()
   renderTopBar({ onSearch })
   type('noisia ')
   pressEnter()
@@ -111,7 +112,7 @@ test('a word finished with a space and then Enter searches once', async () => {
 })
 
 test('the bar looking up the name of an artist in the shown search starts no new search', async () => {
-  const onSearch = jest.fn()
+  const onSearch = vi.fn()
   // An artist without a name, as in a link that has only the id: the bar asks for the name and fills it in.
   const artist = { type: 'artist', value: 'artist:7', id: 7 }
   renderTopBar({ onSearch, searchTerms: [artist], searchBarResetCount: 1, searchActive: true, listState: 'search' })

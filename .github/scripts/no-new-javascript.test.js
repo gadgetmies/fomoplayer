@@ -12,30 +12,16 @@ const root = path.resolve(__dirname, '../..')
 const ALLOWED = [
   // Database migrations are loaded by db-migrate, which does not run TypeScript.
   'packages/back/migrations/',
-  // Tool configuration and lint rules, loaded by ESLint, Babel, webpack and Create React App.
+  // Tool configuration and lint rules, loaded by ESLint and webpack.
   'packages/back/eslint.config.js',
   'packages/back/eslint-rules/',
-  'packages/front/babel.config.js',
-  'packages/front/babel-plugin-macros.config.js',
-  'packages/front/src/setupProxy.js',
   'packages/browser-extension/webpack.config.js',
   'packages/browser-extension/utils/',
-  // Build scripts run with plain node.
-  'packages/front/scripts/upload-sourcemaps.js',
   // The Safari app wrapper's page script, copied into the Xcode project as is.
   'packages/browser-extension/Fomo Player/',
   // npm bin entries: plain node shims that register tsx and load the TypeScript source.
   'packages/cli/bin/fomoplayer.js',
   'packages/cli/bin/mcp.js',
-  // Read by Create React App and the front-end dev server, which compile TypeScript only inside packages/front/src.
-  'packages/shared/config.js',
-  'packages/shared/config.ci.js',
-  'packages/shared/config.development.js',
-  'packages/shared/config.production.js',
-  'packages/shared/config.test.js',
-  'packages/shared/get-frontend-port.js',
-  'packages/shared/resolveServiceURL.js',
-  'packages/shared/theme.js',
 ]
 
 const isAllowed = (file) => ALLOWED.some((entry) => (entry.endsWith('/') ? file.startsWith(entry) : file === entry))

@@ -1,3 +1,4 @@
+import { vi } from 'vitest'
 import App from './App'
 import { requestWithCredentials } from './request-json-with-credentials'
 import { browserHistory } from './searchHistory'
@@ -6,9 +7,9 @@ import { browserHistory } from './searchHistory'
 // once, without adding history entries of their own. The App is used without rendering; the browser history (jsdom's,
 // through the history the router uses) and the track requests are the boundary.
 
-jest.mock('./request-json-with-credentials', () => ({
-  requestJSONwithCredentials: jest.fn(),
-  requestWithCredentials: jest.fn(),
+vi.mock('./request-json-with-credentials', () => ({
+  requestJSONwithCredentials: vi.fn(),
+  requestWithCredentials: vi.fn(),
 }))
 
 const tracksFor = (query: string | null) => [{ id: (query as string).length, title: `Result of ${query}` }]
@@ -21,7 +22,7 @@ let stopListening: () => void
 beforeEach(() => {
   browserHistory.replace('/tracks/new')
   requestedQueries = []
-  jest.mocked(requestWithCredentials).mockImplementation((async ({ path }: { path: string }) => {
+  vi.mocked(requestWithCredentials).mockImplementation((async ({ path }: { path: string }) => {
     const query = new URLSearchParams(path.split('?')[1]).get('q')
     requestedQueries.push(query)
     const tracks = tracksFor(query)
@@ -111,7 +112,7 @@ test('Back to the track list from a search empties the search bar', async () => 
 test('a slower earlier search finishing after Back does not replace the restored results', async () => {
   await app.search([text('dub')], {})
   let finishSlowSearch: () => void = () => {}
-  jest.mocked(requestWithCredentials).mockImplementationOnce(
+  vi.mocked(requestWithCredentials).mockImplementationOnce(
     () =>
       new Promise((resolve) => {
         finishSlowSearch = () =>

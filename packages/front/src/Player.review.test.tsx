@@ -1,3 +1,4 @@
+import { vi } from 'vitest'
 import Player, { type PlayerProps } from './Player'
 import { emptyCartReview, type ReviewState } from './cartReview'
 
@@ -46,10 +47,10 @@ const makePlayer = ({
     currentTrack,
     playingFrom: { source, tracks: cartTracks },
     cartReview,
-    onSetCurrentTrack: jest.fn(),
-    onDecideCartTrack: jest.fn(async (trackId: number): Promise<ReviewState> => cartReview.states[trackId]),
-    onShowNotice: jest.fn(),
-    onUpdateTracksClicked: jest.fn(),
+    onSetCurrentTrack: vi.fn(),
+    onDecideCartTrack: vi.fn(async (trackId: number): Promise<ReviewState> => cartReview.states[trackId]),
+    onShowNotice: vi.fn(),
+    onUpdateTracksClicked: vi.fn(),
   }
   return { player: new Player(props as unknown as PlayerProps), props }
 }
@@ -159,8 +160,8 @@ describe('stepping past the loaded tracks of the cart under review', () => {
   const T6 = { ...track(6), reviewState: null }
   const allDecided: Record<number, ReviewState> = { 2: 'accepted', 3: 'rejected', 4: 'accepted' }
   const withPages = (player: Player, props: Record<string, any>, pages: unknown[][]) => {
-    props.onLoadMoreCartTracks = jest.fn(async () => (pages.length ? pages.shift() : null))
-    const preview = { setPlaying: jest.fn() }
+    props.onLoadMoreCartTracks = vi.fn(async () => (pages.length ? pages.shift() : null))
+    const preview = { setPlaying: vi.fn() }
     player.preview = { current: preview } as unknown as typeof player.preview
     return preview
   }

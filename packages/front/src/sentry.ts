@@ -8,18 +8,18 @@ import * as Sentry from '@sentry/browser'
 const RUNTIME_TAG = 'front'
 
 const resolveRelease = () => {
-  if (process.env.REACT_APP_SENTRY_RELEASE) return process.env.REACT_APP_SENTRY_RELEASE
-  if (process.env.REACT_APP_GIT_SHA) return `front@${process.env.REACT_APP_GIT_SHA.slice(0, 7)}`
+  if (import.meta.env.REACT_APP_SENTRY_RELEASE) return import.meta.env.REACT_APP_SENTRY_RELEASE
+  if (import.meta.env.REACT_APP_GIT_SHA) return `front@${import.meta.env.REACT_APP_GIT_SHA.slice(0, 7)}`
   return undefined
 }
 
-const dsn = process.env.REACT_APP_SENTRY_DSN
+const dsn = import.meta.env.REACT_APP_SENTRY_DSN
 let initState: { enabled: true } | { enabled: false; reason: string }
 
 if (dsn) {
   Sentry.init({
     dsn,
-    environment: process.env.REACT_APP_SENTRY_ENVIRONMENT || process.env.REACT_APP_ENV || 'development',
+    environment: import.meta.env.REACT_APP_SENTRY_ENVIRONMENT || import.meta.env.REACT_APP_ENV || 'development',
     release: resolveRelease(),
     tracesSampleRate: 0,
     replaysSessionSampleRate: 0,

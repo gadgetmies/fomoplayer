@@ -1,3 +1,4 @@
+import { vi, type Mock } from 'vitest'
 import App from './App'
 import { requestJSONwithCredentials, requestWithCredentials } from './request-json-with-credentials'
 import { browserHistory } from './searchHistory'
@@ -7,9 +8,9 @@ import { browserHistory } from './searchHistory'
 // session and sends them with every request, Unheard only on by default. The App is used without rendering; the
 // track requests and the browser address are the boundary.
 
-jest.mock('./request-json-with-credentials', () => ({
-  requestJSONwithCredentials: jest.fn(),
-  requestWithCredentials: jest.fn(),
+vi.mock('./request-json-with-credentials', () => ({
+  requestJSONwithCredentials: vi.fn(),
+  requestWithCredentials: vi.fn(),
 }))
 
 const CART_UUID = '0b8f5a52-3d1e-4c55-9f3a-1d2e3f4a5b6c'
@@ -26,11 +27,11 @@ const lastRequest = () => new URLSearchParams(requests.at(-1)!.split('?')[1])
 beforeEach(() => {
   browserHistory.replace('/tracks/new')
   requests = []
-  ;(requestWithCredentials as jest.Mock).mockImplementation(async ({ path }: { path: string }) => {
+  ;(requestWithCredentials as Mock).mockImplementation(async ({ path }: { path: string }) => {
     requests.push(path)
     return { json: async () => ({ tracks: [], page: { offset: 0, limit: 100, total: 0 } }) }
   })
-  ;(requestJSONwithCredentials as jest.Mock).mockImplementation(async ({ path }: { path: string }) => {
+  ;(requestJSONwithCredentials as Mock).mockImplementation(async ({ path }: { path: string }) => {
     requests.push(path)
     return { tracks: [], page: { offset: 0, limit: 0, total: 0 }, meta: { cartSearch: null } }
   })
