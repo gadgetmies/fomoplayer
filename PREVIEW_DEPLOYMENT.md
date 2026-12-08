@@ -23,7 +23,7 @@ only under `analyser/` (deployed by its own `embedding` service, which watches
 `/analyser/**`), `openspec/`, `docs/`, `scripts/`, `.github/`,
 `.claude/`, `.agents/`, `packages/cli/` or root-level `*.md` files are skipped.
 Everything else deploys, including `packages/back/test/` (the cart-sync job
-requires `test/lib/tracks.js`) and `packages/browser-extension/` (the backend
+requires `test/lib/tracks.ts`) and `packages/browser-extension/` (the backend
 requires its store transforms).
 
 A skipped push leaves the earlier deployment serving, so the PR demo workflow's

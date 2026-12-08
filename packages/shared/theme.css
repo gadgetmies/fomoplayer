@@ -1,7 +1,7 @@
 /*
  * Fomo Player brand-primary token cluster.
  *
- * Mirror file: ./theme.js — keep these CSS custom properties and the
+ * Mirror file: ./theme.ts — keep these CSS custom properties and the
  * `colors.brandPrimary*` keys exported there in sync. Any palette
  * tweak must update both files.
  *

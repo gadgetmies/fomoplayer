@@ -22,14 +22,14 @@ are not packaged for store distribution.
 |-----------------------------------|--------------------------------------------------------------|
 | `src/manifest.base.json`          | Shared manifest (action, options page, host_permissions, …). |
 | `src/manifest.<browser>.json`     | Per-browser overlay deep-merged into the base at build time. |
-| `src/js/service_worker.js`        | Background worker (MV3 service worker on Chrome).            |
-| `src/js/auth.js`                  | PKCE login, refresh-token rotation, token storage.           |
-| `src/js/auth-callback.js`         | Loaded by `auth-callback.html` after the backend redirect.   |
-| `src/js/content/{beatport,bandcamp}.js` | Declared content scripts that scrape the active tab.   |
+| `src/js/service_worker.ts`        | Background worker (MV3 service worker on Chrome).            |
+| `src/js/auth.ts`                  | PKCE login, refresh-token rotation, token storage.           |
+| `src/js/auth-callback.ts`         | Loaded by `auth-callback.html` after the backend redirect.   |
+| `src/js/content/{beatport,bandcamp}.ts` | Declared content scripts that scrape the active tab.   |
 | `src/js/popup/`                   | Popup React app.                                             |
 | `src/js/options/`                 | Options page React app.                                      |
 | `src/js/transforms/`              | Pure-data transforms (also imported by `packages/back/`).    |
-| `src/js/browser.js`               | `webextension-polyfill` shim (use `import browser from …`).  |
+| `src/js/browser.ts`               | `webextension-polyfill` shim (use `import browser from …`).  |
 
 ## Build
 
@@ -273,8 +273,8 @@ yarn workspace fomoplayer_back test --regex 'extension-token|cli-auth-code'
 
 This package uses [`cascade-test`](https://www.npmjs.com/package/cascade-test)
 (same framework as `packages/back`). Tests live in `test/tests/` (one file
-per area: `transforms.js`, `feed-parse.js`, `heard-reporting.js`,
-`cart-push-resolve.js`, `cart-push-beatport.js`, `cart-push-bandcamp.js`).
+per area: `transforms.ts`, `feed-parse.ts`, `heard-reporting.ts`,
+`cart-push-resolve.ts`, `cart-push-beatport.ts`, `cart-push-bandcamp.ts`).
 Shared test helpers — including the in-memory `browser.storage.local` stub
 used by the cart-push specs — live in `test/lib/` so cascade-test does not
 discover them as test files.

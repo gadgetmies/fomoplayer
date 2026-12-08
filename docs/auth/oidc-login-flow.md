@@ -8,7 +8,7 @@ Actions OIDC login used by the automated PR demo-test bot.
 
 The authoritative source of truth is the code:
 
-- `packages/back/passport-setup.js` — Passport OpenID Connect strategy + verify
+- `packages/back/passport-setup.ts` — Passport OpenID Connect strategy + verify
   callback (account lookup/sign-up policy).
 - `packages/back/routes/auth.js` — All `/api/auth/...` routes (`/login/google`,
   `/login/cli`, `/login/cli/google`, `/login/cli/confirm`, `/login/cli/deny`,
@@ -47,7 +47,7 @@ The authoritative source of truth is the code:
   `origin-not-allowed` | `missing-or-invalid-url`.
 - `packages/back/routes/shared/github-actions-oidc.js` — GitHub Actions OIDC
   JWT verification via JWKS (`verifyActionsToken`).
-- `packages/back/token-server.js` — Internal access JWT mint
+- `packages/back/token-server.ts` — Internal access JWT mint
   (`issueInternalToken`, RS256 / HS256) and verify (`verifyInternalToken`,
   JWKS or static public key). Used by the browser extension flow to issue
   short-lived bearer JWTs.
@@ -62,7 +62,7 @@ The authoritative source of truth is the code:
 - `packages/cli/src/auth.js` — CLI loopback login + handoff exchange.
 - `packages/browser-extension/src/js/service_worker.js` — Extension PKCE
   login + token refresh.
-- `packages/front/src/UserLogin.js` + `packages/front/src/App.js` — Browser
+- `packages/front/src/UserLogin.js` + `packages/front/src/App.tsx` — Browser
   login link.
 
 > Stale references: `PREVIEW_DEPLOYMENT.md` describes an earlier JWKS / RS256
@@ -208,7 +208,7 @@ code change.
 
 ## Browser login flow (web app)
 
-`packages/front/src/App.js` builds the link the user clicks:
+`packages/front/src/App.tsx` builds the link the user clicks:
 
 ```js
 const googleLoginPath = `${config.apiURL}/auth/login/google?returnPath=${encodeURIComponent(buildLoginReturnPath())}`
@@ -227,7 +227,7 @@ Backend ──302 to ${frontendURL}${returnPath}──▶ Browser
 ```
 
 Account lookup and sign-up policy live in
-`packages/back/passport-setup.js`. Sign-up is denied with
+`packages/back/passport-setup.ts`. Sign-up is denied with
 `Sign up is not available` when `accountCount > MAX_ACCOUNT_COUNT` and no
 valid `inviteCode` is on the session; both denials end up redirecting to
 `${frontendURL}/?loginFailed=true` via `redirectWithLoginFailed`.
@@ -304,7 +304,7 @@ Important details:
   the authority's user record is irrelevant here. The consumer's
   `req.session.inviteCode` is consulted just like in the regular flow.
 - Cross-site session cookies. When `PREVIEW_ENV=true`,
-  `packages/back/index.js` sets `cookie.secure=true` and
+  `packages/back/index.ts` sets `cookie.secure=true` and
   `cookie.sameSite='none'` so the session cookie set on the consumer in
   step 11 survives the cross-origin redirect. (The authority's session
   cookie is no longer needed for OIDC state delivery, but is still used
@@ -451,7 +451,7 @@ but with two differences:
    localhost loopback listener — service workers cannot bind ports.
 2. The terminal credentials are a short-lived **internal access JWT**
    (RS256, ~15 min, verified by the existing `jwt-internal` Passport
-   strategy in `passport-setup.js` against the configured JWKS) plus a
+   strategy in `passport-setup.ts` against the configured JWKS) plus a
    long-lived, single-use, **rotating refresh token** (`fp_rt_<uuid>`,
    stored hashed in `extension_refresh_token`). This matches the
    unattended, runs-in-the-background nature of an extension: access tokens
@@ -488,7 +488,7 @@ internal JWT in return. That design is rejected because:
 
 The flow below uses the same Google OAuth client the web app and CLI use,
 keeps the Google credential entirely server-side, and reuses the existing
-`cli-auth-code.js` PKCE store and `passport-setup.js` OIDC strategy.
+`cli-auth-code.js` PKCE store and `passport-setup.ts` OIDC strategy.
 
 ### Endpoints
 
@@ -533,7 +533,7 @@ keeps the Google credential entirely server-side, and reuses the existing
   `revoked_at = NOW()` on that row. Idempotent.
 
 The internal access JWT is verified by the **existing** `jwt-internal`
-Passport strategy slot in `packages/back/index.js:112-156`: any
+Passport strategy slot in `packages/back/index.ts:112-156`: any
 `Authorization: Bearer <token>` where the token does not start with `fp_`
 is routed through `passport.authenticate('jwt-internal')` if
 `INTERNAL_AUTH_HANDOFF_JWKS_URL` and `INTERNAL_AUTH_HANDOFF_ISSUER` are
@@ -702,7 +702,7 @@ In addition to the variables that the regular OIDC flow already requires:
   enforced on verification (typically `${apiOrigin}/api`).
 
 When `INTERNAL_AUTH_HANDOFF_JWKS_URL` and `INTERNAL_AUTH_HANDOFF_ISSUER`
-are unset, `packages/back/index.js:112` registers no `jwt-internal`
+are unset, `packages/back/index.ts:112` registers no `jwt-internal`
 strategy and the `jwt-internal` slot returns 401 for any non-`fp_`
 bearer token. The extension flow is therefore disabled wholesale unless
 all five `INTERNAL_AUTH_*` keys plus `EXTENSION_OAUTH_ALLOWED_IDS` are
@@ -786,7 +786,7 @@ await page.goto('/tracks/recent')
 
 ### Demo mode (slowMo + video + visual overlay)
 
-When `PREVIEW_URL` is set, `test/lib/setup.js` automatically enables:
+When `PREVIEW_URL` is set, `test/lib/setup.ts` automatically enables:
 - **slowMo** — defaults to 600 ms per action (override with `PW_SLOWMO`),
   making every interaction visible to a human reviewer.
 - **Video recording** — written to `VIDEO_DIR` when set; finalized when the
@@ -798,7 +798,7 @@ When `PREVIEW_URL` is set, `test/lib/setup.js` automatically enables:
 ### Test seeding in remote mode
 
 The existing browser tests seed fixture tracks via direct DB access locally.
-In remote mode (`PREVIEW_URL` set), `test/lib/seed.js` instead POSTs the
+In remote mode (`PREVIEW_URL` set), `test/lib/seed.ts` instead POSTs the
 same transformed fixture data to the existing `POST /api/me/tracks` endpoint
 (the same path the browser extension uses), so the bot user's track list is
 populated before assertions run. `test/lib/test-user.js` fetches the bot

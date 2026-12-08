@@ -7,7 +7,7 @@ operators can tune `SAMPLE_MATCH_DEFAULT_THRESHOLD` /
 
 The eval is a manual investigation tool. The CI gate is the hermetic
 regression test
-(`packages/back/test/tests/admin/sample-matching-regression.js`) — not
+(`packages/back/test/tests/admin/sample-matching-regression.ts`) — not
 this. Run this when you want to answer "what threshold should I deploy
 against real production samples?"
 

@@ -6,7 +6,7 @@ name: PR Demo (local)
 # cascade-test path:
 #
 #   ```demo-test
-#   test/browser/admin-radiator.js
+#   test/browser/admin-radiator-local.ts
 #   ```
 #
 # Because the test drives a local backend it can seed the database directly,
@@ -18,7 +18,7 @@ name: PR Demo (local)
 # as it was before the PR, in parallel:
 #
 #   ```demo-test-before
-#   test/browser/admin-tab-bar-local.js
+#   test/browser/admin-tab-bar-local.ts
 #   ```
 #
 #   after  — the ```demo-test``` file on the merge commit GitHub checks out for
@@ -27,7 +27,7 @@ name: PR Demo (local)
 #            rest of the app switched to the merge commit's first parent: the
 #            master commit the PR merges onto. The two videos then differ only
 #            by the PR's changes. The run sets DEMO_PHASE=before, so a test
-#            written with demoTest (test/lib/demo-test.js) runs its
+#            written with demoTest (test/lib/demo-test.ts) runs its
 #            `casesBeforeChange`; it can also be a separate test file.
 #
 # Both videos are re-recorded on every push, including a force-push after a
@@ -63,7 +63,7 @@ jobs:
               const match = body.match(new RegExp('```' + block + '\\r?\\n([\\s\\S]*?)```'))
               if (!match) continue
               const testFile = match[1].trim()
-              if (!testFile.endsWith('.js') || testFile.includes('..')) {
+              if (!/\.(js|ts)$/.test(testFile) || testFile.includes('..')) {
                 core.setFailed(`Invalid test file path in the ${block} block: "${testFile}"`)
                 return
               }
@@ -121,7 +121,7 @@ jobs:
           cache: 'yarn'
 
       - name: Preinstall system dependencies
-        # zip/unzip are needed by redact-trace.js to rewrite the trace archive.
+        # zip/unzip are needed by redact-trace.ts to rewrite the trace archive.
         run: apt-get update && apt-get install -y git postgresql-client unzip zip
 
       # Switch everything but the tests to the merge commit's first parent (the
@@ -178,7 +178,9 @@ jobs:
           export VIDEO_DIR="$GITHUB_WORKSPACE/demo-output"
           TEST_FILE="${{ matrix.test_file }}"
           TEST_DIR=$(dirname "$TEST_FILE")
-          TEST_REGEX="$(basename "$TEST_FILE" | sed 's/\./\\./g')$"
+          # Match the test by its name without the extension: a PR body written before the tests became TypeScript still
+          # names the .js file.
+          TEST_REGEX="$(basename "$TEST_FILE" | sed -E 's/\.(js|ts)$//; s/\./\\./g')\.(js|ts)$"
           yarn workspace fomoplayer_back ci:demo "$TEST_DIR" --regex "$TEST_REGEX"
 
       # Guard against a regression of the zero-byte-video bug: Playwright only
@@ -208,7 +210,7 @@ jobs:
       # behaviour uniform with the preview workflow and guards future changes.
       - name: Redact trace
         if: always()
-        run: node packages/back/test/lib/redact-trace.js "$GITHUB_WORKSPACE/demo-output"
+        run: node --import tsx packages/back/test/lib/redact-trace.ts "$GITHUB_WORKSPACE/demo-output"
 
       # Publish the trace to gh-pages for one-click viewing. Requires GitHub
       # Pages to be enabled (Settings → Pages → Deploy from a branch → gh-pages).

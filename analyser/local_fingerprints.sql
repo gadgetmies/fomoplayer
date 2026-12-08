@@ -7,7 +7,7 @@
 -- nothing applies this file implicitly.
 --
 -- Table and column names follow the production schema, so the JavaScript
--- matcher (packages/back/routes/shared/db/fingerprint-matching.js) runs here
+-- matcher (packages/back/routes/shared/db/fingerprint-matching.ts) runs here
 -- unchanged.
 
 SET maintenance_work_mem = '1GB';

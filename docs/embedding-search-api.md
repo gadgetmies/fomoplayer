@@ -3,7 +3,7 @@
 For clients that hold their own track embeddings (Harmonia, the desktop DJ library): they send vectors of a shared
 track-embedding specification version and get Fomo Player's tracks ranked by how close their store previews sound. No
 audio is sent, and nothing from a request is stored. Code: `packages/back/routes/embeddings/`; tests:
-`packages/back/test/tests/embeddings/similar-tracks.js`.
+`packages/back/test/tests/embeddings/similar-tracks.ts`.
 
 The vectors follow the specification in github.com/gadgetmies/track-embedding (`SPECIFICATION.md`). Version
 `track-embedding/1` is what the analyser has always stored as `discogs_multi_embeddings-effnet-bs64-1`

@@ -1,0 +1,24 @@
+// Local demo (demo-test workflow): seeds through the API with the browser session
+// (tracks, synthetic embeddings via the admin analyse endpoint, and the demo cart), then walks through the cart
+// similarity search. The local and preview tests are identical apart from this comment.
+import { test } from 'cascade-test'
+import { getSharedContext, teardownSharedContext } from '../lib/setup'
+import { seedCartSimilarityViaApi } from '../lib/cart-similarity-seed'
+import * as steps from '../lib/cart-similarity-steps'
+
+const { SEARCH_TIMEOUT } = steps
+
+test({
+  teardown: teardownSharedContext,
+  setup: async () => {
+    const { page } = await getSharedContext()
+    const { cart } = await seedCartSimilarityViaApi(page)
+    await steps.openCartAndFindSimilar(page, cart)
+    return { page, timeout: 2 * SEARCH_TIMEOUT + 60000 }
+  },
+
+  'finds tracks similar to the cart, group by group': steps.assertGroupedResults,
+  'shows the results on the map behind the Map toggle': steps.toggleMap,
+  'focuses on one group and pushes the search away from a result': steps.selectGroupAndMarkNotThis,
+  'saves the selected group as a new cart': steps.saveGroupAsCart,
+})

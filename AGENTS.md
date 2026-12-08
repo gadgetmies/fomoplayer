@@ -32,6 +32,16 @@ the `SessionStart` hook says when it is missing. In short: during the work, make
 atomic commits and get the full suite green. Documentation-only changes skip
 the test run.
 
+## Code is TypeScript
+
+Write new code in TypeScript (`.ts`, `.tsx`), and run `yarn typecheck` before
+committing. JavaScript stays only in the files CI lists in
+`.github/scripts/no-new-javascript.test.js` (database migrations, the Safari
+wrapper's page script and the CLI's two launcher scripts). Do not use `export default`
+in `back`, `cli` or `shared`. When types show a bug, leave the behaviour as it is
+and add a `// TODO(types):` comment. For the conversion rules and the pitfalls of
+running TypeScript through `tsx`, read [`docs/typescript.md`](docs/typescript.md).
+
 ## UI changes
 
 - **Reuse what the app already has.** Use the existing components
@@ -53,7 +63,7 @@ the test run.
 An error on the front-end must not cost the user their place. Show it in the
 error notice below the top bar and keep the app's state: every page part sits
 in a `RecoverableBoundary` that draws the part again after a render error.
-Report caught failures with `showErrorNotice` (`ErrorNoticeContext.js`), not
+Report caught failures with `showErrorNotice` (`ErrorNoticeContext.ts`), not
 `alert()` or a console log alone. Reload only when the state can no longer be
 trusted, and then offer it (`offerReload: true`) instead of reloading by
 itself. For the full rules and the test hooks, read
@@ -83,7 +93,7 @@ Use the `user_notification_audio_sample*` and `store__track*` tables as models.
 On Bandcamp, a "preview" (in transforms, payloads and `tracks.previews`) streams
 the whole track, and its `duration` and `end_ms` equal the track length. Treat
 the preview window as the full track, so no 30-second skip logic. Mark a track
-heard when playback starts, as `onPlay` in `packages/front/src/Preview.js`
+heard when playback starts, as `onPlay` in `packages/front/src/Preview.tsx`
 does.
 
 ## Time-stretched audio as model input
