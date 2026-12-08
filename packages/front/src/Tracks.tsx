@@ -8,15 +8,23 @@ import Track from './Track'
 import Spinner from './Spinner'
 import { Link } from 'react-router-dom'
 import ToggleButton from './ToggleButton'
-import GlobalSearchBar from './GlobalSearchBar'
+import GlobalSearchBarComponent from './GlobalSearchBar'
 import Popup from './Popup'
 import CartSearchControls from './CartSearchControls'
 import { isMobile } from 'react-device-detect'
-import { trackMatchesAllTerms } from './searchTerms'
+import { trackMatchesAllTerms, type MatchableTrack } from './searchTerms'
 import { requestJSONwithCredentials } from './request-json-with-credentials'
 import CartReviewBar, { CartReviewSwitch } from './CartReviewBar'
 import UndoNotice from './UndoNotice'
-import { emptyReviewTabMessage, isReviewing, reviewStateOf } from './cartReview'
+import { emptyReviewTabMessage, isReviewing, reviewStateOf, type CartReview, type ReviewState } from './cartReview'
+import type { CartRecord, CartSearch, Follows, Notice, SearchTrack, TrackRow } from './App'
+import type { SearchTerm } from './searchTerms'
+import type { TrackCartSearch, TrackReview } from './Track'
+import type { Cart, ScoreDetails, StoreDetails, Track as TrackData, UserListTrack } from 'fomoplayer_shared/types'
+
+// TODO(types): GlobalSearchBar is still JavaScript, so its props are inferred as all required; remove the cast when it is
+// typed.
+const GlobalSearchBar = GlobalSearchBarComponent as unknown as React.ComponentType<Record<string, unknown>>
 
 const DESKTOP_REFRESH_MEDIA_QUERY = '(hover: hover) and (pointer: fine)'
 
@@ -29,22 +37,139 @@ const matchDesktopRefreshMediaQuery = () => {
   }
 }
 
-const evaluateDesktopRefreshGate = (mql) => {
+const evaluateDesktopRefreshGate = (mql: MediaQueryList | null) => {
   if (!mql || typeof mql.matches !== 'boolean') return true
   return mql.matches
 }
 
-const trackPassesEnabledStores = (track, enabledStores) =>
+const trackPassesEnabledStores = (track: Pick<TrackData, 'stores'>, enabledStores: string[] | undefined) =>
   enabledStores?.some((storeName) => track.stores?.find(R.propEq(storeName, 'name')))
 
-const filterCartTracks = (tracks, terms, enabledStores) =>
+const filterCartTracks = <T extends Pick<TrackData, 'stores'> & MatchableTrack>(
+  tracks: T[],
+  terms: SearchTerm[],
+  enabledStores: string[] | undefined,
+) =>
   tracks.filter((track) => trackPassesEnabledStores(track, enabledStores) && trackMatchesAllTerms(track, terms))
 
-class Tracks extends Component {
-  constructor(props) {
+// A row of the track list as this component reads it: the list rows, with the fields the lists and the cart search add.
+export type ListRow = (TrackData | UserListTrack) & {
+  mix?: unknown
+  score?: number
+  score_details?: Partial<ScoreDetails>
+  similarity?: number
+  cartSearch?: { group: number } & Partial<TrackCartSearch>
+}
+
+export interface TracksProps {
+  mode?: string
+  listState: string
+  tracks: ListRow[]
+  carts: CartRecord[]
+  stores: StoreDetails[]
+  selectedCart?: CartRecord
+  selectedCartIsPurchased?: boolean
+  fetchingCartDetails?: boolean
+  currentTrack?: number | string
+  playbackFailedTrackIds?: Set<number | string>
+  processingCart?: boolean
+  processingTrack?: number | string | null
+  follows?: Follows
+  cartSearch?: CartSearch | null
+  searchInProgress?: boolean
+  searchError?: string
+  enabledStores?: string[]
+  enabledStoreSearch?: string[]
+  loadingMore?: boolean
+  hasMore?: boolean
+  loading?: boolean
+  height?: number | string
+  // Embedded in a page of its own (Settings), which brings its own refresh.
+  preview?: boolean
+  cartReview?: CartReview
+  notice?: Notice | null
+  onCartSearchChange?: (changes: Partial<CartSearch>) => unknown
+  onCartSearchMiss?: (track: SearchTrack) => unknown
+  onSaveCartSearchGroup?: (groupIndex: number, cartName: string) => Promise<unknown>
+  // Passed by Player but not read here.
+  notifications?: unknown
+  notificationsEnabled?: unknown
+  searchTerms?: unknown
+  sort?: unknown
+  onRequestNotificationUpdate?: unknown
+  onSelectCart?: unknown
+  onFindSimilarToCart?: (cart: CartRecord | undefined) => unknown
+  onAddToCart?: unknown
+  onCartButtonClick?: (trackId: number | string, cartId: number, inCart: boolean) => unknown
+  onCreateCart?: unknown
+  onCreateCartClick?: (name: string) => Promise<Cart | undefined>
+  onFollowClicked?: (track: TrackRow) => void
+  onIgnoreArtistsByLabels?: (ids: { artistIds: number[]; labelIds: number[] }) => unknown
+  onIgnoreClicked?: (track: TrackRow) => void
+  onLoadMore?: () => unknown
+  onMarkPurchasedButtonClick?: (trackId: number) => unknown
+  onPreviewRequested: (track: TrackRow) => void
+  onRemoveFromCart?: unknown
+  onToggleStoreEnabled?: (storeName: string) => void
+  onToggleStoreSearchEnabled?: (storeName: string) => void
+  onUpdateCarts?: unknown
+  onUpdateTracksClicked?: () => unknown
+  onMarkHeardButtonClick?: (trackId: number) => unknown
+  onToggleHeard?: (trackId: number, heard: boolean) => unknown
+  onAddEntityToSearch?: (type: string, id: number, name: string, shift: boolean) => void
+  onSetCartReviewEnabled?: (enabled: boolean) => unknown
+  onSetCartReviewFilter?: (filter: string) => unknown
+  onSetCartStoreFocus?: (store: string | null) => unknown
+  onDecideCartTrack?: (
+    trackId: number | string,
+    state: ReviewState,
+    options?: { undoNotice?: { title: string } },
+  ) => unknown
+  onModifyReviewedTracks?: (state: 'accepted' | 'rejected', body: unknown) => Promise<unknown>
+  onMarkAcceptedPurchased?: () => Promise<unknown>
+  onShowNotice?: (notice: { message: string; onUndo?: () => Promise<void> }) => unknown
+  onDismissNotice?: (id?: number) => void
+}
+
+interface TracksState {
+  selectedTrack: number | string | undefined
+  currentTrack: number
+  currentBelowScreen: boolean
+  currentAboveScreen: boolean
+  createdNotifications: Set<unknown>
+  modifyingNotification: boolean
+  cartFilter: string
+  trackListFilterTerms: SearchTerm[]
+  trackListFilterInputValue: string
+  trackListFilterEffectiveTerms: SearchTerm[]
+  trackListFilterDebounce: ReturnType<typeof setTimeout> | undefined
+  trackListFilterGenres: string[]
+  visibleStartIndex: number
+  visibleEndIndex: number
+  pullDistance: number
+  pullingToRefresh: boolean
+  showDesktopRefresh: boolean
+  updatingTracks?: boolean
+}
+
+class Tracks extends Component<TracksProps, TracksState> {
+  desktopRefreshMediaQuery: MediaQueryList | null
+  lastScrollTop: number
+  trackHeight: number
+  overscan: number
+  tbodyRef: React.RefObject<HTMLTableSectionElement>
+  trackHeights: Map<string, number>
+  resizeTimeout: ReturnType<typeof setTimeout> | null
+  scrollTimeout: ReturnType<typeof setTimeout> | undefined
+  lastAutoLoadRequestedTrackCount: number | null
+  pullStartY: number | null
+  pullThreshold: number
+  pullMax: number
+
+  constructor(props: TracksProps) {
     super(props)
     this.state = {
-      selectedTrack: (props.tracks[0] || {}).id,
+      selectedTrack: (props.tracks[0] || ({} as Partial<TrackRow>)).id,
       currentTrack: -1,
       currentBelowScreen: false,
       currentAboveScreen: false,
@@ -73,7 +198,7 @@ class Tracks extends Component {
     this.lastScrollTop = 0
     this.trackHeight = 34
     this.overscan = 10
-    this.tbodyRef = React.createRef()
+    this.tbodyRef = React.createRef<HTMLTableSectionElement>()
     this.trackHeights = new Map()
     this.resizeTimeout = null
     this.lastAutoLoadRequestedTrackCount = null
@@ -135,7 +260,7 @@ class Tracks extends Component {
       .catch(() => {})
   }
 
-  componentDidUpdate(prevProps, prevState) {
+  componentDidUpdate(prevProps: TracksProps, prevState: TracksState) {
     const prevSelectedCartUuid = prevProps.selectedCart?.uuid
     const nextSelectedCartUuid = this.props.selectedCart?.uuid
     if (prevSelectedCartUuid !== nextSelectedCartUuid && this.props.listState === 'carts') {
@@ -187,7 +312,7 @@ class Tracks extends Component {
     }
   }
 
-  handleDesktopRefreshMediaChange(event) {
+  handleDesktopRefreshMediaChange(event?: { matches?: boolean }) {
     const next = typeof event?.matches === 'boolean' ? event.matches : evaluateDesktopRefreshGate(this.desktopRefreshMediaQuery)
     if (next !== this.state.showDesktopRefresh) {
       this.setState({ showDesktopRefresh: next })
@@ -207,7 +332,7 @@ class Tracks extends Component {
       if (height <= 0) return
       const style = window.getComputedStyle(trackElement)
       const margins = (parseFloat(style.marginTop) || 0) + (parseFloat(style.marginBottom) || 0)
-      this.trackHeights.set(trackElement.dataset.trackId, height + margins)
+      this.trackHeights.set((trackElement as HTMLElement).dataset.trackId!, height + margins)
       measured = true
     })
 
@@ -217,11 +342,11 @@ class Tracks extends Component {
     }
   }
 
-  getTrackHeight(track) {
+  getTrackHeight(track: { id: number | string } | undefined) {
     return (track && this.trackHeights.get(String(track.id))) || this.trackHeight
   }
 
-  getTotalHeightUpToIndex(index, tracks) {
+  getTotalHeightUpToIndex(index: number, tracks: { id: number | string }[]) {
     let total = 0
     for (let i = 0; i < index && i < tracks.length; i++) {
       total += this.getTrackHeight(tracks[i])
@@ -229,7 +354,7 @@ class Tracks extends Component {
     return total
   }
 
-  findVisibleRange(scrollTop, clientHeight, tracks) {
+  findVisibleRange(scrollTop: number, clientHeight: number, tracks: { id: number | string }[]) {
     const totalTracks = tracks.length
     let currentTop = 0
     let startIndex = 0
@@ -257,7 +382,7 @@ class Tracks extends Component {
     return { startIndex, endIndex }
   }
 
-  updateVisibleRange(scrollTop, clientHeight, tracks) {
+  updateVisibleRange(scrollTop: number, clientHeight: number, tracks: { id: number | string }[]) {
     const { startIndex, endIndex } = this.findVisibleRange(scrollTop, clientHeight, tracks)
     
     if (
@@ -290,7 +415,7 @@ class Tracks extends Component {
     }, 100)
   }
 
-  tryAutoLoadMoreWithoutScroll(visibleTrackCount) {
+  tryAutoLoadMoreWithoutScroll(visibleTrackCount: number) {
     if (!this.tbodyRef.current || !this.props.onLoadMore) {
       return
     }
@@ -319,14 +444,14 @@ class Tracks extends Component {
     this.props.onLoadMore()
   }
 
-  handleScroll(event) {
+  handleScroll(event: React.UIEvent<HTMLElement>) {
     let currentBelowScreen = false
     let currentAboveScreen = false
     const current = document.querySelector('.playing')
 
     if (current) {
       const currentRect = current.getBoundingClientRect()
-      const parentRect = current.parentElement.getBoundingClientRect()
+      const parentRect = current.parentElement!.getBoundingClientRect()
       if (currentRect.y - parentRect.y > parentRect.height - 80) {
         currentBelowScreen = true
       } else if (currentRect.y - parentRect.y + currentRect.height < 0) {
@@ -335,7 +460,7 @@ class Tracks extends Component {
     }
     this.setState({ currentBelowScreen, currentAboveScreen })
 
-    const target = this.tbodyRef.current || event.target
+    const target = this.tbodyRef.current || (event.target as HTMLElement)
     const scrollTop = target.scrollTop
     const scrollHeight = target.scrollHeight
     const clientHeight = target.clientHeight
@@ -364,7 +489,7 @@ class Tracks extends Component {
     return ['new', 'recent', 'heard'].includes(this.props.listState) && !this.props.preview
   }
 
-  handleTouchStart(event) {
+  handleTouchStart(event: React.TouchEvent) {
     if (!this.isPullToRefreshAvailable()) return
     if (this.state.updatingTracks) return
     if (!this.tbodyRef.current || this.tbodyRef.current.scrollTop > 0) return
@@ -372,14 +497,14 @@ class Tracks extends Component {
     this.setState({ pullingToRefresh: true })
   }
 
-  handleTouchMove(event) {
+  handleTouchMove(event: React.TouchEvent) {
     if (!this.state.pullingToRefresh) return
     if (!this.tbodyRef.current || this.tbodyRef.current.scrollTop > 0) {
       this.pullStartY = null
       this.setState({ pullingToRefresh: false, pullDistance: 0 })
       return
     }
-    const delta = event.touches[0].clientY - this.pullStartY
+    const delta = event.touches[0].clientY - this.pullStartY!
     if (delta <= 0) {
       if (this.state.pullDistance !== 0) this.setState({ pullDistance: 0 })
       return
@@ -400,7 +525,7 @@ class Tracks extends Component {
     }
   }
 
-  scrollToTrack(trackId) {
+  scrollToTrack(trackId: number | string) {
     const tracks = this.props.tracks || []
     const index = tracks.findIndex(({ id }) => id === trackId)
     this.setState({ selectedTrack: trackId })
@@ -409,24 +534,24 @@ class Tracks extends Component {
   }
 
   scrollCurrentIntoView() {
-    const current = document.querySelector('.playing')
+    const current = document.querySelector('.playing')!
     const currentRect = current.getBoundingClientRect()
-    const parent = current.parentElement
+    const parent = current.parentElement!
     const parentRect = parent.getBoundingClientRect()
     parent.scrollBy({ top: currentRect.y - parentRect.y, behavior: 'smooth' })
   }
 
-  onCartFilterChange(filter) {
+  onCartFilterChange(filter: string) {
     this.setState({ cartFilter: filter })
   }
 
-  computeEffectiveTrackListTerms(committedTerms, inputValue) {
+  computeEffectiveTrackListTerms(committedTerms: SearchTerm[], inputValue: string): SearchTerm[] {
     const trimmed = (inputValue || '').trim()
     const partial = trimmed ? [{ type: 'text', value: trimmed }] : []
     return [...committedTerms, ...partial]
   }
 
-  handleTrackListFilterChange(committedTerms, inputValue) {
+  handleTrackListFilterChange(committedTerms: SearchTerm[], inputValue: string) {
     if (this.state.trackListFilterDebounce) {
       clearTimeout(this.state.trackListFilterDebounce)
     }
@@ -457,7 +582,7 @@ class Tracks extends Component {
     })
   }
 
-  handleTrackListFilterSearch(committedTerms, inputValue) {
+  handleTrackListFilterSearch(committedTerms: SearchTerm[], inputValue: string) {
     if (this.state.trackListFilterDebounce) {
       clearTimeout(this.state.trackListFilterDebounce)
     }
@@ -491,20 +616,20 @@ class Tracks extends Component {
   }
 
   // The review controls of a track row in the cart under review.
-  reviewPropsFor(track) {
+  reviewPropsFor(track: ListRow): TrackReview | undefined {
     if (!this.isReviewingSelectedCart()) return undefined
-    const cartReview = this.props.cartReview
+    const cartReview = this.props.cartReview!
     const title = `${track.title}${track.version ? ` (${track.version})` : ''}`
     return {
       state: reviewStateOf(track, cartReview),
       // The All tab dims the decided tracks, so the ones still to review stand out.
       dimDecided: cartReview.reviewFilter === 'all',
-      onDecide: (state) => this.props.onDecideCartTrack(track.id, state),
-      onSwipeDecide: (state) => this.props.onDecideCartTrack(track.id, state, { undoNotice: { title } }),
+      onDecide: (state: ReviewState) => this.props.onDecideCartTrack!(track.id, state),
+      onSwipeDecide: (state: ReviewState) => this.props.onDecideCartTrack!(track.id, state, { undoNotice: { title } }),
     }
   }
 
-  renderTracks(tracks) {
+  renderTracks(tracks: ListRow[]) {
     const defaultCart = this.props.carts.find(R.prop('isDefault'))
     const { visibleStartIndex, visibleEndIndex } = this.state
     const visibleTracks = tracks.slice(visibleStartIndex, visibleEndIndex)
@@ -579,9 +704,9 @@ class Tracks extends Component {
                 score={score}
                 scoreDetails={score_details}
                 similarity={similarity}
-                cartSearch={this.props.cartSearch ? track.cartSearch : undefined}
-                cartSearchGroups={this.props.cartSearch?.result?.groups}
-                onCartSearchMiss={() => this.props.onCartSearchMiss(track)}
+                cartSearch={this.props.cartSearch ? (track.cartSearch as TrackCartSearch | undefined) : undefined}
+                cartSearchGroups={this.props.cartSearch?.result?.groups as { name?: string; size?: number }[] | undefined}
+                onCartSearchMiss={() => this.props.onCartSearchMiss!(track as SearchTrack)}
                 trackStores={stores}
                 stores={this.props.stores}
                 selected={this.state.selectedTrack === id}
@@ -618,22 +743,22 @@ class Tracks extends Component {
                 onUpdateCarts={this.props.onUpdateCarts}
                 onRemoveFromCart={this.props.onRemoveFromCart}
                 onFollowClicked={() => {
-                  this.props.onFollowClicked(track)
+                  this.props.onFollowClicked!(track)
                 }}
                 onIgnoreClicked={() => {
-                  this.props.onIgnoreClicked(track)
+                  this.props.onIgnoreClicked!(track)
                 }}
                 onIgnoreArtistsByLabels={() =>
-                  this.props.onIgnoreArtistsByLabels({
+                  this.props.onIgnoreArtistsByLabels!({
                     artistIds: artists.map(R.prop('id')),
                     labelIds: labels.map(R.prop('id')),
                   })
                 }
-                onCartButtonClick={this.props.onCartButtonClick}
-                onCreateCartClick={this.props.onCreateCartClick}
-                onMarkPurchasedButtonClick={this.props.onMarkPurchasedButtonClick}
+                onCartButtonClick={this.props.onCartButtonClick!}
+                onCreateCartClick={this.props.onCreateCartClick!}
+                onMarkPurchasedButtonClick={this.props.onMarkPurchasedButtonClick!}
                 onCartFilterChange={this.onCartFilterChange.bind(this)}
-                onMarkHeardButtonClick={this.props.onMarkHeardButtonClick}
+                onMarkHeardButtonClick={this.props.onMarkHeardButtonClick!}
                 onToggleHeard={this.props.onToggleHeard}
                 onAddEntityToSearch={this.props.onAddEntityToSearch}
               />
@@ -649,7 +774,7 @@ class Tracks extends Component {
   }
 
   // A message shown in place of the tracks, inside the track list (below the column headers).
-  renderListMessage(className, content) {
+  renderListMessage(className: string, content: React.ReactNode) {
     return (
       <tr className={className} data-testid={className} style={{ display: 'flex', width: '100%', background: 'none' }}>
         <td
@@ -671,15 +796,17 @@ class Tracks extends Component {
   async refreshTracks() {
     this.setState({ updatingTracks: true })
     try {
-      await this.props.onUpdateTracksClicked()
+      await this.props.onUpdateTracksClicked!()
     } finally {
       this.setState({ updatingTracks: false })
     }
   }
 
-  isSubscribed(storeName) {
+  isSubscribed(storeName: string) {
+    // TODO(types): Tracks has no getNotificationSubscriptions, so calling isSubscribed would throw (nothing calls it)
+    // @ts-expect-error getNotificationSubscriptions does not exist on Tracks (TODO above)
     const notificationSubscriptions = this.getNotificationSubscriptions()
-    return notificationSubscriptions.find(({ storeName: name }) => storeName === name) !== undefined
+    return notificationSubscriptions.find(({ storeName: name }: { storeName: string }) => storeName === name) !== undefined
   }
 
   render() {
@@ -695,7 +822,7 @@ class Tracks extends Component {
 
     const tracks = this.props.tracks
 
-    const emptyListLabels = {
+    const emptyListLabels: Record<string, React.ReactNode> = {
       search:
         this.props.searchError !== undefined
           ? this.props.searchError
@@ -780,7 +907,7 @@ class Tracks extends Component {
                         <CartReviewSwitch
                           cartReview={cartReview}
                           disabled={this.props.fetchingCartDetails}
-                          onChange={(enabled) => this.props.onSetCartReviewEnabled(enabled)}
+                          onChange={(enabled: boolean) => this.props.onSetCartReviewEnabled!(enabled)}
                         />
                       )}
                       {reviewing && (
@@ -813,7 +940,7 @@ class Tracks extends Component {
                           data-testid="cart-find-similar"
                           disabled={this.props.fetchingCartDetails}
                           title="Find tracks that sound like this cart, group by group"
-                          onClick={() => this.props.onFindSimilarToCart(this.props.selectedCart)}
+                          onClick={() => this.props.onFindSimilarToCart!(this.props.selectedCart)}
                         >
                           <FontAwesomeIcon icon="magnifying-glass" /> Find similar
                         </button>
@@ -830,7 +957,7 @@ class Tracks extends Component {
             {this.props.listState === 'carts' && this.props.notice && (
               <tr style={{ display: 'block' }}>
                 <td style={{ display: 'block', padding: 0 }}>
-                  <UndoNotice notice={this.props.notice} onDismiss={this.props.onDismissNotice} />
+                  <UndoNotice notice={this.props.notice} onDismiss={this.props.onDismissNotice!} />
                 </td>
               </tr>
             )}
@@ -844,7 +971,7 @@ class Tracks extends Component {
                   highlightedTrackId={this.state.selectedTrack}
                   onChange={this.props.onCartSearchChange}
                   onSaveGroup={this.props.onSaveCartSearchGroup}
-                  onPointClick={(trackId) => this.scrollToTrack(trackId)}
+                  onPointClick={(trackId: number | string) => this.scrollToTrack(trackId)}
                 />
                 {this.props.searchInProgress && (
                   <tr style={{ display: 'block', borderBottom: '1px solid black', padding: '0 8px', background: '#222' }}>
@@ -953,7 +1080,7 @@ class Tracks extends Component {
                               <ToggleButton
                                 id={elementId}
                                 checked={this.props.enabledStores?.includes(storeName)}
-                                onChange={() => this.props.onToggleStoreEnabled(storeName)}
+                                onChange={() => this.props.onToggleStoreEnabled!(storeName)}
                               />
                             </div>
                           </div>
@@ -980,7 +1107,7 @@ class Tracks extends Component {
                               <ToggleButton
                                 id={elementId}
                                 checked={storeDisabled ? false : this.props.enabledStoreSearch?.includes(storeName)}
-                                onChange={() => this.props.onToggleStoreSearchEnabled(storeName)}
+                                onChange={() => this.props.onToggleStoreSearchEnabled!(storeName)}
                               />
                             </div>
                           </div>
@@ -1069,7 +1196,7 @@ class Tracks extends Component {
               !listInfo &&
               !this.props.fetchingCartDetails &&
               tracks.length === 0 &&
-              this.renderListMessage('cart-review-empty', emptyReviewTabMessage(cartReview.reviewFilter))}
+              this.renderListMessage('cart-review-empty', emptyReviewTabMessage(cartReview!.reviewFilter))}
             {!this.props.fetchingCartDetails &&
               this.renderTracks(
                 this.props.listState === 'carts'

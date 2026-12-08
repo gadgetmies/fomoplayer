@@ -11,10 +11,28 @@ import { audioDistanceTitle, formatAudioDistance } from './audioDistance'
 import { Link } from 'react-router-dom'
 import Popup from './Popup'
 import { GroupDot } from './CartSearchControls'
-import { CartDropDownButton } from './CartDropDownButton'
+import { CartDropDownButton as CartDropDownButtonComponent } from './CartDropDownButton'
 import ReviewButtons from './ReviewButtons'
+import type { ReviewState } from './cartReview'
+import type { EntityClickHandler, FollowsLike } from './trackFunctions'
+import type {
+  Cart,
+  ScoreDetailEntry,
+  ScoreDetails,
+  StoreDetails,
+  TrackArtist,
+  TrackGenre,
+  TrackKey,
+  TrackLabel,
+  TrackRelease,
+  TrackStore,
+} from 'fomoplayer_shared/types'
 
-const isNumber = (value) => typeof value === 'number' && !Number.isNaN(value)
+// TODO(types): CartDropDownButton is still JavaScript, so TypeScript infers every prop as required; remove the cast when
+// it is typed.
+const CartDropDownButton = CartDropDownButtonComponent as unknown as React.ComponentType<Record<string, unknown>>
+
+const isNumber = (value: unknown): value is number => typeof value === 'number' && !Number.isNaN(value)
 
 // Swipe-right-to-mark-heard gesture tuning (mobile / touch devices).
 const SWIPE_HEARD_THRESHOLD = 90 // px the row must travel right before a release marks it heard
@@ -41,8 +59,117 @@ const supportsTouchGestures = () => {
   return typeof window !== 'undefined' && 'ontouchstart' in window
 }
 
-class Track extends Component {
-  constructor(props) {
+// The review controls of a row in a cart under review.
+export interface TrackReview {
+  state: ReviewState
+  // The All tab dims the decided tracks, so the ones still to review stand out.
+  dimDecided: boolean
+  onDecide: (state: ReviewState) => void
+  onSwipeDecide: (state: ReviewState) => void
+}
+
+// The fit of a track of a cart similarity search.
+export interface TrackCartSearch {
+  group: number
+  fit: number
+  closerThan: number
+  similarity: number
+  nextGroup: number | null | undefined
+  nextFit: number
+}
+
+export interface TrackProps {
+  mode?: string
+  listState: string
+  cartUuid?: string
+  review?: TrackReview
+  carts: Cart[]
+  cartFilter: string
+  defaultCartId?: number
+  selectedCartId?: number
+  selectedCartIsPurchased?: boolean
+  id: number
+  index?: number
+  title: string
+  artists: TrackArtist[]
+  mix?: unknown
+  remixers: TrackArtist[]
+  labels: TrackLabel[]
+  released?: string | null
+  releases?: TrackRelease[]
+  published?: string | null
+  added?: string
+  // Shown in the Arrived column of the notifications list.
+  arrived?: string
+  keys: TrackKey[]
+  bpms: (number | null)[]
+  genres: TrackGenre[]
+  score?: number
+  scoreDetails?: Partial<ScoreDetails>
+  similarity?: number
+  cartSearch?: TrackCartSearch
+  cartSearchGroups?: { name?: string; size?: number }[]
+  onCartSearchMiss?: () => void
+  trackStores: TrackStore[]
+  stores: StoreDetails[]
+  // TODO(types): no caller passes `inCart`; componentDidUpdate compares it, so that comparison is always equal.
+  inCart?: boolean
+  selected?: boolean
+  playing?: boolean
+  playbackFailed?: boolean
+  version?: string | null
+  heard?: string | null
+  enabledStores?: string[]
+  enabledStoreSearch?: string[]
+  selectedCart?: Cart
+  inDefaultCart?: boolean
+  inCurrentCart?: boolean
+  inCarts: Pick<Cart, 'id'>[]
+  popupAbove?: boolean
+  processingCart?: boolean
+  processingTrack?: number | string | null
+  follows?: FollowsLike
+  noPreviews?: boolean
+  // Why the track is listed (Notifications).
+  why?: React.ReactNode
+  onClick: () => void
+  onDoubleClick: () => void
+  onTouchTap?: () => void
+  onAddToCart?: unknown
+  onCreateCart?: unknown
+  onUpdateCarts?: unknown
+  onRemoveFromCart?: unknown
+  onFollowClicked?: () => void
+  onIgnoreClicked?: () => void
+  onIgnoreArtistsByLabels?: () => void
+  onCartButtonClick: (trackId: number | string, cartId: number, inCart: boolean) => unknown
+  onCreateCartClick: (name: string) => Promise<Cart | undefined>
+  onMarkPurchasedButtonClick: (trackId: number) => unknown
+  onCartFilterChange: (filter: string) => void
+  onClearCartFilter?: () => void
+  onMarkHeardButtonClick: (trackId: number) => unknown
+  onToggleHeard?: (trackId: number, heard: boolean) => unknown
+  onAddEntityToSearch?: EntityClickHandler
+}
+
+interface TrackState {
+  cartButtonDisabled: boolean
+  ignoreArtistsByLabelsDisabled: boolean
+  heardHover: boolean
+  heard?: string | null
+  processingCart: boolean
+  newCartName: string
+  swipeOffset: number
+  swiping: boolean
+}
+
+class Track extends Component<TrackProps, TrackState> {
+  swipeStartX: number | null
+  swipeStartY: number | null
+  swipeDirection: 'horizontal' | 'vertical' | null
+  swiped: boolean
+
+  constructor(props: TrackProps) {
     super(props)
     this.state = {
       cartButtonDisabled: false,
@@ -81,7 +208,7 @@ class Track extends Component {
     return this.isSwipeToReviewEnabled() || this.isSwipeToToggleHeardEnabled()
   }
 
-  handleSwipeTouchStart(event) {
+  handleSwipeTouchStart(event: React.TouchEvent) {
     if (!this.isSwipeEnabled()) return
     const touch = event.touches[0]
     if (!touch) return
@@ -94,12 +221,12 @@ class Track extends Component {
     }
   }
 
-  handleSwipeTouchMove(event) {
+  handleSwipeTouchMove(event: React.TouchEvent) {
     if (this.swipeStartX === null) return
     const touch = event.touches[0]
     if (!touch) return
     const deltaX = touch.clientX - this.swipeStartX
-    const deltaY = touch.clientY - this.swipeStartY
+    const deltaY = touch.clientY - this.swipeStartY!
 
     if (this.swipeDirection === null) {
       if (Math.abs(deltaX) < SWIPE_DIRECTION_LOCK && Math.abs(deltaY) < SWIPE_DIRECTION_LOCK) return
@@ -124,15 +251,15 @@ class Track extends Component {
   }
 
   // How far the row follows a review swipe: either way, but short of the threshold toward the track's current state.
-  reviewSwipeOffset(deltaX) {
-    const state = this.props.review.state
+  reviewSwipeOffset(deltaX: number) {
+    const state = this.props.review!.state
     const max = state === 'accepted' ? SWIPE_REVIEW_STOP_SHORT : SWIPE_HEARD_MAX
     const min = state === 'rejected' ? -SWIPE_REVIEW_STOP_SHORT : -SWIPE_HEARD_MAX
     return Math.max(min, Math.min(max, deltaX))
   }
 
   // The browser took the touch over (a scroll, a system gesture): a review swipe slides back and decides nothing.
-  handleSwipeTouchCancel(event) {
+  handleSwipeTouchCancel(event: React.TouchEvent) {
     if (!this.props.review) return this.handleSwipeTouchEnd(event)
     this.swipeStartX = null
     this.swipeStartY = null
@@ -140,7 +267,7 @@ class Track extends Component {
     if (this.state.swipeOffset !== 0 || this.state.swiping) this.setState({ swipeOffset: 0, swiping: false })
   }
 
-  handleSwipeTouchEnd() {
+  handleSwipeTouchEnd(_event?: React.TouchEvent) {
     if (this.swipeStartX === null) return
     const offset = this.state.swipeOffset
     const horizontal = this.swipeDirection === 'horizontal'
@@ -164,7 +291,7 @@ class Track extends Component {
     // Let the event keep bubbling so the table body's pull-to-refresh handler
     // can reset its own touch state; only the heard toggle is ours.
     if (triggered) {
-      this.props.onToggleHeard(this.props.id, !this.props.heard)
+      this.props.onToggleHeard!(this.props.id, !this.props.heard)
     }
   }
 
@@ -174,17 +301,17 @@ class Track extends Component {
     // this.refs['row'].scrollIntoView()
   }
 
-  componentDidUpdate(prevProps) {
+  componentDidUpdate(prevProps: TrackProps) {
     if (!R.equals(prevProps.inCart, this.props.inCart)) {
       this.setState({ cartButtonDisabled: false })
     }
   }
 
-  setHeardHover(toState) {
+  setHeardHover(toState: boolean) {
     return this.setState({ heardHover: toState })
   }
 
-  getStoreTrackByStoreCode(code) {
+  getStoreTrackByStoreCode(code: string) {
     return this.props.trackStores.find(R.propEq(code, 'code'))
   }
 
@@ -228,7 +355,7 @@ class Track extends Component {
                 onClick={(e) => {
                   e.stopPropagation()
                 }}
-                href={trackStore.url || trackStore.release.url}
+                href={trackStore.url || trackStore.release.url || undefined}
                 title={`Open in ${trackStore.name}`}
                 key={trackStore.name}
                 className="pill pill-link pill-link-collapse table-cell-button"
@@ -274,9 +401,9 @@ class Track extends Component {
         <p>You can open the track or search for it using the store links on the right.</p>
       </>
     )
-    const [_, heardDate, heardTime] = !this.props.heard
-      ? []
-      : new Date(Date.parse(this.props.heard)).toISOString().match(/(.*)T(.*):/)
+    const [_, heardDate, heardTime] = (
+      !this.props.heard ? [] : new Date(Date.parse(this.props.heard)).toISOString().match(/(.*)T(.*):/)
+    ) as string[]
     const review = this.props.review
     const swipeEnabled = this.isSwipeEnabled()
     const { swipeOffset, swiping } = this.state
@@ -466,7 +593,7 @@ class Track extends Component {
                 '-'
               ) : (
                 <ul className="comma-list">
-                  {this.props.bpms.filter(R.identity).map((bpm) => (
+                  {(this.props.bpms.filter(R.identity) as number[]).map((bpm) => (
                     <li key={bpm}>{Math.round(bpm)}</li>
                   ))}
                 </ul>
@@ -545,14 +672,17 @@ class Track extends Component {
                         </tr>
                       </thead>
                       <tbody>
-                        {Object.entries(
-                          R.omit(['artists_starred', 'label_starred'], scoreDetails) || {},
+                        {(
+                          Object.entries(R.omit(['artists_starred', 'label_starred'], scoreDetails) || {}) as [
+                            string,
+                            ScoreDetailEntry,
+                          ][]
                         ).map(([key, value]) => (
                           <tr key={key}>
                             <td>{scoreWeights[key]?.label}</td>
                             <td>{value.score}</td>
                             <td>{value.weight}</td>
-                            <td>{Math.round(value.score * value.weight * 100) / 100}</td>
+                            <td>{Math.round(value.score! * value.weight! * 100) / 100}</td>
                           </tr>
                         ))}
                       </tbody>
@@ -631,7 +761,7 @@ class Track extends Component {
               style={{ overflow: 'visible' }}
             >
               <button
-                disabled={this.props.heard}
+                disabled={Boolean(this.props.heard)}
                 className={'button button-push_button button-push_button-small button-push_button-primary'}
                 onClick={(e) => {
                   this.props.onMarkHeardButtonClick(this.props.id)
@@ -656,7 +786,7 @@ class Track extends Component {
                   data-testid="cart-search-not-this"
                   onClick={(e) => {
                     e.stopPropagation()
-                    this.props.onCartSearchMiss()
+                    this.props.onCartSearchMiss!()
                   }}
                 >
                   <FontAwesomeIcon icon="ban" />
@@ -664,7 +794,7 @@ class Track extends Component {
               </span>
             ) : (
               <>
-                {R.intersperse(' ', actions || [])}{' '}
+                {R.intersperse<React.ReactNode>(' ', (actions || []) as React.ReactNode[])}{' '}
                 {(this.props.listState !== 'carts' ||
                   this.props.mode !== 'app' ||
                   this.props.enabledStoreSearch?.includes('Youtube')) &&
@@ -693,7 +823,7 @@ class Track extends Component {
 
   // Fit 0–100 for a cart similarity search result, with the explanation in a hover/tap popup.
   renderFitPill() {
-    const { group, fit, closerThan, similarity, nextGroup, nextFit } = this.props.cartSearch
+    const { group, fit, closerThan, similarity, nextGroup, nextFit } = this.props.cartSearch!
     const groups = this.props.cartSearchGroups || []
     const groupName = groups[group]?.name || `Group ${group + 1}`
     const nextName = nextGroup !== null && nextGroup !== undefined ? groups[nextGroup]?.name : null

@@ -1,5 +1,5 @@
 import Preview from './Preview.js'
-import Tracks from './Tracks.js'
+import Tracks from './Tracks'
 import React, { Component } from 'react'
 import RecoverableBoundary from './RecoverableBoundary'
 import * as R from 'ramda'
