@@ -1,5 +1,5 @@
 import React, { Component } from 'react'
-import { requestWithCredentials } from './request-json-with-credentials.js'
+import { requestWithCredentials } from './request-json-with-credentials'
 import * as R from 'ramda'
 import SpinnerButton from './SpinnerButton.js'
 

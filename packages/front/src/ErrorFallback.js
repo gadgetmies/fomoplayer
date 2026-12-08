@@ -1,6 +1,6 @@
 import React from 'react'
 import { Sentry } from './sentry'
-import { requestWithCredentials } from './request-json-with-credentials.js'
+import { requestWithCredentials } from './request-json-with-credentials'
 import './buttons.css'
 import './ErrorFallback.css'
 

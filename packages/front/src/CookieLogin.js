@@ -1,5 +1,5 @@
 import React, { Component } from 'react'
-import { requestWithCredentials } from './request-json-with-credentials.js'
+import { requestWithCredentials } from './request-json-with-credentials'
 import { FontAwesomeIcon } from '@fortawesome/react-fontawesome'
 import PillButton from './PillButton.js'
 import SpinneButton from './SpinnerButton.js'
