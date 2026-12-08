@@ -1,23 +1,34 @@
-'use strict'
+import { Parser } from 'node-sql-parser'
+import type { FomoPlayerClient } from '../src/client'
 
-const { Parser } = require('node-sql-parser')
+// node-sql-parser's AST type has no `with`; the parsed select statements carry it.
+type Statement = { type?: string; with?: { stmt?: { type?: string } }[] | null }
 
-const isSelectOnly = (userSql) => {
+interface Tool {
+  name: string
+  description: string
+  inputSchema: Record<string, unknown>
+  // Each tool's handler takes its own argument shape and returns the API's untyped JSON.
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  handler: (args: any) => Promise<any>
+}
+
+const isSelectOnly = (userSql: string): boolean => {
   try {
     const parser = new Parser()
     const ast = parser.astify(userSql, { database: 'PostgreSQL' })
-    const stmts = Array.isArray(ast) ? ast : [ast]
-    if (!stmts.every((s) => s.type === 'select')) return false
+    const stmts = (Array.isArray(ast) ? ast : [ast]) as unknown as Statement[]
+    if (!stmts.every((s: { type?: string }) => s.type === 'select')) return false
     // Reject writable CTEs: WITH x AS (INSERT/UPDATE/DELETE ...) SELECT ...
     return stmts.every(
-      (s) => !s.with || s.with.every((cte) => cte.stmt?.type === 'select'),
+      (s) => !s.with || s.with.every((cte: { stmt?: { type?: string } }) => cte.stmt?.type === 'select'),
     )
   } catch {
     return false
   }
 }
 
-const defineTools = (client) => [
+const defineTools = (client: FomoPlayerClient): Tool[] => [
   {
     name: 'get_schema',
     description: 'Get the database schema including table and column definitions',
@@ -34,7 +45,7 @@ const defineTools = (client) => [
       },
       required: ['sql'],
     },
-    handler: async ({ sql }) => {
+    handler: async ({ sql }: { sql: string }) => {
       if (!isSelectOnly(sql)) {
         throw new Error('Only SELECT statements are allowed')
       }
@@ -53,7 +64,7 @@ const defineTools = (client) => [
         limit: { type: 'number', description: 'Number of tracks from each list (1–200, default 20)' },
       },
     },
-    handler: async ({ store, limit } = {}) => client.getTracks({ store, limit }),
+    handler: async ({ store, limit }: { store?: string; limit?: number } = {}) => client.getTracks({ store, limit }),
   },
   {
     name: 'mark_track_heard',
@@ -65,7 +76,7 @@ const defineTools = (client) => [
       },
       required: ['id'],
     },
-    handler: async ({ id }) => client.markTrackHeard(id),
+    handler: async ({ id }: { id: number }) => client.markTrackHeard(id),
   },
   {
     name: 'mark_all_heard',
@@ -76,7 +87,7 @@ const defineTools = (client) => [
         interval: { type: 'string', description: 'Time interval (e.g. "1 day")' },
       },
     },
-    handler: async ({ interval } = {}) => client.markAllHeard(true, interval),
+    handler: async ({ interval }: { interval?: string } = {}) => client.markAllHeard(true, interval),
   },
   {
     name: 'undo_mark_heard',
@@ -88,7 +99,7 @@ const defineTools = (client) => [
       },
       required: ['since'],
     },
-    handler: async ({ since }) => client.undoHeard(since),
+    handler: async ({ since }: { since: string }) => client.undoHeard(since),
   },
   {
     name: 'list_follows',
@@ -105,8 +116,8 @@ const defineTools = (client) => [
       },
       required: ['type'],
     },
-    handler: async ({ type, store } = {}) => {
-      const params = store ? { store } : {}
+    handler: async ({ type, store }: { type: string; store?: string } = {} as { type: string }) => {
+      const params: Record<string, string> = store ? { store } : {}
       if (type === 'artists') return client.getArtistFollows(params)
       if (type === 'labels') return client.getLabelFollows(params)
       if (type === 'playlists') return client.getPlaylistFollows(params)
@@ -128,7 +139,7 @@ const defineTools = (client) => [
       },
       required: ['type', 'url'],
     },
-    handler: async ({ type, url }) => {
+    handler: async ({ type, url }: { type: string; url: string }) => {
       if (type === 'artists') return client.addArtistFollows([{ url }])
       if (type === 'labels') return client.addLabelFollows([{ url }])
       if (type === 'playlists') return client.addPlaylistFollows([{ url }])
@@ -149,7 +160,7 @@ const defineTools = (client) => [
       },
       required: ['type'],
     },
-    handler: async ({ type }) => {
+    handler: async ({ type }: { type: string }) => {
       if (type === 'artists') return client.getArtistIgnores()
       if (type === 'labels') return client.getLabelIgnores()
       throw new Error(`Unknown ignore type: ${type}`)
@@ -170,7 +181,7 @@ const defineTools = (client) => [
       },
       required: ['type', 'id'],
     },
-    handler: async ({ type, id }) => {
+    handler: async ({ type, id }: { type: string; id: number }) => {
       if (type === 'artists') return client.addArtistIgnore(id)
       if (type === 'labels') return client.addLabelIgnore(id)
       if (type === 'releases') return client.addReleaseIgnore(id)
@@ -192,7 +203,7 @@ const defineTools = (client) => [
       },
       required: ['type', 'id'],
     },
-    handler: async ({ type, id }) => {
+    handler: async ({ type, id }: { type: string; id: number }) => {
       if (type === 'artists') return client.removeArtistIgnore(id)
       if (type === 'labels') return client.removeLabelIgnore(id)
       throw new Error(`Unknown ignore type: ${type}`)
@@ -214,7 +225,7 @@ const defineTools = (client) => [
       },
       required: ['name'],
     },
-    handler: async ({ name }) => client.createCart(name),
+    handler: async ({ name }: { name: string }) => client.createCart(name),
   },
   {
     name: 'delete_cart',
@@ -226,7 +237,7 @@ const defineTools = (client) => [
       },
       required: ['id'],
     },
-    handler: async ({ id }) => client.deleteCart(id),
+    handler: async ({ id }: { id: number }) => client.deleteCart(id),
   },
   {
     name: 'list_cart_tracks',
@@ -238,7 +249,7 @@ const defineTools = (client) => [
       },
       required: ['cartId'],
     },
-    handler: async ({ cartId }) => client.getCartTracks(cartId),
+    handler: async ({ cartId }: { cartId: number }) => client.getCartTracks(cartId),
   },
   {
     name: 'list_search_notifications',
@@ -257,7 +268,7 @@ const defineTools = (client) => [
       },
       required: ['string'],
     },
-    handler: async ({ string, store }) => client.addSearchNotification(string, store),
+    handler: async ({ string, store }: { string: string; store?: string }) => client.addSearchNotification(string, store),
   },
   {
     name: 'remove_search_notification',
@@ -269,7 +280,7 @@ const defineTools = (client) => [
       },
       required: ['id'],
     },
-    handler: async ({ id }) => client.removeSearchNotification(id),
+    handler: async ({ id }: { id: number }) => client.removeSearchNotification(id),
   },
   {
     name: 'get_score_weights',
@@ -287,7 +298,7 @@ const defineTools = (client) => [
       },
       required: ['weights'],
     },
-    handler: async ({ weights }) => client.setScoreWeights(weights),
+    handler: async ({ weights }: { weights: unknown }) => client.setScoreWeights(weights),
   },
   {
     name: 'get_settings',
@@ -305,7 +316,7 @@ const defineTools = (client) => [
       },
       required: ['email'],
     },
-    handler: async ({ email }) => client.setEmail(email),
+    handler: async ({ email }: { email: string }) => client.setEmail(email),
   },
   {
     name: 'search',
@@ -322,7 +333,7 @@ const defineTools = (client) => [
       },
       required: ['type', 'query'],
     },
-    handler: async ({ type, query }) => client.search(type, query),
+    handler: async ({ type, query }: { type: string; query: string }) => client.search(type, query),
   },
   {
     name: 'list_api_keys',
@@ -340,8 +351,8 @@ const defineTools = (client) => [
       },
       required: ['id'],
     },
-    handler: async ({ id }) => client.revokeApiKey(id),
+    handler: async ({ id }: { id: number }) => client.revokeApiKey(id),
   },
 ]
 
-module.exports = { defineTools }
+export { defineTools }
