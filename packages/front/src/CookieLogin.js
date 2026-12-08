@@ -1,8 +1,8 @@
 import React, { Component } from 'react'
 import { requestWithCredentials } from './request-json-with-credentials'
 import { FontAwesomeIcon } from '@fortawesome/react-fontawesome'
-import PillButton from './PillButton.js'
-import SpinneButton from './SpinnerButton.js'
+import PillButton from './PillButton'
+import SpinneButton from './SpinnerButton'
 
 export default class CookieLogin extends Component {
   constructor(props) {

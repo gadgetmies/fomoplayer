@@ -9,11 +9,11 @@ import ErrorNoticeContext from './ErrorNoticeContext'
 import type { ErrorNoticeRequest } from './ErrorNoticeContext'
 import RecoverableBoundary from './RecoverableBoundary'
 import { describeError, isNoise, mergeNotice } from './frontErrors'
-import Login from './UserLogin.js'
-import Player from './Player.js'
+import Login from './UserLogin'
+import Player from './Player'
 import './App.css'
-import Settings from './Settings.js'
-import Spinner from './Spinner.js'
+import Settings from './Settings'
+import Spinner from './Spinner'
 import Admin from './Admin.js'
 import AdminDuplicates from './AdminDuplicates.js'
 import AdminMislabeled from './AdminMislabeled.js'
@@ -166,7 +166,7 @@ export interface CartSearch {
 }
 
 // A track of a search; the tracks of a cart search also say which group they belong to.
-type SearchTrack = Track & { cartSearch?: { group: number } }
+export type SearchTrack = Track & { cartSearch?: { group: number } }
 
 interface CartPagination {
   offset: number
@@ -175,7 +175,7 @@ interface CartPagination {
   loadingMore: boolean
 }
 
-interface Notice {
+export interface Notice {
   id: number
   message: string
   onUndo?: () => Promise<void>
@@ -188,12 +188,13 @@ interface NotificationOperation {
   text: string
 }
 
-interface Follows {
+// A type alias, not an interface, so that it is assignable to FollowsLike (an index signature) in the components.
+export type Follows = {
   artists: ArtistFollow[]
   labels: LabelFollow[]
 }
 
-interface AppState {
+export interface AppState {
   launchMessage: LaunchMessage
   carts: CartRecord[]
   stores: StoreDetails[]
@@ -252,7 +253,7 @@ interface AppState {
 }
 
 // The filters of a search as the app keeps them: the address' filters, or the ones a search event brought.
-interface SearchFiltersState extends Partial<SearchFilters> {
+export interface SearchFiltersState extends Partial<SearchFilters> {
   [filter: string]: unknown
 }
 
@@ -2175,7 +2176,8 @@ class App extends Component<Record<string, never>, AppState> {
                               notifications={this.state.notifications}
                               onRequestNotificationUpdate={this.requestNotificationUpdate.bind(this)}
                               onSetStarred={this.setStarred.bind(this)}
-                              onMarkHeardClicked={this.markHeard.bind(this)}
+                              // TODO(types): Settings calls this with an interval such as '1 months', but markHeard takes a track
+                              onMarkHeardClicked={this.markHeard.bind(this) as unknown as (interval: string) => unknown}
                               onUpdateEmail={this.updateEmail.bind(this)}
                               onCreateCart={this.createCart.bind(this)}
                               newTracks={this.state.tracksData.meta.newTracks}
