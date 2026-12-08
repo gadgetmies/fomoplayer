@@ -8,19 +8,32 @@
   justify-content: center;
   width: 28px;
   height: 16px;
-  opacity: 0.5;
   z-index: 2;
   line-height: 0;
 }
 
+/* The icon is faded, not its box: in the pill bar the box's background covers the pills scrolling under it. */
+.search-input-icon > * {
+  margin: 0 !important;
+  opacity: 0.5;
+}
+
 .search_bar_pills .search-input-icon {
-  align-self: center;
-  height: 34px;
+  align-self: stretch;
+  height: auto;
   background-color: #050505;
 }
 
-.search-input-icon > * {
-  margin: 0 !important;
+/* Pills scrolling under the icon fade out instead of ending at a hard edge */
+.search_bar_pills .search-input-icon::before {
+  content: '';
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  right: 100%;
+  width: 16px;
+  background: linear-gradient(to right, rgba(5, 5, 5, 0), #050505);
+  pointer-events: none;
 }
 
 .clear-search {
@@ -231,6 +244,8 @@
   flex: 0 1 auto;
   width: 60px;
   min-width: 60px;
+  /* Room for the fade before the icon, so the end of the typed text is not faded */
+  margin-right: 12px;
   field-sizing: content;
   border: none !important;
   background: transparent !important;

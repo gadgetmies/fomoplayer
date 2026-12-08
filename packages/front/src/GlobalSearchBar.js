@@ -18,7 +18,7 @@ const getTermLabel = (term) => {
     case 'genre':
       return term.name ?? `${term.id}`
     case 'track':
-      return term.similar ? `~${term.name ?? term.id ?? ''}` : term.name ?? `${term.id ?? ''}`
+      return term.similar ? `~${term.name ?? term.id ?? ''}` : (term.name ?? `${term.id ?? ''}`)
     case 'cart':
       return `~${term.name ?? 'cart'}`
     case 'artist':
@@ -67,20 +67,22 @@ const GlobalSearchBar = ({
 
   inputValueRef.current = inputValue
 
-  const scrollInputIntoView = () => {
+  // While typing, the bar scrolls to its end so the input is in view. Otherwise it scrolls to its start so the terms
+  // are: on a phone the bar is narrow until focused, and scrolling it to the empty input hid the terms past its left edge.
+  const scrollBarToInputOrTerms = () => {
     const input = inputRef.current
     if (!input) return
     const bar = input.parentElement
-    if (bar) bar.scrollLeft = bar.scrollWidth
+    if (bar) bar.scrollLeft = document.activeElement === input ? bar.scrollWidth : 0
   }
 
   const focusInput = () => {
     inputRef.current?.focus()
-    scrollInputIntoView()
+    scrollBarToInputOrTerms()
   }
 
   useEffect(() => {
-    scrollInputIntoView()
+    scrollBarToInputOrTerms()
   }, [terms.length, inputValue])
   const clearPillSelection = () => {
     setSelectedPillStart(null)
@@ -176,12 +178,13 @@ const GlobalSearchBar = ({
               const track = tracks?.[0]
               if (!track) return null
               const trackVersion = track.version ? ` (${track.version})` : ''
-              return { match: (term) => term.type === 'track' && term.id === t.id, name: `${track.title}${trackVersion}` }
+              return {
+                match: (term) => term.type === 'track' && term.id === t.id,
+                name: `${track.title}${trackVersion}`,
+              }
             }
             const data = await requestJSONwithCredentials({ path: `/${t.type}s/${t.id}` })
-            return data?.name
-              ? { match: (term) => term.type === t.type && term.id === t.id, name: data.name }
-              : null
+            return data?.name ? { match: (term) => term.type === t.type && term.id === t.id, name: data.name } : null
           } catch {
             return null
           } finally {
@@ -201,7 +204,8 @@ const GlobalSearchBar = ({
             const results = await requestJSONwithCredentials({
               path: `/entities/search?type=${t.type}&q=${encodeURIComponent(t.name)}&limit=5`,
             })
-            const exact = (results || []).find((r) => r.name.toLowerCase() === t.name.toLowerCase()) || (results || [])[0]
+            const exact =
+              (results || []).find((r) => r.name.toLowerCase() === t.name.toLowerCase()) || (results || [])[0]
             if (!exact) return null
             return {
               match: (term) =>
@@ -347,7 +351,13 @@ const GlobalSearchBar = ({
       return
     }
 
-    if (e.shiftKey && (e.key === 'ArrowLeft' || e.key === 'ArrowRight') && inputValue === '' && !inQuote && terms.length > 0) {
+    if (
+      e.shiftKey &&
+      (e.key === 'ArrowLeft' || e.key === 'ArrowRight') &&
+      inputValue === '' &&
+      !inQuote &&
+      terms.length > 0
+    ) {
       e.preventDefault()
       selectAllPressedRef.current = false
 
@@ -526,6 +536,7 @@ const GlobalSearchBar = ({
         clearPillSelection()
         focusInput()
       }}
+      onInputFocusChange={scrollBarToInputOrTerms}
       onInputClick={(e) => {
         e.stopPropagation()
         clearPillSelection()
