@@ -1,18 +1,24 @@
-const fs = require('fs')
-const path = require('path')
-const express = require('express')
-const bodyParser = require('body-parser')
-const defaultConfig = require('../config')
-const logger = require('fomoplayer_shared').logger(__filename)
-const { verifyEmail, getCartDetails } = require('./logic.js')
-const { parsePage, parseStores, parseDate, parseReview } = require('./shared/request-params')
-const { CART_TRACKS_PAGE } = require('./shared/cart')
-const { queryAccountCount: defaultQueryAccountCount, addEmailToWaitingList: defaultAddEmailToWaitingList } = require('./db')
+import fomoplayerShared = require('fomoplayer_shared')
+import fs = require('fs')
+import path = require('path')
+import express from 'express'
+import bodyParser from 'body-parser'
+import defaultConfig = require('../config')
+import { verifyEmail, getCartDetails } from './logic'
+import { parsePage, parseStores, parseDate, parseReview } from './shared/request-params'
+import { CART_TRACKS_PAGE } from './shared/cart'
+import { queryAccountCount as defaultQueryAccountCount, addEmailToWaitingList as defaultAddEmailToWaitingList } from './db'
+
+const logger = fomoplayerShared.logger(__filename)
 
 const createPublicRouter = ({
   config = defaultConfig,
   queryAccountCount = defaultQueryAccountCount,
   addEmailToWaitingList = defaultAddEmailToWaitingList,
+}: {
+  config?: typeof defaultConfig
+  queryAccountCount?: typeof defaultQueryAccountCount
+  addEmailToWaitingList?: typeof defaultAddEmailToWaitingList
 } = {}) => {
   const router = express.Router()
   router.use(bodyParser.json())
@@ -30,9 +36,10 @@ const createPublicRouter = ({
     },
   )
 
-  router.use('/stores', require('./stores/index.js').router)
+  const storesModule: typeof import('./stores/index') = require('./stores/index')
+  router.use('/stores', storesModule.router)
 
-  const replaceAppUrl = (html) => html.replace(/APP_URL/g, config.frontendURL)
+  const replaceAppUrl = (html: string) => html.replace(/APP_URL/g, String(config.frontendURL))
   const emailVerificationSuccessPage = replaceAppUrl(
     fs.readFileSync(path.resolve(__dirname, 'static/email_verification_success.html'), { encoding: 'utf8' }),
   )
@@ -79,5 +86,5 @@ const createPublicRouter = ({
 }
 
 const router = createPublicRouter()
-module.exports = router
-module.exports.createPublicRouter = createPublicRouter
+
+export = Object.assign(router, { createPublicRouter })

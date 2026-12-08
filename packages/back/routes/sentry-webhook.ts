@@ -1,4 +1,12 @@
 'use strict'
+import crypto = require('crypto')
+import express = require('express')
+import fomoplayerShared = require('fomoplayer_shared')
+import { denylistMatch, belowThreshold, composePipeline } from '../services/sentry-triage/filters'
+import defaultTriageConfig = require('../config/sentry-triage')
+import { createDispatcher } from '../services/github-dispatch'
+
+const defaultLogger = fomoplayerShared.logger(__filename)
 
 // POST /api/sentry-webhook
 //
@@ -11,17 +19,6 @@
 // Ship-dark by default: when TRIAGE_ENABLED !== 'true', every request
 // short-circuits with skip reason `triage_disabled`.
 
-const crypto = require('crypto')
-const express = require('express')
-const defaultLogger = require('fomoplayer_shared').logger(__filename)
-
-const {
-  denylistMatch,
-  belowThreshold,
-  composePipeline,
-} = require('../services/sentry-triage/filters')
-const defaultTriageConfig = require('../config/sentry-triage')
-const { createDispatcher } = require('../services/github-dispatch')
 
 const SIGNATURE_HEADERS = ['sentry-hook-signature', 'x-sentry-signature']
 const HOOK_RESOURCE_HEADER = 'sentry-hook-resource'
@@ -29,7 +26,22 @@ const HOOK_RESOURCE_HEADER = 'sentry-hook-resource'
 const SUPPORTED_RESOURCES = new Set(['issue'])
 const SUPPORTED_ACTIONS = new Set(['created', 'unresolved'])
 
-const verifySignature = (rawBody, header, secret) => {
+interface SentryIssueEvent {
+  action?: string
+  event?: string
+  data?: { issue?: { id?: string } }
+  issue?: { id?: string }
+  [key: string]: unknown
+}
+
+// What Octokit throws: an Error with the HTTP status of the failed request, directly or on `response`.
+interface GithubError {
+  message?: string
+  status?: number
+  response?: { status?: number }
+}
+
+const verifySignature = (rawBody: Buffer, header: unknown, secret: string) => {
   if (!header || typeof header !== 'string') return false
   const expected = crypto.createHmac('sha256', secret).update(rawBody).digest('hex')
   const given = header.startsWith('sha256=') ? header.slice(7) : header
@@ -41,7 +53,7 @@ const verifySignature = (rawBody, header, secret) => {
   }
 }
 
-const readSignature = (req) => {
+const readSignature = (req: express.Request) => {
   for (const name of SIGNATURE_HEADERS) {
     const value = req.headers[name]
     if (value) return value
@@ -49,7 +61,7 @@ const readSignature = (req) => {
   return undefined
 }
 
-const sentryIdFor = (event) => event?.data?.issue?.id || event?.issue?.id
+const sentryIdFor = (event: SentryIssueEvent) => event?.data?.issue?.id || event?.issue?.id
 
 const createSentryWebhookRouter = ({
   triageConfig = defaultTriageConfig,
@@ -58,6 +70,13 @@ const createSentryWebhookRouter = ({
   buildDispatcher = createDispatcher,
   logger = defaultLogger,
   now = () => new Date(),
+}: {
+  triageConfig?: typeof defaultTriageConfig
+  webhookSecret?: string
+  triageEnabled?: boolean
+  buildDispatcher?: typeof createDispatcher
+  logger?: typeof defaultLogger
+  now?: () => Date
 } = {}) => {
   const router = express.Router()
 
@@ -79,7 +98,7 @@ const createSentryWebhookRouter = ({
       return res.status(401).json({ status: 'error', message: 'invalid signature' })
     }
 
-    let event
+    let event: SentryIssueEvent
     try {
       event = JSON.parse(rawBody.toString('utf8'))
     } catch (e) {
@@ -107,18 +126,19 @@ const createSentryWebhookRouter = ({
       return res.status(200).json({ status: 'skip', skip: 'triage_disabled', sentry_id: sentryId })
     }
 
-    let dispatcher
+    let dispatcher: Awaited<ReturnType<typeof createDispatcher>>
     try {
       dispatcher = await buildDispatcher()
     } catch (e) {
-      logger.error('Sentry webhook: failed to construct GitHub dispatcher', { error: e?.message })
+      logger.error('Sentry webhook: failed to construct GitHub dispatcher', { error: (e as GithubError | undefined)?.message })
       return res.status(500).json({ status: 'error', message: 'dispatcher_init_failed' })
     }
 
     // In-flight dedup, wont-fix, and rate-limit filters depend on GitHub
     // state, so they're stateful — implement inline instead of in the pure
     // filters module.
-    const githubFilters = [
+    type FilterResult = { reason: string; count?: number; cap?: number } | null
+    const githubFilters: Array<() => Promise<FilterResult>> = [
       async () => {
         const existing = await dispatcher.findOpenForSentryIssue(sentryId)
         return existing ? { reason: 'inflight' } : null
@@ -167,7 +187,8 @@ const createSentryWebhookRouter = ({
           })
           return res.status(200).json({ status: 'skip', skip: result.reason, sentry_id: sentryId })
         }
-      } catch (e) {
+      } catch (err) {
+        const e = err as GithubError | undefined
         const status = e?.status || e?.response?.status
         if (status && status >= 500) {
           logger.error('Sentry triage: GitHub 5xx, asking Sentry to retry', { sentry_id: sentryId, error: e?.message, status })
@@ -178,10 +199,11 @@ const createSentryWebhookRouter = ({
       }
     }
 
-    let priorAttempts = []
+    let priorAttempts: Awaited<ReturnType<typeof dispatcher.findPriorAttempts>> = []
     try {
       priorAttempts = await dispatcher.findPriorAttempts(sentryId)
-    } catch (e) {
+    } catch (err) {
+      const e = err as GithubError | undefined
       logger.warn('Sentry triage: prior-attempts lookup failed; continuing without them', {
         sentry_id: sentryId,
         error: e?.message,
@@ -193,7 +215,8 @@ const createSentryWebhookRouter = ({
       await dispatcher.triggerFixWorkflow(issue.number)
       logger.info('Sentry triage dispatched', { sentry_id: sentryId, issue_number: issue.number })
       return res.status(200).json({ status: 'ok', sentry_id: sentryId, issue_number: issue.number, issue_url: issue.url })
-    } catch (e) {
+    } catch (err) {
+      const e = err as GithubError | undefined
       const status = e?.status || e?.response?.status
       if (status && status >= 500) {
         logger.error('Sentry triage: GitHub 5xx on create/dispatch', { sentry_id: sentryId, error: e?.message, status })
@@ -207,6 +230,4 @@ const createSentryWebhookRouter = ({
   return router
 }
 
-module.exports = createSentryWebhookRouter
-module.exports.createSentryWebhookRouter = createSentryWebhookRouter
-module.exports.verifySignature = verifySignature
+export = Object.assign(createSentryWebhookRouter, { createSentryWebhookRouter, verifySignature })

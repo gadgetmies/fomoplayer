@@ -1,7 +1,8 @@
 'use strict'
-const pg = require('fomoplayer_shared').db.pg
-const sql = require('sql-template-strings')
-const BPromise = require('bluebird')
+import fomoplayerShared = require('fomoplayer_shared')
+import sql from 'sql-template-strings'
+import BPromise = require('bluebird')
+const pg = fomoplayerShared.db.pg
 
 // Previews fetched from the HNSW index per query vector and requested track: several previews can belong to one
 // track, and the tracks the user must not see are dropped after the index scan.
@@ -9,11 +10,11 @@ const POOL_FACTOR = 5
 const MIN_POOL = 40
 const MAX_POOL = 1000
 
-const vectorLiteral = (v) => `[${v.join(',')}]`
+const vectorLiteral = (v: number[]) => `[${v.join(',')}]`
 
 // Preview vectors held per stored embedding type.
-module.exports.queryPreviewEmbeddingCounts = async () =>
-  pg.queryRowsAsync(
+export const queryPreviewEmbeddingCounts = async () =>
+  pg.queryRowsAsync<{ type: string; count: number }>(
     // language=PostgreSQL
     sql`-- queryPreviewEmbeddingCounts
 SELECT store__track_preview_embedding_type::TEXT AS type, COUNT(*)::INT AS count
@@ -21,8 +22,8 @@ FROM store__track_preview_embedding
 GROUP BY store__track_preview_embedding_type`,
   )
 
-module.exports.queryHasPreviewEmbeddings = async (type) => {
-  const [{ exists }] = await pg.queryRowsAsync(
+export const queryHasPreviewEmbeddings = async (type: string) => {
+  const [{ exists }] = await pg.queryRowsAsync<{ exists: boolean }>(
     // language=PostgreSQL
     sql`-- queryHasPreviewEmbeddings
 SELECT EXISTS (SELECT 1 FROM store__track_preview_embedding WHERE store__track_preview_embedding_type = ${type}) AS exists`,
@@ -39,14 +40,25 @@ SELECT EXISTS (SELECT 1 FROM store__track_preview_embedding WHERE store__track_p
  * left out as in the cart similarity search: tracks the user ignores (artist, label, release, artist on label) or
  * purchased, and tracks the user has heard unless `includeHeard`.
  *
- * @returns {Promise<{trackId: number, distance: number, queryIndex: number}[]>}
  */
-module.exports.queryNearestTracks = ({ userId, type, vectors, limit, includeHeard = false }) =>
+export const queryNearestTracks = ({
+  userId,
+  type,
+  vectors,
+  limit,
+  includeHeard = false,
+}: {
+  userId: number
+  type: string
+  vectors: number[][]
+  limit: number
+  includeHeard?: boolean
+}): Promise<Array<{ trackId: number; distance: number; queryIndex: number }>> =>
   BPromise.using(pg.getTransaction(), async (tx) => {
     const poolSize = Math.min(MAX_POOL, Math.max(MIN_POOL, limit * POOL_FACTOR))
     // HNSW returns at most ef_search rows per scan, so it must be at least the pool size.
     await tx.queryAsync(`SET LOCAL hnsw.ef_search = ${poolSize}`)
-    return tx.queryRowsAsync(
+    return tx.queryRowsAsync<{ trackId: number; distance: number; queryIndex: number }>(
       // language=PostgreSQL
       sql`-- queryEmbeddingSimilarTracks
 WITH

@@ -1,13 +1,25 @@
-const sql = require('sql-template-strings')
-const R = require('ramda')
-const pg = require('fomoplayer_shared').db.pg
-const BPromise = require('bluebird')
-const { cryptoKey } = require('../config')
-const logger = require('fomoplayer_shared').logger(__filename)
+import fomoplayerShared = require('fomoplayer_shared')
+import sql from 'sql-template-strings'
+import * as R from 'ramda'
+import BPromise = require('bluebird')
+import { cryptoKey } from '../config'
 
-module.exports.queryLongestPreviewForTrack = (id, stores, format, skip) =>
+const pg = fomoplayerShared.db.pg
+const logger = fomoplayerShared.logger(__filename)
+
+export interface LongestPreview {
+  url: string | null
+  previewId: number
+}
+
+export const queryLongestPreviewForTrack = (
+  id: number | string,
+  stores: string[] | null | undefined,
+  format: string,
+  skip: number | string | undefined,
+) =>
   pg
-    .queryRowsAsync(
+    .queryRowsAsync<LongestPreview>(
       // language=PostgreSQL
       sql`-- queryLongestPreviewForTrack
 SELECT
@@ -28,10 +40,17 @@ ORDER BY
 OFFSET ${skip} LIMIT 1;
 `,
     )
-    .then(R.head)
+    .then((rows) => R.head(rows) as LongestPreview)
 
-module.exports.searchForArtistsAndLabels = (query, stores) =>
-  pg.queryRowsAsync(
+export interface ArtistOrLabelMatch {
+  id: number
+  label: string
+  type: 'artist' | 'label'
+  stores: string[]
+}
+
+export const searchForArtistsAndLabels = (query: string, stores: string[] | null | undefined) =>
+  pg.queryRowsAsync<ArtistOrLabelMatch>(
     // language=PostgreSQL
     sql`-- searchForArtistsAndLabels
 WITH
@@ -85,8 +104,8 @@ UNION ALL
        FROM query))`,
   )
 
-module.exports.queryCartDetailsByUuid = async (uuid) => {
-  const [details] = await pg.queryRowsAsync(
+export const queryCartDetailsByUuid = async (uuid: string) => {
+  const [details] = await pg.queryRowsAsync<{ id: number; isPublic: boolean } | undefined>(
     // language=PostgreSQL
     sql`-- queryCartDetailsByUuid
 SELECT cart_id AS "id", cart_is_public AS "isPublic"
@@ -97,7 +116,7 @@ WHERE cart_uuid = ${uuid}`,
   return details
 }
 
-module.exports.verifyEmail = async (verificationCode) => {
+export const verifyEmail = async (verificationCode: string) => {
   await BPromise.using(pg.getTransaction(), async (tx) => {
     const { rowCount } = await tx.queryAsync(
       // language=PostgreSQL
@@ -119,13 +138,13 @@ module.exports.verifyEmail = async (verificationCode) => {
   })
 }
 
-module.exports.upsertUserAuthorizationTokens = async (
-  userId,
-  storeName,
-  accessToken,
-  refreshToken,
-  expires,
-  scopes,
+export const upsertUserAuthorizationTokens = async (
+  userId: number,
+  storeName: string,
+  accessToken: string,
+  refreshToken: string,
+  expires: number | string,
+  scopes: string[],
 ) => {
   await pg.queryAsync(
     // language=PostgreSQL
@@ -151,8 +170,15 @@ module.exports.upsertUserAuthorizationTokens = async (
   )
 }
 
-module.exports.queryAuthorization = async (userId) => {
-  const res = await pg.queryRowsAsync(
+export interface UserStoreAuthorization {
+  access_token: string
+  refresh_token: string
+  expires: Date
+  scopes: string[]
+}
+
+export const queryAuthorization = async (userId: number) => {
+  const res = await pg.queryRowsAsync<UserStoreAuthorization>(
     // language=PostgreSQL
     sql`-- queryAuthorization
     SELECT pgp_sym_decrypt(user__store_authorization_access_token, ${cryptoKey})  AS access_token
@@ -177,8 +203,8 @@ module.exports.queryAuthorization = async (userId) => {
   }
 }
 
-module.exports.queryEmbedding = async (trackId) => {
-  const res = await pg.queryRowsAsync(
+export const queryEmbedding = async (trackId: number | string) => {
+  const res = await pg.queryRowsAsync<{ embedding: string }>(
     // language=PostgreSQL
     sql`SELECT store__track_preview_embedding as embedding
 FROM
@@ -191,8 +217,8 @@ WHERE track_id = ${trackId}
   return res[0]?.embedding
 }
 
-module.exports.queryAccountCount = async () => {
-  const res = await pg.queryRowsAsync(
+export const queryAccountCount = async () => {
+  const res = await pg.queryRowsAsync<{ count: string }>(
     // language=PostgreSQL
     sql`SELECT COUNT(*) AS count FROM meta_account`,
   )
@@ -200,8 +226,8 @@ module.exports.queryAccountCount = async () => {
   return Number(res[0].count)
 }
 
-module.exports.consumeHandoffJti = async (jti, expiresAt) => {
-  const [inserted] = await pg.queryRowsAsync(
+export const consumeHandoffJti = async (jti: string, expiresAt: Date | number | string) => {
+  const [inserted] = await pg.queryRowsAsync<{ auth_handoff_jti_value: string }>(
     // language=PostgreSQL
     sql`INSERT INTO auth_handoff_jti
         (auth_handoff_jti_value, auth_handoff_jti_expires_at)
@@ -212,15 +238,15 @@ module.exports.consumeHandoffJti = async (jti, expiresAt) => {
   return Boolean(inserted)
 }
 
-module.exports.addEmailToWaitingList = async (email) => {
+export const addEmailToWaitingList = async (email: string) => {
   await pg.queryRowsAsync(
     // language=PostgreSQL
     sql`INSERT INTO waiting_list (waiting_list_email) VALUES (${email}) ON CONFLICT DO NOTHING`,
   )
 }
 
-module.exports.queryGenres = () =>
-  pg.queryRowsAsync(
+export const queryGenres = () =>
+  pg.queryRowsAsync<{ id: number; name: string }>(
     // language=PostgreSQL
     sql`SELECT genre_id AS id, genre_name AS name FROM genre ORDER BY genre_name`,
   )

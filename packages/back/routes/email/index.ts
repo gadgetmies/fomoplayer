@@ -1,3 +1,8 @@
+import fomoplayerShared = require('fomoplayer_shared')
+import express from 'express'
+import bodyParser from 'body-parser'
+import { validateToken as defaultValidateToken, suppress as defaultSuppress, unsuppress as defaultUnsuppress } from '../../services/email-unsubscribe'
+
 // Unauthenticated, no-login email unsubscribe endpoints. Mounted before the
 // authenticated `/api` router so the RFC 8058 one-click POST needs no session
 // or CSRF token.
@@ -10,20 +15,13 @@
 // prefetchers / scanners cannot silently opt users out with a bare GET) and
 // then offers resubscribe.
 
-const express = require('express')
-const bodyParser = require('body-parser')
-const logger = require('fomoplayer_shared').logger(__filename)
-const {
-  validateToken: defaultValidateToken,
-  suppress: defaultSuppress,
-  unsuppress: defaultUnsuppress,
-} = require('../../services/email-unsubscribe')
+const logger = fomoplayerShared.logger(__filename)
 
 const BRAND = '#b40089'
 const BRAND_BORDER = '#530059'
 const FONT_STACK = "'Lato',-apple-system,BlinkMacSystemFont,'Segoe UI',Helvetica,Arial,sans-serif"
 
-const escapeHtml = (value) =>
+const escapeHtml = (value: unknown) =>
   String(value ?? '')
     .replace(/&/g, '&amp;')
     .replace(/</g, '&lt;')
@@ -31,7 +29,7 @@ const escapeHtml = (value) =>
     .replace(/"/g, '&quot;')
     .replace(/'/g, '&#39;')
 
-const pageShell = (bodyHtml) => `<!DOCTYPE html>
+const pageShell = (bodyHtml: string) => `<!DOCTYPE html>
 <html lang="en">
 <head>
 <meta charset="utf-8" />
@@ -47,7 +45,7 @@ const pageShell = (bodyHtml) => `<!DOCTYPE html>
 </body>
 </html>`
 
-const button = (label, onclick) =>
+const button = (label: string, onclick: string) =>
   `<button type="button" onclick="${onclick}" style="cursor:pointer;border-radius:4px;background:${BRAND};border:1px solid ${BRAND_BORDER};padding:12px 26px;font-size:15px;font-weight:700;color:#ffffff;">${escapeHtml(
     label,
   )}</button>`
@@ -56,7 +54,7 @@ const button = (label, onclick) =>
 // POSTs to origin-relative paths under it, so it works unchanged in every
 // environment (production, preview, and the CI demo backend) without depending
 // on a configured absolute API host.
-const confirmPage = (address, token, basePath) => {
+const confirmPage = (address: string, token: string, basePath: string) => {
   const tokenJson = JSON.stringify(token)
   const base = JSON.stringify(basePath)
   const addr = escapeHtml(address)
@@ -105,12 +103,16 @@ const createEmailRouter = ({
   validateToken = defaultValidateToken,
   suppress = defaultSuppress,
   unsuppress = defaultUnsuppress,
+}: {
+  validateToken?: typeof defaultValidateToken
+  suppress?: typeof defaultSuppress
+  unsuppress?: typeof defaultUnsuppress
 } = {}) => {
   const router = express.Router()
   router.use(bodyParser.urlencoded({ extended: false }))
   router.use(bodyParser.json())
 
-  const tokenFrom = (req) => req.query.token || (req.body && req.body.token)
+  const tokenFrom = (req: express.Request): string => (req.query.token || (req.body && req.body.token)) as string
 
   // One-click machine target: 200 with an empty body on success.
   router.post('/unsubscribe', async (req, res) => {
@@ -125,7 +127,7 @@ const createEmailRouter = ({
 
   // Human confirmation page — never mutates on GET.
   router.get('/unsubscribe', async (req, res) => {
-    const token = req.query.token
+    const token = req.query.token as string
     const address = validateToken(token)
     if (!address) {
       return res.status(400).send(invalidPage())
@@ -147,5 +149,5 @@ const createEmailRouter = ({
 }
 
 const router = createEmailRouter()
-module.exports = router
-module.exports.createEmailRouter = createEmailRouter
+
+export = Object.assign(router, { createEmailRouter })
