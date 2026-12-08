@@ -1,13 +1,19 @@
 import assert = require('assert')
 import sql from 'sql-template-strings'
 import { test, type TestContext } from 'cascade-test'
+// The interceptor is installed before the modules below load, as it always was: `import x = require()`
+// runs in place, while `import { x } from` would be hoisted above the install.
 import shared = require('fomoplayer_shared')
 const spotifyInterceptor = shared.interceptors.spotify.init()
 
-import { initDb, pg } from '../../lib/db'
-import { seedTracks } from '../../lib/seed'
-import { teardownTracks } from '../../lib/tracks'
-import { resolveTestUserId } from '../../lib/test-user'
+import dbModule = require('../../lib/db')
+const { initDb, pg } = dbModule
+import seedModule = require('../../lib/seed')
+const { seedTracks } = seedModule
+import tracksModule = require('../../lib/tracks')
+const { teardownTracks } = tracksModule
+import testUserModule = require('../../lib/test-user')
+const { resolveTestUserId } = testUserModule
 
 test({
   setup: async () => {
