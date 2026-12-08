@@ -1,7 +1,7 @@
-const net = require('net')
-const { createHash } = require('crypto')
+import net = require('net')
+import { createHash } from 'crypto'
 
-const expandIPv6 = (ip) => {
+const expandIPv6 = (ip: string): string | null => {
   const halves = ip.split('::')
   if (halves.length > 2) return null
   const left = halves[0] ? halves[0].split(':') : []
@@ -11,7 +11,7 @@ const expandIPv6 = (ip) => {
   return [...left, ...middle, ...right].map((g) => g.padStart(4, '0')).join(':')
 }
 
-const maskIp = (ip) => {
+export const maskIp = (ip: unknown): string => {
   if (!ip || typeof ip !== 'string') return 'unknown'
   // IPv4-mapped IPv6
   const mapped = ip.match(/^::ffff:(\d+\.\d+\.\d+)\.\d+$/i)
@@ -28,9 +28,7 @@ const maskIp = (ip) => {
   return 'unknown'
 }
 
-const hashSub = (sub) => {
+export const hashSub = (sub: unknown): string => {
   if (!sub || typeof sub !== 'string') return 'unknown'
   return createHash('sha256').update(sub).digest('hex').slice(0, 16)
 }
-
-module.exports = { maskIp, hashSub }

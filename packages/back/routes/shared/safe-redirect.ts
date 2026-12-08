@@ -1,4 +1,4 @@
-const isSafeRedirectPath = (url, trustedOrigins) => {
+export const isSafeRedirectPath = (url: string | null | undefined, trustedOrigins: string | string[]): boolean => {
   if (!url) return false
   const origins = Array.isArray(trustedOrigins) ? trustedOrigins : [trustedOrigins]
   if (url.startsWith('//') || url.startsWith('http://') || url.startsWith('https://')) {
@@ -20,12 +20,15 @@ const isSafeRedirectPath = (url, trustedOrigins) => {
   return url.startsWith('/')
 }
 
-const evaluateHandoffTarget = (url, allowedOriginRegexes = []) => {
+export const evaluateHandoffTarget = (
+  url: string | null | undefined,
+  allowedOriginRegexes: RegExp[] = [],
+): { ok: true } | { ok: false; subReason: string } => {
   if (!url) return { ok: false, subReason: 'missing-or-invalid-url' }
   if (!Array.isArray(allowedOriginRegexes) || allowedOriginRegexes.length === 0) {
     return { ok: false, subReason: 'allowlist-not-configured' }
   }
-  let parsed
+  let parsed: URL
   try {
     parsed = new URL(url)
   } catch {
@@ -39,7 +42,5 @@ const evaluateHandoffTarget = (url, allowedOriginRegexes = []) => {
   return { ok: true }
 }
 
-const isSafeHandoffTarget = (url, allowedOriginRegexes) =>
+export const isSafeHandoffTarget = (url: string | null | undefined, allowedOriginRegexes?: RegExp[]) =>
   evaluateHandoffTarget(url, allowedOriginRegexes).ok
-
-module.exports = { isSafeRedirectPath, isSafeHandoffTarget, evaluateHandoffTarget }

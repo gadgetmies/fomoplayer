@@ -1,10 +1,22 @@
-const jwt = require('jsonwebtoken')
-const { randomUUID } = require('crypto')
+import jwt = require('jsonwebtoken')
+import { randomUUID } from 'crypto'
 
-const HANDOFF_TOKEN_TTL_SECONDS = 60
+export const HANDOFF_TOKEN_TTL_SECONDS = 60
 const HANDOFF_CLOCK_TOLERANCE_SECONDS = 5
 
-const mintHandoffToken = ({ secret, issuer, audience, oidcIssuer, oidcSubject }) => {
+export const mintHandoffToken = ({
+  secret,
+  issuer,
+  audience,
+  oidcIssuer,
+  oidcSubject,
+}: {
+  secret?: string
+  issuer?: string
+  audience?: string
+  oidcIssuer?: string
+  oidcSubject?: string | number
+}): { token: string; jti: string } => {
   if (!secret) throw new Error('Handoff secret is not configured')
   if (!oidcIssuer || !oidcSubject) throw new Error('OIDC identity is required to mint a handoff token')
 
@@ -24,10 +36,20 @@ const mintHandoffToken = ({ secret, issuer, audience, oidcIssuer, oidcSubject })
 }
 
 
-const verifyHandoffToken = ({ token, secret, issuer, audience }) => {
+export const verifyHandoffToken = ({
+  token,
+  secret,
+  issuer,
+  audience,
+}: {
+  token?: string
+  secret?: string
+  issuer?: string
+  audience?: string
+}): (jwt.JwtPayload & { jti: string; sub: string; oidcIssuer: string; exp: number }) | null => {
   if (!token || !secret || !issuer || !audience) return null
   try {
-    const payload = jwt.verify(token, secret, {
+    const payload: any = jwt.verify(token, secret, {
       algorithms: ['HS256'],
       issuer,
       audience,
@@ -41,5 +63,3 @@ const verifyHandoffToken = ({ token, secret, issuer, audience }) => {
     return null
   }
 }
-
-module.exports = { mintHandoffToken, verifyHandoffToken, HANDOFF_TOKEN_TTL_SECONDS }

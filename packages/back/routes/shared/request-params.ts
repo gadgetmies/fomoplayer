@@ -1,13 +1,16 @@
-const { BadRequest } = require('./httpErrors')
+import { BadRequest } from './httpErrors'
 
-const isMissing = (value) => value === undefined || value === null || value === ''
+const isMissing = (value: unknown): value is undefined | null | '' => value === undefined || value === null || value === ''
 
 /**
  * The offset and limit query parameters of a paged track list. A missing value gets its default; anything else must
  * be an integer, the offset 0 or more and the limit from 1 to maxLimit. A limit of 0 is an error: it neither skips
  * the list nor returns every track.
  */
-module.exports.parsePage = ({ offset, limit } = {}, { defaultLimit, maxLimit }) => {
+export const parsePage = (
+  { offset, limit }: { offset?: unknown; limit?: unknown } = {},
+  { defaultLimit, maxLimit }: { defaultLimit: number; maxLimit: number },
+): { offset: number; limit: number } => {
   const parsedOffset = isMissing(offset) ? 0 : Number(offset)
   const parsedLimit = isMissing(limit) ? defaultLimit : Number(limit)
   if (!Number.isInteger(parsedOffset) || parsedOffset < 0) {
@@ -22,7 +25,7 @@ module.exports.parsePage = ({ offset, limit } = {}, { defaultLimit, maxLimit }) 
 /**
  * The `store` query parameter (given once or repeated) as lower-case store names, or null when no store is given.
  */
-module.exports.parseStores = (stores) => {
+export const parseStores = (stores: unknown): string[] | null => {
   const names = (Array.isArray(stores) ? stores : stores ? [stores] : [])
     .map((store) => (typeof store === 'string' ? store.toLowerCase().trim() : ''))
     .filter(Boolean)
@@ -32,9 +35,9 @@ module.exports.parseStores = (stores) => {
 /**
  * An optional date query parameter (e.g. `since`): undefined when not given, otherwise it must parse as a date.
  */
-module.exports.parseDate = (name, value) => {
+export const parseDate = (name: string, value: unknown) => {
   if (isMissing(value)) return undefined
-  if (Number.isNaN(new Date(value).getTime())) throw new BadRequest(`${name} must be a date, got: ${value}`)
+  if (Number.isNaN(new Date(value as string).getTime())) throw new BadRequest(`${name} must be a date, got: ${value}`)
   return value
 }
 
@@ -44,9 +47,9 @@ const REVIEW_FILTERS = ['to-review', 'accepted', 'rejected']
  * The `review` query parameter of a cart page: one of `to-review`, `accepted` or `rejected`, or undefined when not
  * given (all tracks).
  */
-module.exports.parseReview = (value) => {
+export const parseReview = (value: unknown): string | undefined => {
   if (isMissing(value)) return undefined
-  if (!REVIEW_FILTERS.includes(value)) {
+  if (typeof value !== 'string' || !REVIEW_FILTERS.includes(value)) {
     throw new BadRequest(`review must be one of ${REVIEW_FILTERS.join(', ')}, got: ${value}`)
   }
   return value

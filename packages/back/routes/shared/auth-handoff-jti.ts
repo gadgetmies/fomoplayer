@@ -1,7 +1,9 @@
-const sql = require('sql-template-strings')
-const pgrm = require('fomoplayer_shared').db.pg
+import sql from 'sql-template-strings'
+import shared = require('fomoplayer_shared')
 
-const consumeHandoffJti = async (jti, expiresAt) => {
+const pgrm = shared.db.pg
+
+export const consumeHandoffJti = async (jti: string | null | undefined, expiresAt: unknown): Promise<boolean> => {
   if (!jti || !(expiresAt instanceof Date) || Number.isNaN(expiresAt.getTime())) {
     return false
   }
@@ -13,5 +15,3 @@ const consumeHandoffJti = async (jti, expiresAt) => {
   )
   return result.rowCount === 1
 }
-
-module.exports = { consumeHandoffJti }

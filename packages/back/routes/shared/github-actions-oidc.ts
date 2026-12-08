@@ -1,15 +1,13 @@
-'use strict'
+import jwksRsa = require('jwks-rsa')
+import jwt = require('jsonwebtoken')
 
-const jwksRsa = require('jwks-rsa')
-const jwt = require('jsonwebtoken')
-
-const GITHUB_ACTIONS_ISSUER = 'https://token.actions.githubusercontent.com'
+export const GITHUB_ACTIONS_ISSUER = 'https://token.actions.githubusercontent.com'
 // GitHub Actions OIDC publishes its JWKS at /.well-known/jwks (no `.json`
 // suffix). The discovery doc at
 // https://token.actions.githubusercontent.com/.well-known/openid-configuration
 // declares this; the .json URL returns 404 and surfaces here as
 // `JwksError: Not Found`.
-const GITHUB_ACTIONS_JWKS_URI = `${GITHUB_ACTIONS_ISSUER}/.well-known/jwks`
+export const GITHUB_ACTIONS_JWKS_URI = `${GITHUB_ACTIONS_ISSUER}/.well-known/jwks`
 
 const defaultJwksClient = jwksRsa({
   cache: true,
@@ -18,12 +16,12 @@ const defaultJwksClient = jwksRsa({
   jwksUri: GITHUB_ACTIONS_JWKS_URI,
 })
 
-const extractUnverifiedClaims = (token) => {
+const extractUnverifiedClaims = (token: string) => {
   try {
     const decoded = jwt.decode(token, { complete: true })
     if (!decoded || typeof decoded !== 'object') return null
     const payload = decoded.payload && typeof decoded.payload === 'object' ? decoded.payload : {}
-    const header = decoded.header && typeof decoded.header === 'object' ? decoded.header : {}
+    const header: { alg?: string } = decoded.header && typeof decoded.header === 'object' ? decoded.header : {}
     return {
       iss: payload.iss ?? null,
       aud: payload.aud ?? null,
@@ -37,10 +35,17 @@ const extractUnverifiedClaims = (token) => {
   }
 }
 
-const createVerifyActionsToken = ({ jwksClient = defaultJwksClient } = {}) =>
-  ({ token, audience, allowedRepo, logger } = {}) =>
-    new Promise((resolve) => {
-      const safeWarn = (reason, detail) => {
+interface VerifyActionsTokenArgs {
+  token?: string
+  audience?: string
+  allowedRepo?: string
+  logger?: { warn?: (payload: object) => unknown }
+}
+
+export const createVerifyActionsToken = ({ jwksClient = defaultJwksClient }: { jwksClient?: jwksRsa.JwksClient } = {}) =>
+  ({ token, audience, allowedRepo, logger }: VerifyActionsTokenArgs = {}) =>
+    new Promise<jwt.JwtPayload | null>((resolve) => {
+      const safeWarn = (reason: string, detail?: object) => {
         const payload = {
           reason,
           expectedAudience: audience ?? null,
@@ -57,7 +62,7 @@ const createVerifyActionsToken = ({ jwksClient = defaultJwksClient } = {}) =>
       }
 
       if (!token || !audience || !allowedRepo) {
-        const missing = []
+        const missing: string[] = []
         if (!token) missing.push('token')
         if (!audience) missing.push('audience')
         if (!allowedRepo) missing.push('allowedRepo')
@@ -66,7 +71,7 @@ const createVerifyActionsToken = ({ jwksClient = defaultJwksClient } = {}) =>
       }
 
       let jwksFetchFailedWarned = false
-      const getSigningKey = (header, callback) => {
+      const getSigningKey: jwt.GetPublicKeyOrSecret = (header, callback) => {
         jwksClient.getSigningKey(header.kid, (err, key) => {
           if (err) {
             safeWarn('jwks-key-fetch-failed', {
@@ -77,7 +82,7 @@ const createVerifyActionsToken = ({ jwksClient = defaultJwksClient } = {}) =>
             jwksFetchFailedWarned = true
             return callback(err)
           }
-          callback(null, key.getPublicKey())
+          callback(null, key!.getPublicKey())
         })
       }
 
@@ -107,11 +112,4 @@ const createVerifyActionsToken = ({ jwksClient = defaultJwksClient } = {}) =>
       )
     })
 
-const verifyActionsToken = createVerifyActionsToken()
-
-module.exports = {
-  verifyActionsToken,
-  createVerifyActionsToken,
-  GITHUB_ACTIONS_ISSUER,
-  GITHUB_ACTIONS_JWKS_URI,
-}
+export const verifyActionsToken = createVerifyActionsToken()

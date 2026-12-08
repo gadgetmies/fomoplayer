@@ -1,8 +1,13 @@
-const validateAuthConfig = ({
+export const validateAuthConfig = ({
   oidcHandoffSecret,
   apiOrigin,
   oidcHandoffAuthorityOrigin,
   allowedPreviewOriginRegexes,
+}: {
+  oidcHandoffSecret?: string | null
+  apiOrigin?: string | null
+  oidcHandoffAuthorityOrigin?: string | null
+  allowedPreviewOriginRegexes?: RegExp[]
 }) => {
   const canMintHandoff = Boolean(oidcHandoffSecret && apiOrigin)
   const looksLikeHandoffConsumer = Boolean(
@@ -23,5 +28,3 @@ const validateAuthConfig = ({
     )
   }
 }
-
-module.exports = { validateAuthConfig }

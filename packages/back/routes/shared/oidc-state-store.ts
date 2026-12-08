@@ -1,15 +1,48 @@
-const jwt = require('jsonwebtoken')
+import jwt = require('jsonwebtoken')
+import type { Request } from 'express'
 
-const STATE_TOKEN_AUDIENCE = 'oidc-state'
-const STATE_TOKEN_TTL_SECONDS = 10 * 60
+export const STATE_TOKEN_AUDIENCE = 'oidc-state'
+export const STATE_TOKEN_TTL_SECONDS = 10 * 60
 const STATE_TOKEN_CLOCK_TOLERANCE_SECONDS = 5
 
-function StatelessStateStore({ secret, issuer }) {
+type StateContext = Record<string, unknown> & { issued?: unknown }
+
+interface StatelessStateStoreOptions {
+  secret: string
+  issuer: string
+}
+
+export interface StatelessStateStore {
+  _secret: string
+  _issuer: string
+  store(
+    req: Request,
+    ctx: unknown,
+    appState: unknown,
+    meta: unknown,
+    cb: (err: unknown, token?: string) => void,
+  ): void
+  verify(
+    req: Request,
+    providedHandle: unknown,
+    cb: (err: unknown, ctx?: StateContext | false, appState?: unknown) => unknown,
+  ): unknown
+}
+
+export interface StatelessStateStoreConstructor {
+  new (options: StatelessStateStoreOptions): StatelessStateStore
+  prototype: StatelessStateStore
+}
+
+export const StatelessStateStore = function StatelessStateStore(
+  this: StatelessStateStore,
+  { secret, issuer }: StatelessStateStoreOptions,
+) {
   if (!secret) throw new TypeError('StatelessStateStore requires a secret')
   if (!issuer) throw new TypeError('StatelessStateStore requires an issuer')
   this._secret = secret
   this._issuer = issuer
-}
+} as unknown as StatelessStateStoreConstructor
 
 StatelessStateStore.prototype.store = function store(req, ctx, appState, meta, cb) {
   try {
@@ -33,7 +66,7 @@ StatelessStateStore.prototype.verify = function verify(req, providedHandle, cb) 
   if (!providedHandle || typeof providedHandle !== 'string') {
     return cb(null, false, { message: 'Unable to verify authorization request state.' })
   }
-  let payload
+  let payload: any // decoded JWT payload written by `store`
   try {
     payload = jwt.verify(providedHandle, this._secret, {
       algorithms: ['HS256'],
@@ -50,10 +83,4 @@ StatelessStateStore.prototype.verify = function verify(req, providedHandle, cb) 
   }
   const appState = payload?.appState ?? null
   return cb(null, ctx ?? {}, appState)
-}
-
-module.exports = {
-  StatelessStateStore,
-  STATE_TOKEN_AUDIENCE,
-  STATE_TOKEN_TTL_SECONDS,
 }

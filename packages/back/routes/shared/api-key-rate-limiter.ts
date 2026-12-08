@@ -4,14 +4,25 @@
 // limits are perMinute×N and perDay×N where N is the instance count.
 // Migrate to a shared store (Redis or Postgres) before scaling beyond
 // a single process.
-class ApiKeyRateLimiter {
-  constructor({ now = () => Date.now() } = {}) {
+interface Window {
+  count: number
+  windowStart: number
+}
+interface KeyState {
+  minute: Window
+  day: Window
+}
+
+export class ApiKeyRateLimiter {
+  _now: () => number
+  _state: Map<unknown, KeyState>
+  constructor({ now = () => Date.now() }: { now?: () => number } = {}) {
     this._now = now
     this._state = new Map()
   }
-  check(keyId, { perMinute, perDay }) {
+  check(keyId: unknown, { perMinute, perDay }: { perMinute: number; perDay: number }) {
     const now = this._now()
-    let s = this._state.get(keyId) ?? { minute: { count: 0, windowStart: now }, day: { count: 0, windowStart: now } }
+    let s: KeyState = this._state.get(keyId) ?? { minute: { count: 0, windowStart: now }, day: { count: 0, windowStart: now } }
     if (now - s.minute.windowStart >= 60_000) s = { ...s, minute: { count: 0, windowStart: now } }
     if (now - s.day.windowStart >= 86_400_000) s = { ...s, day: { count: 0, windowStart: now } }
     if (s.minute.count >= perMinute) {
@@ -28,4 +39,4 @@ class ApiKeyRateLimiter {
       limitPerDay: perDay, remainingDay: perDay - s.day.count }
   }
 }
-module.exports = { ApiKeyRateLimiter, apiKeyRateLimiter: new ApiKeyRateLimiter() }
+export const apiKeyRateLimiter = new ApiKeyRateLimiter()

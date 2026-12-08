@@ -1,5 +1,7 @@
-const Minio = require('minio')
-const logger = require('fomoplayer_shared').logger(__filename)
+import Minio = require('minio')
+import shared = require('fomoplayer_shared')
+
+const logger = shared.logger(__filename)
 
 // Any S3-compatible object store: a Railway bucket in production, a local MinIO in development.
 const storageUrl = process.env.AUDIO_SAMPLE_STORAGE_HOST
@@ -11,12 +13,15 @@ const region = process.env.AUDIO_SAMPLE_STORAGE_REGION || undefined
 const urlStyle = process.env.AUDIO_SAMPLE_STORAGE_URL_STYLE || 'path'
 
 // Objects are private: the browser reaches them through the API, which redirects to a presigned URL.
-const STORAGE_ROUTE_PREFIX = '/api/storage/'
-const PRESIGNED_URL_EXPIRY_SECONDS = 60 * 60
+export const STORAGE_ROUTE_PREFIX = '/api/storage/'
+export const PRESIGNED_URL_EXPIRY_SECONDS = 60 * 60
 
-let minioClient = null
+let minioClient: Minio.Client | null = null
 
-const parseClientConfig = (url, { region, urlStyle = 'path' } = {}) => {
+export const parseClientConfig = (
+  url: string,
+  { region, urlStyle = 'path' }: { region?: string; urlStyle?: string } = {},
+) => {
   const urlWithoutProtocol = url.replace(/^https?:\/\//, '').replace(/\/$/, '')
   const useSSL = !url.startsWith('http://')
   const hostPortMatch = urlWithoutProtocol.match(/^([^:/]+)(?::(\d+))?(?:\/.*)?$/)
@@ -34,10 +39,10 @@ const parseClientConfig = (url, { region, urlStyle = 'path' } = {}) => {
 
 // A fresh environment (a PR preview's own MinIO) starts without the bucket: create it rather than fail every upload.
 // Reads go through presigned URLs, so the bucket stays private.
-const ensureBucket = async (client, bucket) => {
+export const ensureBucket = async (client: Minio.Client, bucket: string) => {
   if (await client.bucketExists(bucket)) return
   logger.info(`Creating storage bucket ${bucket}`)
-  await client.makeBucket(bucket, region)
+  await client.makeBucket(bucket, region as string) // an undefined region takes the client's default
 }
 
 if (storageUrl && accessKey && secretKey) {
@@ -56,7 +61,7 @@ if (storageUrl && accessKey && secretKey) {
   }
 
   if (bucketName && minioClient) {
-    ensureBucket(minioClient, bucketName).catch((err) => {
+    ensureBucket(minioClient, bucketName).catch((err: any) => {
       logger.error('Error ensuring the storage bucket exists', { error: err.message, code: err.code })
     })
   }
@@ -65,19 +70,11 @@ if (storageUrl && accessKey && secretKey) {
 }
 
 // The URL stored for an object: a path on the API, independent of the storage host and the deployment's domain.
-const storageObjectPath = (objectKey) =>
+export const storageObjectPath = (objectKey: string) =>
   `${STORAGE_ROUTE_PREFIX}${objectKey.split('/').map(encodeURIComponent).join('/')}`
 
-const presignedObjectUrl = (client, bucket, objectKey) =>
+export const presignedObjectUrl = (client: Minio.Client, bucket: string, objectKey: string) =>
   client.presignedGetObject(bucket, objectKey, PRESIGNED_URL_EXPIRY_SECONDS)
 
-module.exports = {
-  getMinioClient: () => minioClient,
-  getBucketName: () => bucketName,
-  ensureBucket,
-  parseClientConfig,
-  storageObjectPath,
-  presignedObjectUrl,
-  PRESIGNED_URL_EXPIRY_SECONDS,
-  STORAGE_ROUTE_PREFIX,
-}
+export const getMinioClient = () => minioClient
+export const getBucketName = () => bucketName

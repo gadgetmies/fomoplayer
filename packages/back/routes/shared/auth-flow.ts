@@ -1,11 +1,13 @@
-const getRequestOrigin = (req) => {
+import type { Request } from 'express'
+
+export const getRequestOrigin = (req: Pick<Request, 'get' | 'protocol'>) => {
   const forwardedProto = req.get('x-forwarded-proto')
   const protocol = forwardedProto ? forwardedProto.split(',')[0].trim() : req.protocol
   const host = req.get('x-forwarded-host') || req.get('host')
   return `${protocol}://${host}`
 }
 
-const parseReturnUrl = (returnUrl) => {
+export const parseReturnUrl = (returnUrl?: string | null) => {
   if (!returnUrl) {
     return undefined
   }
@@ -17,7 +19,11 @@ const parseReturnUrl = (returnUrl) => {
   }
 }
 
-const isAllowedReturnUrl = (returnUrl, allowedOrigins, allowedOriginRegexes) => {
+export const isAllowedReturnUrl = (
+  returnUrl: string | null | undefined,
+  allowedOrigins: string[],
+  allowedOriginRegexes: RegExp[],
+) => {
   const parsed = parseReturnUrl(returnUrl)
   if (!parsed) {
     return false
@@ -30,7 +36,10 @@ const isAllowedReturnUrl = (returnUrl, allowedOrigins, allowedOriginRegexes) => 
   return allowedOriginRegexes.some((regex) => regex.test(parsed.origin))
 }
 
-const consumeInviteCode = async (inviteCode, deleteInviteCode) => {
+export const consumeInviteCode = async (
+  inviteCode: string,
+  deleteInviteCode: (inviteCode: string) => Promise<number> | number,
+) => {
   const deleteCount = await deleteInviteCode(inviteCode)
   if (deleteCount === 1) {
     return true
@@ -41,12 +50,17 @@ const consumeInviteCode = async (inviteCode, deleteInviteCode) => {
   throw new Error('Consumed more than one invite code')
 }
 
-const evaluateSignUpPolicy = async ({
+export const evaluateSignUpPolicy = async ({
   inviteCode,
   queryAccountCount,
   maxAccountCount,
   deleteInviteCode,
-}) => {
+}: {
+  inviteCode?: string | null
+  queryAccountCount: () => Promise<number> | number
+  maxAccountCount: number
+  deleteInviteCode: (inviteCode: string) => Promise<number> | number
+}): Promise<{ allowed: true } | { allowed: false; error: string }> => {
   const signUpAvailable = (await queryAccountCount()) <= maxAccountCount
   if (signUpAvailable) {
     return { allowed: true }
@@ -64,7 +78,15 @@ const evaluateSignUpPolicy = async ({
   return { allowed: true }
 }
 
-const isGoogleSubAllowed = ({ isPreviewEnv, previewAllowedGoogleSubs, googleSub }) => {
+export const isGoogleSubAllowed = ({
+  isPreviewEnv,
+  previewAllowedGoogleSubs,
+  googleSub,
+}: {
+  isPreviewEnv?: boolean
+  previewAllowedGoogleSubs: string[]
+  googleSub?: string | null
+}) => {
   if (!isPreviewEnv) {
     return true
   }
@@ -74,14 +96,5 @@ const isGoogleSubAllowed = ({ isPreviewEnv, previewAllowedGoogleSubs, googleSub 
   }
 
   return previewAllowedGoogleSubs.includes(googleSub)
-}
-
-module.exports = {
-  getRequestOrigin,
-  parseReturnUrl,
-  isAllowedReturnUrl,
-  consumeInviteCode,
-  evaluateSignUpPolicy,
-  isGoogleSubAllowed,
 }
 

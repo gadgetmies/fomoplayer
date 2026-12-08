@@ -1,16 +1,27 @@
-const { randomBytes, createHash, timingSafeEqual } = require('crypto')
+import { randomBytes, createHash, timingSafeEqual } from 'crypto'
 
 const CODE_TTL_MS = 5 * 60 * 1000
 
-const store = new Map()
+interface CodeEntry {
+  userId: number | string
+  codeChallenge: string
+  boundRedirectUri: string | null
+  expiresAt: number
+}
 
-const purgeExpired = (now = Date.now()) => {
+const store = new Map<string, CodeEntry>()
+
+const purgeExpired = (now: number = Date.now()) => {
   for (const [code, entry] of store) {
     if (entry.expiresAt <= now) store.delete(code)
   }
 }
 
-const issueCode = (userId, codeChallenge, { boundRedirectUri } = {}) => {
+export const issueCode = (
+  userId: number | string,
+  codeChallenge: unknown,
+  { boundRedirectUri }: { boundRedirectUri?: string | null } = {},
+): string => {
   if (!userId || typeof codeChallenge !== 'string' || codeChallenge.length === 0) {
     throw new Error('issueCode requires userId and codeChallenge')
   }
@@ -25,7 +36,11 @@ const issueCode = (userId, codeChallenge, { boundRedirectUri } = {}) => {
   return code
 }
 
-const consumeCode = (code, codeVerifier, { redirectUri } = {}) => {
+export const consumeCode = (
+  code: unknown,
+  codeVerifier: unknown,
+  { redirectUri }: { redirectUri?: string } = {},
+): { userId: number | string } | null => {
   if (typeof code !== 'string' || typeof codeVerifier !== 'string') return null
   const entry = store.get(code)
   if (!entry) return null
@@ -47,16 +62,19 @@ const consumeCode = (code, codeVerifier, { redirectUri } = {}) => {
 // "already used" page instead of the consent screen.
 const USED_CHALLENGE_TTL_MS = 24 * 60 * 60 * 1000
 
-const createUsedChallengeStore = ({ ttlMs = USED_CHALLENGE_TTL_MS, now = () => Date.now() } = {}) => {
-  const expiries = new Map()
+export const createUsedChallengeStore = ({
+  ttlMs = USED_CHALLENGE_TTL_MS,
+  now = () => Date.now(),
+}: { ttlMs?: number; now?: () => number } = {}) => {
+  const expiries = new Map<string, number>()
 
-  const purge = (at) => {
+  const purge = (at: number) => {
     for (const [challenge, expiresAt] of expiries) {
       if (expiresAt <= at) expiries.delete(challenge)
     }
   }
 
-  const isUsed = (codeChallenge) => {
+  const isUsed = (codeChallenge: unknown) => {
     if (typeof codeChallenge !== 'string' || codeChallenge.length === 0) return false
     const expiresAt = expiries.get(codeChallenge)
     if (expiresAt === undefined) return false
@@ -69,7 +87,7 @@ const createUsedChallengeStore = ({ ttlMs = USED_CHALLENGE_TTL_MS, now = () => D
 
   // Returns false when the challenge was already used, so a caller can refuse
   // to answer the same authorization request twice.
-  const markUsed = (codeChallenge) => {
+  const markUsed = (codeChallenge: unknown) => {
     if (typeof codeChallenge !== 'string' || codeChallenge.length === 0) return false
     const at = now()
     purge(at)
@@ -81,6 +99,4 @@ const createUsedChallengeStore = ({ ttlMs = USED_CHALLENGE_TTL_MS, now = () => D
   return { isUsed, markUsed }
 }
 
-const usedChallenges = createUsedChallengeStore()
-
-module.exports = { issueCode, consumeCode, createUsedChallengeStore, usedChallenges }
+export const usedChallenges = createUsedChallengeStore()
