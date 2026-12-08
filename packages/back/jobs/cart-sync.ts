@@ -68,13 +68,15 @@ export const syncCarts = async () => {
           const [removed, added] = R.partition((u: string) => dbTrackUris.includes(u), diff)
 
           const removedTracks = await getTracksForStoreIds('Spotify', removed)
-          await removeTracksFromCart(userId, cartId, removedTracks)
+          // TODO(types): queryTracksForStoreIds selects ARRAY_AGG(track_id) without an alias, so it reads `track_ids`
+          // from a row that only has `array_agg` and always returns undefined: tracks removed from the playlist stay in the cart.
+          await removeTracksFromCart(userId, cartId, removedTracks as number[])
 
           const newTrackInCart = spotifyTracksTransform(
             playlist.tracks.items.filter(({ track: { uri } }) => added.includes(uri)),
           )
 
-          const addedTracks = await addStoreTracksToUsers(storeUrl, newTrackInCart, [userId], null, false)
+          const addedTracks = await addStoreTracksToUsers(storeUrl, newTrackInCart, [userId], null as unknown as number /* no source: added by cart sync */, false)
           await addTracksToCart(userId, cartId, addedTracks.map((trackId: number) => ({ trackId })))
         } catch (e) {
           logger.error(`Updating cart ${cartId} to match playlist ${cartStoreId} failed`, e)

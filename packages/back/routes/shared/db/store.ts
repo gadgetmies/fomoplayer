@@ -3,7 +3,8 @@ import shared = require('fomoplayer_shared')
 const pg = shared.db.pg
 import R = require('ramda')
 import sql from 'sql-template-strings'
-import { apiURL } from '../../../config'
+import config = require('../../../config')
+const { apiURL } = config
 const logger = shared.logger(__filename)
 
 // A transaction or the pool.

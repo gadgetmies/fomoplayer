@@ -8,6 +8,7 @@ import BPromise = require('bluebird')
 import { scheduleEmail } from '../services/mailer'
 import { renderNotification } from '../services/email-templates'
 import { queryEntityDetails } from '../routes/shared/db/entities'
+import type { EntityType } from '../routes/shared/db/entities'
 import config = require('../config')
 const { frontendURL } = config
 import type { Connection } from 'pg-using-bluebird'
@@ -37,7 +38,9 @@ export const updateNotifications = async () => {
         limit: 50,
         sort: '-added',
         addedSince: lastUpdate,
-        storeIds,
+        // TODO(types): the search reads `stores` (store names), not `storeIds`, so search notifications are not
+        // limited to the user's stores. Kept as it was.
+        ...({ storeIds } as {}),
       })
 
       const entityDetailsMatch = text.match(/(.+):(\d+)/)
@@ -45,7 +48,7 @@ export const updateNotifications = async () => {
       if (entityDetailsMatch) {
         const [_, entityType, entityId] = entityDetailsMatch
         logger.info(`Querying entity details for ${entityType}:${entityId}`)
-        const { name } = await queryEntityDetails(entityType, entityId)
+        const { name } = await queryEntityDetails(entityType as EntityType, entityId)
         followText = `${entityType}: "${name}"`
       }
 

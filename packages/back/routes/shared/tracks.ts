@@ -38,7 +38,8 @@ import {
   artistOnLabelInIgnore,
   addTracksToUser,
 } from '../users/db.js'
-import { apiURL, trackMaxAgeDays } from '../../config.js'
+import config = require('../../config')
+const { apiURL, trackMaxAgeDays } = config
 import { queryTracksForStoreIds, queryTrackDetails, queryStoredTracksForUrls, queryTrackIdMappingForStoreUrl } from './db/tracks'
 import { queryLabelForRelease } from './db/release'
 

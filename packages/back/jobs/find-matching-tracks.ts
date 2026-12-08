@@ -29,9 +29,9 @@ async function processMissingBeatportTracks(missingFromBeatport: MissingTrack[] 
       if (labelId === undefined) {
         continue
       }
-      const users = await getUsersFollowingLabel(labelId)
+      const users = await getUsersFollowingLabel(labelId as unknown as number) // the label id is a string key; SQL casts it
       logger.debug('Adding missing tracks to users following label', { labelId, users, tracks })
-      await addStoreTracksToUsers(beatportModule.storeUrl, tracks, users, sourceId, false)
+      await addStoreTracksToUsers(beatportModule.storeUrl, tracks!, users, sourceId, false)
     }
     logger.debug('Beatport tracks added to users', { beatportTracks })
     return { errors: [] as { message: string; stack?: string }[] }

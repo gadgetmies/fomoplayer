@@ -87,7 +87,7 @@ const writeGenres = (storeId: number, trackId: number, genres: { name: string }[
         sql`SELECT DISTINCT artist_id AS "artistId" FROM track__artist WHERE track_id = ${trackId}`,
       )
     ).map(({ artistId }) => artistId)
-    await addGenresToTrack(tx, storeId, trackId, artistIds, genres)
+    await addGenresToTrack(tx, storeId, trackId, artistIds, genres as { id: string; name: string; url?: string }[])
     await refreshTrackDetails(tx, [trackId])
   })
 

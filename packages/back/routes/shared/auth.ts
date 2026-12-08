@@ -39,7 +39,7 @@ export const isAdmin = (req: Request) => {
 // feed `isAdmin`). Loads the account's stored OIDC subjects and checks them
 // against the same ADMIN_USER_SUBS rule used at request time.
 export const isAdminUserId = async (userId: number | string) => {
-  const { oidcSubjects = [] } = await account.findByUserId(userId)
+  const { oidcSubjects = [] } = await account.findByUserId(userId as number)
   return oidcSubjects.some((sub: string) => adminUserSubs.includes(sub))
 }
 
