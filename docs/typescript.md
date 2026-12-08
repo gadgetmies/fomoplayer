@@ -12,15 +12,18 @@ JavaScript file appears in `packages/` (`.github/scripts/no-new-javascript.test.
 | `back` | `tsx` (`node --import tsx`; the test scripts set `NODE_OPTIONS='--import tsx'`) | `yarn workspace fomoplayer_back typecheck` |
 | `cli` | `tsx` (`bin/fomoplayer.js` and `bin/fomo-mcp-server.js` register it) | `yarn workspace fomoplayer-cli typecheck` |
 | `shared` | whatever loads it (`tsx` in Node; see the exceptions below) | `yarn workspace fomoplayer_shared typecheck` |
-| `front` | Vite (esbuild/Oxc strips the types; `yarn build` runs `tsc -p .` first, so a type error fails the build) | `yarn workspace fomoplayer_front typecheck` |
+| `front` | Vite (esbuild/Oxc strips the types; `yarn build` runs `tsc -p tsconfig.build.json` first, so a type error fails the build) | `yarn workspace fomoplayer_front typecheck` |
 | `browser-extension` | Babel's TypeScript preset in webpack; the build scripts (`webpack.config.ts`, `utils/*.ts`) run through `node --import tsx` | `yarn workspace fomoplayer_browser_extension typecheck` (checks `src` and the build scripts) |
 
 `yarn typecheck` at the root checks every package, and CI runs it.
 
 The production image installs with `NODE_ENV=production`, which skips
-`devDependencies`, and the web app's build type-checks every file in `src`
-(tests included) with `tsc -p .` before Vite bundles. So `typescript` and every `@types/*` package the web app
-needs are in `packages/front` `dependencies`, next to `vite` and `@vitejs/plugin-react`. Nothing is
+`devDependencies`, and the web app's build type-checks `src` with `tsc -p tsconfig.build.json` before Vite
+bundles. So `typescript` and every `@types/*` package the web app needs are in `packages/front` `dependencies`,
+next to `vite` and `@vitejs/plugin-react`. Vitest and jsdom are `devDependencies`, so the build leaves them out:
+`tsconfig.build.json` skips the `*.test.ts(x)` files and Vitest's global types, and the test settings are in
+`vitest.config.mts`, apart from `vite.config.mts`, which the build loads. `yarn typecheck` (`tsc -p .`) still checks
+the tests. Nothing is
 compiled to an output directory: `tsc` only checks (`noEmit`).
 
 ## Converting a file

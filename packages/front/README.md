@@ -1,6 +1,7 @@
 # Frontend for the Multi Store Player
 
-The app is built with [Vite](https://vite.dev) (`vite.config.mts`) and tested with Vitest and jsdom.
+The app is built with [Vite](https://vite.dev) (`vite.config.mts`) and tested with Vitest and jsdom
+(`vitest.config.mts`, which adds the test settings to the Vite config).
 
 Start the development server simply by running
 
@@ -15,7 +16,7 @@ code reads as `import.meta.env.REACT_APP_*` (typed in `src/vite-env.d.ts`). The 
 
 Other commands:
 
-- `yarn build` type-checks (`tsc -p .`), builds into `build/` and copies the result to `packages/back/public`.
+- `yarn build` type-checks the app without its tests (`tsc -p tsconfig.build.json`), builds into `build/` and copies the result to `packages/back/public`.
 - `yarn test` runs the tests once; `yarn test:watch` watches.
 - `yarn typecheck` type-checks without building.
 

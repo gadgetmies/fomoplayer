@@ -9,6 +9,7 @@
     "module": "preserve",
     "moduleResolution": "bundler",
     "jsx": "react-jsx",
+    "allowImportingTsExtensions": true,
     "types": [
       "node",
       "vitest/globals",
@@ -28,6 +29,7 @@
   "include": [
     "src",
     "scripts",
-    "vite.config.mts"
+    "vite.config.mts",
+    "vitest.config.mts"
   ]
 }

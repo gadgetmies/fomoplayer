@@ -1,5 +1,4 @@
-import { defineConfig } from 'vitest/config'
-import type { Plugin } from 'vite'
+import { defineConfig, type Plugin } from 'vite'
 import react from '@vitejs/plugin-react'
 
 // The deployment sets API_URL, FRONTEND_URL, NODE_ENV, PREVIEW_ENV and SENTRY_RELEASE; the `start` and `build`
@@ -51,12 +50,6 @@ export default defineConfig(() => {
       // The former browserslist (">0.2%, not dead, not ie <= 11, not op_mini all") has no Vite equivalent;
       // Vite's default baseline targets are close.
       target: 'baseline-widely-available',
-    },
-    test: {
-      environment: 'jsdom',
-      globals: true,
-      include: ['src/**/*.test.{ts,tsx}'],
-      server: { deps: { inline: [/waveform-generator-web/] } },
     },
   }
 })
