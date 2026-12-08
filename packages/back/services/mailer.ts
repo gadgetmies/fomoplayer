@@ -1,10 +1,11 @@
-const pg = require('fomoplayer_shared').db.pg
-const sql = require('sql-template-strings')
-const { Resend } = require('resend')
-const logger = require('fomoplayer_shared').logger(__filename)
-const config = require('../config')
-const { renderLayout } = require('./email-templates')
-const { listUnsubscribeHeaders, unsubscribeUrl, isSuppressed } = require('./email-unsubscribe')
+import shared = require('fomoplayer_shared')
+const pg = shared.db.pg
+import sql from 'sql-template-strings'
+import { Resend } from 'resend'
+const logger = shared.logger(__filename)
+import config = require('../config')
+import { renderLayout } from './email-templates'
+import { listUnsubscribeHeaders, unsubscribeUrl, isSuppressed } from './email-unsubscribe'
 
 // User-facing categories get the branded layout; suppressible categories also
 // get the unsubscribe footer/link + List-Unsubscribe headers and are skipped
@@ -15,7 +16,7 @@ const SUPPRESSIBLE_CATEGORIES = new Set(['notification', 'invite'])
 
 // Lazily created so the module can be required in any environment; the client
 // is only needed when actually sending via Resend (production).
-let resendClient = null
+let resendClient: Resend | null = null
 const getResendClient = () => {
   if (!config.resendApiKey) {
     throw new Error('RESEND_API_KEY is not configured; cannot send mail')
@@ -29,7 +30,34 @@ const getResendClient = () => {
 // Send one message. In production this hits Resend; otherwise it posts the
 // rendered payload to the existing mock endpoint (preserving dev/test/browser
 // behaviour). Returns Resend's `{ data, error }` shape either way.
-const sendViaTransport = async ({ from, to, subject, html, text, headers, idempotencyKey }) => {
+interface EmailMessage {
+  from: string
+  to: string
+  subject: string
+  html: string
+  text: string
+  headers: Record<string, string>
+  idempotencyKey: string
+}
+
+interface TransportResult {
+  data: { id?: string } | null
+  error: { message?: string } | string | null
+}
+
+type Transport = (message: EmailMessage) => Promise<TransportResult>
+
+interface QueuedEmail {
+  id: number
+  sender: string
+  recipient: string
+  subject: string
+  plain: string
+  html: string
+  category: string | null
+}
+
+const sendViaTransport: Transport = async ({ from, to, subject, html, text, headers, idempotencyKey }) => {
   if (config.isProduction) {
     return getResendClient().emails.send({ from, to, subject, html, text, headers }, { idempotencyKey })
   }
@@ -45,7 +73,14 @@ const sendViaTransport = async ({ from, to, subject, html, text, headers, idempo
   return { data: { id: `mock-${idempotencyKey}` }, error: null }
 }
 
-module.exports.scheduleEmail = async (sender, recipient, subject, plain, html = plain, category = null) => {
+export const scheduleEmail = async (
+  sender: string,
+  recipient: string,
+  subject: string,
+  plain: string,
+  html: string = plain,
+  category: string | null = null,
+) => {
   await pg.queryAsync(
     // language=PostgreSQL
     sql`INSERT INTO email_queue (email_queue_sender, email_queue_recipient, email_queue_subject, email_queue_plain,
@@ -56,8 +91,8 @@ VALUES (${sender}, ${recipient}, ${subject}, ${plain}, ${html}, ${category})
 }
 
 // `transport` is injectable for tests; production/dev use `sendViaTransport`.
-module.exports.sendNextEmailBatch = async ({ transport = sendViaTransport } = {}) => {
-  const emailsToSend = await pg.queryRowsAsync(
+export const sendNextEmailBatch = async ({ transport = sendViaTransport }: { transport?: Transport } = {}) => {
+  const emailsToSend = await pg.queryRowsAsync<QueuedEmail>(
     // language=PostgreSQL
     sql`-- sendNextBatch
 SELECT email_queue_id        AS id,
@@ -75,14 +110,14 @@ LIMIT ${process.env.EMAIL_SEND_BATCH}
   `,
   )
 
-  const errors = []
+  const errors: string[] = []
 
   for (const { id, sender, recipient, subject, plain, html, category } of emailsToSend) {
     try {
       // Send-time suppression: skip opted-out recipients for suppressible
       // categories and mark the row so it is not retried. Verification is
       // exempt (user-initiated, transactional) and always sends.
-      if (SUPPRESSIBLE_CATEGORIES.has(category) && (await isSuppressed(recipient))) {
+      if (category !== null && SUPPRESSIBLE_CATEGORIES.has(category) && (await isSuppressed(recipient))) {
         await pg.queryAsync(
           // language=PostgreSQL
           sql`UPDATE email_queue SET email_queue_skipped_reason = 'suppressed' WHERE email_queue_id = ${id}`,
@@ -90,13 +125,13 @@ LIMIT ${process.env.EMAIL_SEND_BATCH}
         continue
       }
 
-      const suppressible = SUPPRESSIBLE_CATEGORIES.has(category)
+      const suppressible = category !== null && SUPPRESSIBLE_CATEGORIES.has(category)
 
       let finalHtml = html
       let finalText = plain
-      let headers = {}
+      let headers: Record<string, string> = {}
 
-      if (BRANDED_CATEGORIES.has(category)) {
+      if (category !== null && BRANDED_CATEGORIES.has(category)) {
         const manageUrl = category === 'notification' ? `${config.frontendURL}/settings/notifications` : undefined
         finalHtml = renderLayout(html, {
           category,
@@ -139,13 +174,13 @@ WHERE email_queue_id = ${id}
       await pg.queryAsync(
         // language=PostgreSQL
         sql`UPDATE email_queue
-SET email_queue_last_error    = ${e.toString()},
+SET email_queue_last_error    = ${(e as Error).toString()},
     email_queue_last_attempt  = NOW(),
     email_queue_attempt_count = email_queue_attempt_count + 1
 WHERE email_queue_id = ${id}
         `,
       )
-      errors.push(e.toString())
+      errors.push((e as Error).toString())
     }
   }
 

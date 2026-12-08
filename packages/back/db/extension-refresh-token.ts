@@ -1,14 +1,33 @@
 'use strict'
-const crypto = require('crypto')
-const sql = require('sql-template-strings')
-const pg = require('fomoplayer_shared').db.pg
-const config = require('../config')
+import crypto = require('crypto')
+import sql from 'sql-template-strings'
+import shared = require('fomoplayer_shared')
+const pg = shared.db.pg
+import config = require('../config')
 
-const hashRefreshToken = (rawToken) =>
-  crypto.createHmac('sha256', config.cryptoKey).update(rawToken).digest('hex')
+interface InsertRowArgs {
+  tokenHash: string
+  userId: number
+  extensionId: string
+  chainId: string
+  ttlSeconds: number
+}
 
-const insertRow = ({ tokenHash, userId, extensionId, chainId, ttlSeconds }) =>
-  pg.queryRowsAsync(sql`
+export interface RefreshTokenRow {
+  id: number
+  user_id: number
+  extension_id: string
+  chain_id: string
+  replaced_by: number | null
+  expires_at: Date
+  revoked_at: Date | null
+}
+
+const hashRefreshToken = (rawToken: string) =>
+  crypto.createHmac('sha256', config.cryptoKey as string).update(rawToken).digest('hex')
+
+const insertRow = ({ tokenHash, userId, extensionId, chainId, ttlSeconds }: InsertRowArgs) =>
+  pg.queryRowsAsync<{ extension_refresh_token_id: number; extension_refresh_token_chain_id: string }>(sql`
     INSERT INTO extension_refresh_token (
       extension_refresh_token_hash,
       meta_account_user_id,
@@ -25,7 +44,17 @@ const insertRow = ({ tokenHash, userId, extensionId, chainId, ttlSeconds }) =>
     RETURNING extension_refresh_token_id, extension_refresh_token_chain_id
   `)
 
-module.exports.createRefreshToken = async ({ userId, extensionId, rawToken, ttlSeconds }) => {
+export const createRefreshToken = async ({
+  userId,
+  extensionId,
+  rawToken,
+  ttlSeconds,
+}: {
+  userId: number
+  extensionId: string
+  rawToken: string
+  ttlSeconds: number
+}) => {
   const chainId = crypto.randomUUID()
   const rows = await insertRow({
     tokenHash: hashRefreshToken(rawToken),
@@ -37,8 +66,8 @@ module.exports.createRefreshToken = async ({ userId, extensionId, rawToken, ttlS
   return { id: rows[0].extension_refresh_token_id, chainId }
 }
 
-module.exports.findRefreshToken = async (rawToken) => {
-  const rows = await pg.queryRowsAsync(sql`
+export const findRefreshToken = async (rawToken: string) => {
+  const rows = await pg.queryRowsAsync<RefreshTokenRow>(sql`
     SELECT
       extension_refresh_token_id          AS id,
       meta_account_user_id                AS user_id,
@@ -53,7 +82,21 @@ module.exports.findRefreshToken = async (rawToken) => {
   return rows[0] ?? null
 }
 
-module.exports.rotateRefreshToken = async ({ oldRowId, userId, extensionId, chainId, newRawToken, ttlSeconds }) => {
+export const rotateRefreshToken = async ({
+  oldRowId,
+  userId,
+  extensionId,
+  chainId,
+  newRawToken,
+  ttlSeconds,
+}: {
+  oldRowId: number
+  userId: number
+  extensionId: string
+  chainId: string
+  newRawToken: string
+  ttlSeconds: number
+}) => {
   const inserted = await insertRow({
     tokenHash: hashRefreshToken(newRawToken),
     userId,
@@ -71,7 +114,7 @@ module.exports.rotateRefreshToken = async ({ oldRowId, userId, extensionId, chai
   return { id: newId }
 }
 
-module.exports.revokeRefreshTokenByRaw = async (rawToken) =>
+export const revokeRefreshTokenByRaw = async (rawToken: string) =>
   pg.queryAsync(sql`
     UPDATE extension_refresh_token
     SET extension_refresh_token_revoked_at = NOW()
@@ -79,7 +122,7 @@ module.exports.revokeRefreshTokenByRaw = async (rawToken) =>
       AND extension_refresh_token_revoked_at IS NULL
   `)
 
-module.exports.revokeChain = async (chainId) =>
+export const revokeChain = async (chainId: string) =>
   pg.queryAsync(sql`
     UPDATE extension_refresh_token
     SET extension_refresh_token_revoked_at = NOW()

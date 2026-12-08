@@ -26,7 +26,23 @@
 //   maxDispatchesPerDay — GH issues labelled `sentry-fix` created in the
 //                        rolling 24h window before "now"
 
-const denylist = [
+export interface DenylistRule {
+  name?: string
+  type: string
+  match: string | number | (string | number)[]
+}
+
+export interface Thresholds {
+  minEvents?: number
+  minTimeWindowMs?: number
+}
+
+export interface RateLimit {
+  maxInFlight: number
+  maxDispatchesPerDay: number
+}
+
+const denylist: DenylistRule[] = [
   // Client-side HTTP errors are noise from spiders, abandoned requests,
   // and unauthenticated probes — none of them indicate a fix-target bug.
   { name: 'http_4xx', type: 'http_status', match: [400, 401, 403, 404] },
@@ -38,20 +54,16 @@ const denylist = [
   { name: 'morgan_access', type: 'logger_name', match: ['morgan', 'access-log'] },
 ]
 
-const thresholds = {
+const thresholds: Thresholds = {
   // Default seeded conservatively; tune from observed Sentry distribution
   // after the observation-window step (tasks.md §2).
   minEvents: 5,
   minTimeWindowMs: 30 * 60 * 1000, // 30 minutes
 }
 
-const rateLimit = {
+const rateLimit: RateLimit = {
   maxInFlight: 3,
   maxDispatchesPerDay: 10,
 }
 
-module.exports = {
-  denylist,
-  thresholds,
-  rateLimit,
-}
+export { denylist, thresholds, rateLimit }

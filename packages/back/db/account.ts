@@ -1,11 +1,34 @@
 'use strict'
 
-const sql = require('sql-template-strings')
-const pgrm = require('fomoplayer_shared').db.pg
+import sql from 'sql-template-strings'
+import shared = require('fomoplayer_shared')
+const pgrm = shared.db.pg
 
-const accountAPI = {
+interface AccountIdRow {
+  id: number
+}
+
+interface AccountIdentifierRow extends AccountIdRow {
+  details: unknown
+}
+
+interface AccountRow extends AccountIdentifierRow {
+  oidcSubjects: string[]
+}
+
+interface AccountAPI {
+  authenticate: (username: string, password: string) => Promise<AccountIdRow | false>
+  findByUserId: (id: number) => Promise<AccountRow>
+  findByIdentifier: (issuer: string, subject: string) => Promise<AccountIdentifierRow | undefined>
+  findOrCreateByIdentifier: (issuer: string, subject: string) => Promise<AccountIdentifierRow | AccountIdRow>
+  initializeNewUser: (userId: number) => Promise<void>
+  queryInviteExists: (inviteCode: string) => Promise<boolean | undefined>
+  deleteInviteCode: (inviteCode: string) => Promise<number | null>
+}
+
+const accountAPI: AccountAPI = {
   authenticate: async (username, password) => {
-    const result = await pgrm.queryAsync(
+    const result = await pgrm.queryAsync<AccountIdRow>(
       //language=PostgreSQL
       sql`SELECT meta_account_user_id AS id
               FROM meta_account
@@ -23,7 +46,7 @@ const accountAPI = {
     }
   },
   findByUserId: async (id) => {
-    const [details] = await pgrm.queryRowsAsync(
+    const [details] = await pgrm.queryRowsAsync<AccountRow>(
       //language=PostgreSQL
       sql`SELECT ma.meta_account_user_id AS id,
        ma.meta_account_details AS details,
@@ -46,7 +69,7 @@ WHERE ma.meta_account_user_id = ${id}`,
     return details
   },
   findByIdentifier: async (issuer, subject) => {
-    const [details] = await pgrm.queryRowsAsync(
+    const [details] = await pgrm.queryRowsAsync<AccountIdentifierRow>(
       //language=PostgreSQL
       sql`SELECT meta_account_user_id AS id,
        meta_account_details AS details
@@ -69,7 +92,7 @@ WHERE authentication_method_code = 'oidc'
     if (existingUser) {
       return existingUser
     } else {
-      const [newUser] = await pgrm.queryRowsAsync(
+      const [newUser] = await pgrm.queryRowsAsync<AccountIdRow>(
         //language=PostgreSQL
         sql`WITH account AS (INSERT INTO meta_account DEFAULT VALUES
     RETURNING meta_account_user_id)
@@ -120,7 +143,7 @@ RETURNING meta_account_user_id AS id
     )
   },
   queryInviteExists: async (inviteCode) => {
-    const [details] = await pgrm.queryRowsAsync(
+    const [details] = await pgrm.queryRowsAsync<{ exists: boolean }>(
       //language=PostgreSQL
       sql`SELECT TRUE AS exists
 FROM
@@ -140,4 +163,4 @@ WHERE waiting_list_invite_code = ${inviteCode}`,
   },
 }
 
-module.exports = accountAPI
+export = accountAPI

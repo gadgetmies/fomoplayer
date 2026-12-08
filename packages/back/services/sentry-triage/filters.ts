@@ -11,7 +11,24 @@
 //   denylist:<rule-name>, below_threshold, inflight, wont_fix,
 //   inflight_cap, daily_dispatch_cap
 
-const ruleName = (rule) => {
+import type { DenylistRule, Thresholds } from '../../config/sentry-triage'
+
+// Sentry webhook payloads have several shapes (issue-level, event-level, test
+// fixtures) and are third-party data, so they are typed loosely.
+type SentryEvent = any
+
+export interface TriageConfig {
+  denylist?: DenylistRule[]
+  thresholds?: Thresholds
+}
+
+export interface SkipResult {
+  reason: string
+}
+
+type Filter = (event: SentryEvent, config: TriageConfig, now?: number) => SkipResult | null
+
+const ruleName = (rule: DenylistRule) => {
   if (rule.name) return rule.name
   const matchStr = Array.isArray(rule.match) ? rule.match.join(',') : String(rule.match)
   return `${rule.type}:${matchStr}`
@@ -19,7 +36,7 @@ const ruleName = (rule) => {
 
 // Sentry webhook payloads come in two flavours (issue-level and event-level).
 // These helpers tolerate both shapes plus normalised test fixtures.
-const extractHttpStatus = (event) => {
+const extractHttpStatus = (event: SentryEvent): number | undefined => {
   if (!event || typeof event !== 'object') return undefined
   if (typeof event.http_status === 'number') return event.http_status
   const ev = event.event || event.data?.event
@@ -36,7 +53,7 @@ const extractHttpStatus = (event) => {
   return undefined
 }
 
-const extractMessage = (event) => {
+const extractMessage = (event: SentryEvent): string => {
   if (!event || typeof event !== 'object') return ''
   if (typeof event.message === 'string') return event.message
   const ev = event.event || event.data?.event
@@ -47,7 +64,7 @@ const extractMessage = (event) => {
   return ''
 }
 
-const extractLoggerName = (event) => {
+const extractLoggerName = (event: SentryEvent): string => {
   if (!event || typeof event !== 'object') return ''
   if (typeof event.logger === 'string') return event.logger
   const ev = event.event || event.data?.event
@@ -55,24 +72,24 @@ const extractLoggerName = (event) => {
   return typeof ev.logger === 'string' ? ev.logger : ''
 }
 
-const matchValue = (match, value) => {
+const matchValue = (match: DenylistRule['match'], value: string | number) => {
   if (Array.isArray(match)) return match.includes(value)
   return match === value
 }
 
-const matchRegex = (match, value) => {
+const matchRegex = (match: DenylistRule['match'], value: unknown) => {
   if (typeof value !== 'string') return false
   const patterns = Array.isArray(match) ? match : [match]
   return patterns.some((pattern) => {
     try {
-      return new RegExp(pattern).test(value)
+      return new RegExp(pattern as string).test(value)
     } catch (_) {
       return false
     }
   })
 }
 
-const ruleMatches = (rule, event) => {
+const ruleMatches = (rule: DenylistRule, event: SentryEvent) => {
   switch (rule.type) {
     case 'http_status': {
       const status = extractHttpStatus(event)
@@ -91,7 +108,7 @@ const ruleMatches = (rule, event) => {
   }
 }
 
-const denylistMatch = (event, config) => {
+const denylistMatch = (event: SentryEvent, config?: TriageConfig): SkipResult | null => {
   const rules = config?.denylist || []
   for (const rule of rules) {
     if (ruleMatches(rule, event)) {
@@ -105,7 +122,7 @@ const denylistMatch = (event, config) => {
 // last minTimeWindowMs (measured from now). Uses Sentry-supplied
 // `event_count`, `firstSeen`, `lastSeen` (issue stats included on issue
 // webhook payloads).
-const extractIssueStats = (event) => {
+const extractIssueStats = (event: SentryEvent) => {
   const issue = event?.issue || event?.data?.issue || {}
   const eventCount =
     Number.parseInt(
@@ -117,7 +134,7 @@ const extractIssueStats = (event) => {
   return { eventCount, firstSeen, lastSeen }
 }
 
-const belowThreshold = (event, config, now = Date.now()) => {
+const belowThreshold = (event: SentryEvent, config?: TriageConfig, now = Date.now()): SkipResult | null => {
   const { minEvents, minTimeWindowMs } = config?.thresholds || {}
   const { eventCount, firstSeen, lastSeen } = extractIssueStats(event)
 
@@ -143,9 +160,9 @@ const belowThreshold = (event, config, now = Date.now()) => {
 
 // composePipeline returns a function (event, config) -> { skip: false } | { skip: true, reason }
 // Filters run in order; the first one returning a non-null result short-circuits.
-const composePipeline = (filters) => {
+const composePipeline = (filters: Filter[]) => {
   if (!Array.isArray(filters)) throw new TypeError('composePipeline expects an array of filter functions')
-  return (event, config) => {
+  return (event: SentryEvent, config: TriageConfig) => {
     for (const filter of filters) {
       const result = filter(event, config)
       if (result) {
@@ -156,7 +173,7 @@ const composePipeline = (filters) => {
   }
 }
 
-module.exports = {
+export {
   denylistMatch,
   belowThreshold,
   composePipeline,

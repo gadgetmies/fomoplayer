@@ -15,7 +15,7 @@ const BRAND = '#b40089'
 const BRAND_BORDER = '#530059'
 const FONT_STACK = "'Lato',-apple-system,BlinkMacSystemFont,'Segoe UI',Helvetica,Arial,sans-serif"
 
-const escapeHtml = (value) =>
+const escapeHtml = (value: unknown) =>
   String(value ?? '')
     .replace(/&/g, '&amp;')
     .replace(/</g, '&lt;')
@@ -24,17 +24,17 @@ const escapeHtml = (value) =>
     .replace(/'/g, '&#39;')
 
 // Hidden preview text shown by inboxes next to the subject.
-const preheaderSpan = (text) =>
+const preheaderSpan = (text: string) =>
   `<span style="display:none;max-height:0;overflow:hidden;opacity:0;">${escapeHtml(text)}</span>`
 
 // Primary call-to-action button, styled to match the in-app button exactly.
-const renderButton = (href, label) =>
+const renderButton = (href: string, label: string) =>
   `<table role="presentation" cellpadding="0" cellspacing="0" style="margin:16px 0 8px 0;"><tr><td style="border-radius:4px;background:${BRAND};border:1px solid ${BRAND_BORDER};">` +
   `<a href="${escapeHtml(href)}" style="display:inline-block;padding:12px 26px;font-size:15px;font-weight:700;color:#ffffff;text-decoration:none;">${escapeHtml(label)}</a>` +
   `</td></tr></table>`
 
 // Category-specific footer note explaining why the recipient got the email.
-const footerNoteForCategory = (category) => {
+const footerNoteForCategory = (category?: string | null) => {
   switch (category) {
     case 'notification':
       return 'You subscribed to search notifications on Fomo Player.'
@@ -50,8 +50,11 @@ const footerNoteForCategory = (category) => {
 // Wrap a content fragment in the shared branded chrome. `unsubscribeUrl`, when
 // provided, adds the footer unsubscribe affordance (suppressible categories
 // only). `manageUrl`, when provided, adds a "Manage notifications" link.
-const renderLayout = (contentHtml, { category, unsubscribeUrl, manageUrl } = {}) => {
-  const footerLinks = []
+const renderLayout = (
+  contentHtml: string,
+  { category, unsubscribeUrl, manageUrl }: { category?: string | null; unsubscribeUrl?: string; manageUrl?: string } = {},
+) => {
+  const footerLinks: string[] = []
   if (manageUrl) {
     footerLinks.push(
       `<a href="${escapeHtml(manageUrl)}" style="color:${BRAND};text-decoration:none;">Manage notifications</a>`,
@@ -103,15 +106,15 @@ ${contentHtml}
 </html>`
 }
 
-const heading = (text) =>
+const heading = (text: string) =>
   `<h1 style="margin:0 0 10px 0;font-size:26px;line-height:1.25;color:#111111;font-weight:900;letter-spacing:-0.3px;">${text}</h1>`
 
-const paragraph = (text) =>
+const paragraph = (text: string) =>
   `<p style="margin:0 0 32px 0;font-size:16px;line-height:1.5;color:#666666;">${text}</p>`
 
 // --- Content builders -----------------------------------------------------
 
-const renderVerification = ({ verificationUrl }) => {
+const renderVerification = ({ verificationUrl }: { verificationUrl: string }) => {
   const preview = 'Confirm your email to start receiving Fomo Player alerts.'
   const contentHtml = `${preheaderSpan(preview)}
         ${heading('Verify your email')}
@@ -132,7 +135,7 @@ If you didn't request this, you can safely ignore this email.`
   return { subject: 'Verify your Fomo Player email', contentHtml, text, category: 'verification' }
 }
 
-const renderInvite = ({ inviteUrl }) => {
+const renderInvite = ({ inviteUrl }: { inviteUrl: string }) => {
   const preview = 'Your Fomo Player invite is ready.'
   const contentHtml = `${preheaderSpan(preview)}
         ${heading('You are invited to<br/>Fomo Player')}
@@ -150,7 +153,19 @@ ${inviteUrl}`
   return { subject: 'You have been invited to Fomo Player!', contentHtml, text, category: 'invite' }
 }
 
-const renderNotification = ({ searchText, tracks, searchUrl, fromStores }) => {
+type NotificationTrack = string | { artists: string; title: string }
+
+const renderNotification = ({
+  searchText,
+  tracks,
+  searchUrl,
+  fromStores,
+}: {
+  searchText: string
+  tracks: NotificationTrack[]
+  searchUrl: string
+  fromStores?: string
+}) => {
   const count = tracks.length
   const preview = `${count} new track${count === 1 ? '' : 's'} matched your search on Fomo Player.`
   const from = fromStores ? ` ${escapeHtml(fromStores)}` : ''
@@ -185,7 +200,11 @@ Listen now: ${searchUrl}`
 
 // One email per user covering every sample that gained new fingerprint
 // matches. `samples` is [{ name, tracks: [string], sampleUrl }].
-const renderSampleMatchNotification = ({ samples }) => {
+const renderSampleMatchNotification = ({
+  samples,
+}: {
+  samples: { name: string; tracks: string[]; sampleUrl: string }[]
+}) => {
   const count = samples.reduce((sum, { tracks }) => sum + tracks.length, 0)
   const tracksLabel = `${count} new track${count === 1 ? '' : 's'}`
   const preview = `${tracksLabel} matched your audio sample${samples.length === 1 ? '' : 's'} on Fomo Player.`
@@ -224,7 +243,7 @@ ${samples
   return { subject, contentHtml, text, category: 'notification' }
 }
 
-module.exports = {
+export {
   BRAND,
   BRAND_BORDER,
   renderLayout,
