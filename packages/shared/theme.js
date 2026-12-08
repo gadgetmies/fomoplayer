@@ -7,7 +7,7 @@
 //
 // JS context: shadow-DOM `<style>` template strings in the browser
 // extension (e.g. content/bandcamp/cart-button.js, inject.js) and
-// JS prop values that need a colour string (e.g. front/Preview.js's
+// JS prop values that need a colour string (e.g. front/Preview.tsx's
 // `<Progress barColor=...>`). Use bare-specifier import:
 // `const { colors } = require('fomoplayer_shared/theme')` — plain
 // CommonJS so `babel-loader`'s `node_modules` exclude doesn't break

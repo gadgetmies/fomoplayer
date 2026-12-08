@@ -53,3 +53,23 @@ export interface SampleMatch extends Track {
   }
   unread: boolean
 }
+
+/** An artist or label the user does not follow yet that is common among a sample's similar tracks: `tallyFollowSuggestions`. */
+export interface SampleFollowSuggestion {
+  type: 'artist' | 'label'
+  id: number
+  name: string
+  /** Number of the similar tracks the entity appears on. */
+  count: number
+}
+
+/**
+ * GET /api/me/notifications/audio-samples/:id/similar: `querySampleSimilarTracks` in
+ * back/routes/shared/db/sample-similarity.js. `pending` is true while the sample has no embedding yet; each track
+ * carries `similarity` (1 minus the audio distance).
+ */
+export interface SampleSimilarResponse {
+  tracks: Track[]
+  follow: SampleFollowSuggestion[]
+  pending: boolean
+}

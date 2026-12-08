@@ -7,7 +7,7 @@ import { followableNameLinks } from './trackFunctions'
 // An artist or label link that starts a search in the app says in its tooltip that Shift-click adds the entity to
 // the current search, and Shift-click does add it. A plain link (no search handler) has no such tooltip.
 
-globalThis.IS_REACT_ACT_ENVIRONMENT = true
+;(globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true
 
 let container: HTMLDivElement
 let root: Root

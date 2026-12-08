@@ -215,7 +215,7 @@ Every front-end CSS rule under `packages/front/src/` that today
 references the brand hex literal `#b40089` SHALL instead reference
 `var(--fp-brand-primary)` (or the appropriate hover / border /
 active variant). Code-side colour props (e.g. `<Progress
-barColor="#b40089" />` in `Preview.js`) MAY read the token from the
+barColor="#b40089" />` in `Preview.tsx`) MAY read the token from the
 JS module so the value remains a single source of truth.
 
 #### Scenario: No `#b40089` literal remains in front-end button code

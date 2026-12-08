@@ -47,7 +47,7 @@ test({
         assert.strictEqual(sent.length, 1, 'sendMessage must have been called synchronously')
       },
 
-      'applies no minimum-playback-duration threshold (matches Preview.js onPlay)': () => {
+      'applies no minimum-playback-duration threshold (matches Preview.tsx onPlay)': () => {
         const audio = createFakeAudio()
         const sent: unknown[] = []
         attachHeardReporting(audio, () => ({ fomoplayerTrackId: 1 }), (msg) => sent.push(msg))
