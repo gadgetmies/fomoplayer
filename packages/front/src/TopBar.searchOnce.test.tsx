@@ -1,5 +1,5 @@
 import React from 'react'
-import { createRoot } from 'react-dom/client'
+import { createRoot, type Root } from 'react-dom/client'
 import { act } from 'react-dom/test-utils'
 import { MemoryRouter } from 'react-router-dom'
 import { library } from '@fortawesome/fontawesome-svg-core'
@@ -19,12 +19,12 @@ jest.mock('./request-json-with-credentials', () => ({
   requestWithCredentials: jest.fn(),
 }))
 
-let container
-let root
+let container: HTMLDivElement
+let root: Root
 
 beforeEach(() => {
   jest.useFakeTimers()
-  requestJSONwithCredentials.mockImplementation(async ({ path }) => {
+  jest.mocked(requestJSONwithCredentials).mockImplementation(async ({ path = '' }: { path?: string }) => {
     if (path === '/genres') return []
     if (path.startsWith('/artists/')) return { name: 'Noisia' }
     return []
@@ -40,7 +40,7 @@ afterEach(() => {
   jest.useRealTimers()
 })
 
-const renderTopBar = (props) =>
+const renderTopBar = (props: Partial<React.ComponentProps<typeof TopBar>> & { onSearch: jest.Mock }) =>
   act(() => {
     root.render(
       <MemoryRouter>
@@ -78,18 +78,19 @@ const settle = async () => {
 const input = () => container.querySelector('input.search')
 
 // React tracks the input's value itself, so the value is set through the prototype's setter.
-const type = (value) =>
+const type = (value: string) =>
   act(() => {
-    Object.getOwnPropertyDescriptor(window.HTMLInputElement.prototype, 'value').set.call(input(), value)
-    input().dispatchEvent(new Event('input', { bubbles: true }))
+    Object.getOwnPropertyDescriptor(window.HTMLInputElement.prototype, 'value')!.set!.call(input(), value)
+    input()!.dispatchEvent(new Event('input', { bubbles: true }))
   })
 
 const pressEnter = () =>
   act(() => {
-    input().dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true }))
+    input()!.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true }))
   })
 
-const searchedQueries = (onSearch) => onSearch.mock.calls.map(([terms]) => terms.map(({ value }) => value).join(' '))
+const searchedQueries = (onSearch: jest.Mock) =>
+  onSearch.mock.calls.map(([terms]: [{ value: string }[]]) => terms.map(({ value }) => value).join(' '))
 
 test('typing words and pressing Enter searches once', async () => {
   const onSearch = jest.fn()
@@ -115,6 +116,6 @@ test('the bar looking up the name of an artist in the shown search starts no new
   const artist = { type: 'artist', value: 'artist:7', id: 7 }
   renderTopBar({ onSearch, searchTerms: [artist], searchBarResetCount: 1, searchActive: true, listState: 'search' })
   await settle()
-  expect(container.querySelector('.search_pill').textContent).toBe('artistNoisia')
+  expect(container.querySelector('.search_pill')!.textContent).toBe('artistNoisia')
   expect(onSearch).not.toHaveBeenCalled()
 })

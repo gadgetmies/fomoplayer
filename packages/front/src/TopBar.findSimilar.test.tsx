@@ -1,5 +1,5 @@
 import React from 'react'
-import { createRoot } from 'react-dom/client'
+import { createRoot, type Root } from 'react-dom/client'
 import { act } from 'react-dom/test-utils'
 import { MemoryRouter } from 'react-router-dom'
 import { library } from '@fortawesome/fontawesome-svg-core'
@@ -20,12 +20,12 @@ jest.mock('./request-json-with-credentials', () => ({
   requestWithCredentials: jest.fn(),
 }))
 
-let container
-let root
+let container: HTMLDivElement
+let root: Root
 
 beforeEach(() => {
   jest.useFakeTimers()
-  requestJSONwithCredentials.mockImplementation(async ({ path }) => {
+  jest.mocked(requestJSONwithCredentials).mockImplementation(async ({ path = '' }: { path?: string }) => {
     if (path === '/genres') return []
     if (path.startsWith('/tracks/')) return { tracks: [{ id: 42, title: 'Similar Seed' }] }
     if (path.startsWith('/artists/')) return { name: 'Noisia' }
@@ -42,7 +42,7 @@ afterEach(() => {
   jest.useRealTimers()
 })
 
-const renderTopBar = (props) =>
+const renderTopBar = (props: Partial<React.ComponentProps<typeof TopBar>> & { onSearch: jest.Mock }) =>
   act(() => {
     root.render(
       <MemoryRouter>

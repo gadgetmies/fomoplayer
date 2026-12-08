@@ -3,18 +3,64 @@ import React, { Component } from 'react'
 import MenuNavButton from './MenuNavButton'
 import { FontAwesomeIcon } from '@fortawesome/react-fontawesome'
 import * as R from 'ramda'
-import { Link, NavLink, withRouter } from 'react-router-dom'
+import { Link, NavLink, withRouter, type RouteComponentProps } from 'react-router-dom'
 import ExternalLink from './ExternalLink'
 import Onboarding from './Onboarding'
-import GlobalSearchBar from './GlobalSearchBar'
+import GlobalSearchBarComponent from './GlobalSearchBar'
 import DropDownButton from './DropDownButton'
 import { isMobile } from 'react-device-detect'
 import Popup from './Popup'
-import { searchTermsToQueryString, searchTermsToString } from './searchTerms'
+import { searchTermsToQueryString, searchTermsToString, type SearchTerm } from './searchTerms'
+import type { Cart, SearchNotification, StoreDetails, UserSettings } from 'fomoplayer_shared/types'
+import type { SearchFiltersState } from './App'
 import { requestJSONwithCredentials } from './request-json-with-credentials'
 
-class TopBar extends Component {
-  constructor(props) {
+interface TopBarProps extends RouteComponentProps {
+  unreadNotificationCount?: number
+  modifyingNotification?: boolean
+  emailVerified?: boolean
+  triggerSearch?: unknown
+  searchInProgress?: boolean
+  searchActive: boolean
+  onSearch: (terms: SearchTerm[], filters?: SearchFiltersState) => unknown
+  onLogoutClicked: React.MouseEventHandler<HTMLButtonElement>
+  handleToggleNotificationClick: (
+    searchTerms: SearchTerm[],
+    subscribe: boolean,
+    storeNames?: string[],
+  ) => Promise<void> | void
+  listState: string
+  notifications: SearchNotification[]
+  searchTerms?: SearchTerm[]
+  searchBarResetCount?: number
+  searchFilters: SearchFiltersState
+  userSettings: Partial<UserSettings>
+  isAdmin?: boolean
+  stores?: StoreDetails[]
+  carts: Pick<Cart, 'uuid' | 'name' | 'isDefault'>[]
+  onSelectCart: (uuid: string) => void
+  onKeyboardShortcutsClicked: () => void
+  onOnboardingButtonClicked: () => void
+  onHelpButtonClicked?: React.MouseEventHandler<SVGSVGElement>
+}
+
+interface TopBarState {
+  committedTerms: SearchTerm[]
+  inputValue: string
+  supportMenuOpen: boolean
+  emailVerificationDismissed: boolean
+  discoverMenuOpen: boolean
+  cartsMenuOpen: boolean
+  genres: string[]
+  modifyingNotification?: boolean
+}
+
+// TODO(types): GlobalSearchBar is still JavaScript, so its props are inferred as all required; remove the cast when it is
+// typed.
+const GlobalSearchBar = GlobalSearchBarComponent as unknown as React.ComponentType<Record<string, unknown>>
+
+class TopBar extends Component<TopBarProps, TopBarState> {
+  constructor(props: TopBarProps) {
     super(props)
 
     this.state = {
@@ -35,6 +81,8 @@ class TopBar extends Component {
 
   // The search typing starts after a pause. Its timer is not React state: Enter right after a change must cancel the
   // timer that change started, before React has applied it, or the search runs twice (two history entries).
+  searchDebounce: ReturnType<typeof setTimeout> | undefined
+
   cancelPendingSearch() {
     clearTimeout(this.searchDebounce)
     this.searchDebounce = undefined
@@ -47,7 +95,7 @@ class TopBar extends Component {
   // Called by SearchBar on every change (typing, commit, remove).
   // committedTerms — pills that have been fully committed
   // inputValue     — text currently being typed (not yet a pill)
-  handleChange(committedTerms, inputValue) {
+  handleChange(committedTerms: SearchTerm[], inputValue: string) {
     this.setState({ committedTerms, inputValue })
     this.cancelPendingSearch()
 
@@ -65,16 +113,16 @@ class TopBar extends Component {
 
     this.searchDebounce = setTimeout(async () => {
       this.searchDebounce = undefined
-      await this.props.onSearch(effectiveTerms, { onlyNew: false })
+      await this.props.onSearch(effectiveTerms, { onlyNew: false } as unknown as SearchFiltersState) // TODO(types): onlyNew is a string in SearchFilters, this passes false
     }, 1000)
   }
 
   // Called by SearchBar on Enter — triggers an immediate search.
-  handleSearch(committedTerms, inputValue) {
+  handleSearch(committedTerms: SearchTerm[], inputValue: string) {
     this.cancelPendingSearch()
     const partialTerms = inputValue.trim() ? [{ type: 'text', value: inputValue.trim() }] : []
     const effectiveTerms = [...committedTerms, ...partialTerms]
-    return this.props.onSearch(effectiveTerms, { onlyNew: false })
+    return this.props.onSearch(effectiveTerms, { onlyNew: false } as unknown as SearchFiltersState) // TODO(types): onlyNew is a string in SearchFilters, this passes false
   }
 
   getNotificationSubscriptions() {
@@ -88,7 +136,7 @@ class TopBar extends Component {
       .catch((e) => console.error('Failed to fetch genres', e))
   }
 
-  componentDidUpdate(prevProps) {
+  componentDidUpdate(prevProps: TopBarProps) {
     // A reset (e.g. "Find similar" on a cart) replaces everything in the search bar, typed text included.
     if (prevProps.searchBarResetCount !== this.props.searchBarResetCount) {
       this.cancelPendingSearch()
@@ -167,7 +215,7 @@ class TopBar extends Component {
                   label="Carts"
                   icon={<FontAwesomeIcon icon="cart-shopping" />}
                   selected={this.props.listState === 'carts'}
-                  to={isMobile ? '' : `/carts/${this.props.carts.find(R.prop('isDefault')).uuid}`}
+                  to={isMobile ? '' : `/carts/${this.props.carts.find(R.prop('isDefault'))!.uuid}`}
                 />
               }
               open={this.state.cartsMenuOpen}
@@ -213,7 +261,7 @@ class TopBar extends Component {
                 >
                   <DropDownButton
                     size={'top_bar'}
-                    onClick={async (e) => {
+                    onClick={async (e: React.MouseEvent) => {
                       e.stopPropagation()
                       this.setState({ modifyingNotification: true })
                       await this.props.handleToggleNotificationClick(this.props.searchTerms || [], !subscribed)
@@ -237,9 +285,11 @@ class TopBar extends Component {
                               e.stopPropagation()
                               try {
                                 this.setState({ modifyingNotification: true })
-                                await this.props.handleToggleNotificationClick(this.props.searchTerms || [], !isSubscribed, [
-                                  storeName,
-                                ])
+                                await this.props.handleToggleNotificationClick(
+                                  this.props.searchTerms || [],
+                                  !isSubscribed,
+                                  [storeName],
+                                )
                               } finally {
                                 this.setState({ modifyingNotification: false })
                               }
@@ -307,7 +357,7 @@ class TopBar extends Component {
                   onMouseEnter={() => {
                     if (Onboarding.active && Onboarding.isCurrentStep(Onboarding.steps.Support)) {
                       this.setState({ supportMenuOpen: true })
-                      setTimeout(() => Onboarding.helpers.next(), 500)
+                      setTimeout(() => Onboarding.helpers!.next(), 500)
                     }
                   }}
                 >
@@ -398,12 +448,12 @@ class TopBar extends Component {
               to={'/notifications/activity'}
               label="Notifications"
               aria-label={`Notifications${
-                this.props.unreadNotificationCount > 0 ? `, ${this.props.unreadNotificationCount} unread` : ''
+                this.props.unreadNotificationCount! > 0 ? `, ${this.props.unreadNotificationCount} unread` : ''
               }`}
               icon={
                 <span className="notifications_button_icon">
                   <FontAwesomeIcon icon="bell" />
-                  {this.props.unreadNotificationCount > 0 ? (
+                  {this.props.unreadNotificationCount! > 0 ? (
                     <span className="notifications-badge" data-testid="notifications-unread-count">
                       {this.props.unreadNotificationCount}
                     </span>
@@ -417,7 +467,7 @@ class TopBar extends Component {
               to={'/settings/following'}
               onClick={() => {
                 if (Onboarding.active && Onboarding.isCurrentStep(Onboarding.steps.Settings)) {
-                  setTimeout(() => Onboarding.helpers.next(), 500)
+                  setTimeout(() => Onboarding.helpers!.next(), 500)
                 }
               }}
               data-onboarding-id="settings-button"

@@ -1,14 +1,22 @@
 import React, { useEffect, useState } from 'react'
 import { isMobile } from 'react-device-detect'
 
-let closePreviousFn
+let closePreviousFn: (() => void) | undefined
 
 /*
 NOTICE: Do not use padding in the style property or in the classes defined in className as those
 will break the open on hover functionality. If you need padding, add that using a wrapping element.
  */
 
-const globalClickHandler = ({ e, open: isOpen, setOpen, onOpenChanged, closePrevious }) => {
+interface GlobalClickHandlerArgs {
+  e: React.SyntheticEvent
+  open: boolean | undefined
+  setOpen: (open: boolean) => void
+  onOpenChanged?: (open: boolean) => void
+  closePrevious: () => void
+}
+
+const globalClickHandler = ({ e, open: isOpen, setOpen, onOpenChanged, closePrevious }: GlobalClickHandlerArgs) => {
   if (!isOpen) {
     closePreviousFn ? closePreviousFn() : ''
     closePreviousFn = closePrevious
@@ -27,12 +35,26 @@ const globalClickHandler = ({ e, open: isOpen, setOpen, onOpenChanged, closePrev
 // reject) on a sideways drag. Touches on the popup and on the overlay behind it belong to the popup, so they stop here
 // instead of bubbling to the row (or to the track list's pull-to-refresh). Only bubbling is stopped, not the browser's
 // default action, so scrolling and tapping inside the popup keep working.
-const stopTouchPropagation = (e) => e.stopPropagation()
+const stopTouchPropagation = (e: React.SyntheticEvent) => e.stopPropagation()
 const touchHandlers = {
   onTouchStart: stopTouchPropagation,
   onTouchMove: stopTouchPropagation,
   onTouchEnd: stopTouchPropagation,
   onTouchCancel: stopTouchPropagation,
+}
+
+export interface PopupProps {
+  open?: boolean
+  popupStyle?: React.CSSProperties
+  children?: React.ReactNode
+  style?: React.CSSProperties
+  className?: string
+  popupClassName?: string
+  anchor?: React.ReactNode
+  disabled?: boolean
+  onOpenChanged?: (open: boolean) => void
+  openOnHover?: boolean
+  popupAbove?: boolean
 }
 
 const Popup = ({
@@ -46,17 +68,14 @@ const Popup = ({
   disabled,
   onOpenChanged,
   openOnHover: openOnHoverProp,
-  popupAbove
-}) => {
+  popupAbove,
+}: PopupProps) => {
   const openOnHover = openOnHoverProp === undefined ? !isMobile : openOnHoverProp
-  const [open, setOpen] = useState(defaultOpen)
-  useEffect(
-    (props) => {
-      setOpen(defaultOpen)
-    },
-    [defaultOpen],
-  )
-  const clickHandler = (e) =>
+  const [open, setOpen] = useState<boolean | undefined>(defaultOpen)
+  useEffect(() => {
+    setOpen(defaultOpen)
+  }, [defaultOpen])
+  const clickHandler = (e: React.SyntheticEvent) =>
     openOnHover !== true &&
     globalClickHandler({
       e,

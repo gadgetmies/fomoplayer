@@ -1,5 +1,5 @@
 import React from 'react'
-import { createRoot } from 'react-dom/client'
+import { createRoot, type Root } from 'react-dom/client'
 import { act } from 'react-dom/test-utils'
 import Popup from './Popup'
 
@@ -12,8 +12,8 @@ globalThis.IS_REACT_ACT_ENVIRONMENT = true
 
 const TOUCH_EVENTS = ['touchstart', 'touchmove', 'touchend', 'touchcancel']
 
-let container
-let root
+let container: HTMLDivElement
+let root: Root
 
 beforeEach(() => {
   container = document.createElement('div')
@@ -47,10 +47,10 @@ const renderOpenPopupInRow = () => {
 }
 
 // Returns whether the default action is still allowed (dispatchEvent is false once preventDefault was called).
-const touch = (element, type) => {
-  let defaultAllowed
+const touch = (element: Element | null, type: string) => {
+  let defaultAllowed: boolean | undefined
   act(() => {
-    defaultAllowed = element.dispatchEvent(new Event(type, { bubbles: true, cancelable: true }))
+    defaultAllowed = element!.dispatchEvent(new Event(type, { bubbles: true, cancelable: true }))
   })
   return defaultAllowed
 }
