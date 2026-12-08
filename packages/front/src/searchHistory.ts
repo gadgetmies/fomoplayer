@@ -20,6 +20,7 @@ export const searchKeyOf = (search: string): string => {
     String(params.get('limit') || 100),
     params.get('addedSince') || '',
     onlyNew === 'true' ? 'true' : '',
+    params.get('newArtistsOnly') === 'true' ? 'true' : '',
   ])
 }
 
@@ -28,6 +29,7 @@ export type SearchFilters = {
   limit: string | number
   addedSince: string
   onlyNew: string
+  newArtistsOnly?: string
 }
 
 export interface SearchFromLocation {
@@ -55,6 +57,7 @@ export const searchFromLocation = ({
       limit: params.get('limit') || 100,
       addedSince: params.get('addedSince') || '',
       onlyNew: params.get('onlyNew') || '',
+      newArtistsOnly: params.get('newArtistsOnly') || '',
     },
     key: searchKeyOf(search),
   }

@@ -11,6 +11,7 @@ import ToggleButton from './ToggleButton'
 import GlobalSearchBar from './GlobalSearchBar'
 import Popup from './Popup'
 import CartSearchControls from './CartSearchControls'
+import SimilarityFilters from './SimilarityFilters'
 import { isMobile } from 'react-device-detect'
 import { trackMatchesAllTerms } from './searchTerms'
 import { requestJSONwithCredentials } from './request-json-with-credentials'
@@ -815,7 +816,7 @@ class Tracks extends Component {
                           title="Find tracks that sound like this cart, group by group"
                           onClick={() => this.props.onFindSimilarToCart(this.props.selectedCart)}
                         >
-                          <FontAwesomeIcon icon="magnifying-glass" /> Find similar
+                          <FontAwesomeIcon icon="circle-nodes" /> Find similar
                         </button>
                       )}
                     </>
@@ -855,10 +856,39 @@ class Tracks extends Component {
                 )}
                 {!this.props.searchInProgress && tracks.length === 0 && (
                   <tr style={{ display: 'block', borderBottom: '1px solid black', padding: '0 8px', background: '#222' }}>
-                    <th>{this.props.searchError || 'No results. Untick “New artists only”, clear the Not this list or remove other search terms.'}</th>
+                    <th>
+                      {this.props.searchError ||
+                        'No results. Untick “Unheard only” or “New artists only”, clear the Not this list or remove other search terms.'}
+                    </th>
                   </tr>
                 )}
               </>
+            ) : this.props.similarSearch ? (
+              <tr className="cart-search-row" data-testid="similar-search-controls">
+                <th className="cart-search-cell">
+                  <SimilarityFilters
+                    onlyNew={this.props.similarSearch.onlyNew}
+                    newArtistsOnly={this.props.similarSearch.newArtistsOnly}
+                    onChange={this.props.onSimilarSearchChange}
+                    testIdPrefix="similar-search"
+                  />
+                  <span className="cart-search-counts">
+                    {this.props.searchInProgress ? (
+                      <>
+                        Searching <Spinner />
+                      </>
+                    ) : this.props.searchError !== undefined ? (
+                      this.props.searchError
+                    ) : tracks.length > 0 ? (
+                      <b>{tracks.length} results</b>
+                    ) : this.props.similarSearch.onlyNew || this.props.similarSearch.newArtistsOnly ? (
+                      'No results. Untick “Unheard only” or “New artists only”.'
+                    ) : (
+                      'No results'
+                    )}
+                  </span>
+                </th>
+              </tr>
             ) : (
               listInfo && (
                 <tr style={{ display: 'block', borderBottom: '1px solid black', padding: '0 8px', background: '#222' }}>

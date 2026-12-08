@@ -68,6 +68,7 @@ import requests
 import analysis_stages
 import local_fingerprints
 import sample_matching
+import waveform_storage
 from analysis_reports import post_analysis, post_with_fallback
 from audio_decode import to_wav
 from auth import auth_header, get_api_url, request_error, resolve_url
@@ -617,10 +618,23 @@ def check_local_matching(args):
     return None
 
 
+def check_waveform_storage(args):
+    """Fail before any download when waveforms could not be uploaded, instead
+    of the waveform process dying at the first Bandcamp preview and taking the
+    batch with it. Returns an error message or None."""
+    if args.no_waveform:
+        return None
+    try:
+        waveform_storage.connect()
+    except waveform_storage.WaveformStorageError as e:
+        return f"{e} (or pass --no-waveform to skip waveforms)"
+    return None
+
+
 def main(argv=None):
     args = parse_args(argv)
     log("Starting")
-    error = check_local_matching(args)
+    error = check_local_matching(args) or check_waveform_storage(args)
     if error:
         log(f"Cannot start: {error}")
         return 1

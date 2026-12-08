@@ -157,6 +157,7 @@ export interface CartSearch {
   addedSince: string | null
   k: number | null
   newArtistsOnly: boolean
+  onlyNew: boolean
   misses: CartSearchMiss[]
   chip: 'all' | number
   mapOpen: boolean
@@ -473,15 +474,16 @@ class App extends Component<Record<string, never>, AppState> {
       limit: searchParams.get('limit') || 100,
       addedSince: searchParams.get('addedSince') || '',
       onlyNew: searchParams.get('onlyNew') || '',
+      newArtistsOnly: searchParams.get('newArtistsOnly') || '',
     }
 
     // A search started outside the search bar (the player's "Find similar"): `names` gives the display names of its
-    // entity terms in the URL's `names` format, so the bar need not look them up.
+    // entity terms in the URL's `names` format, so the bar need not look them up. New artists only starts unticked
+    // for every such search, as in a cart search.
     this.searchEventHandler = async function (this: App, params: CustomEvent<SearchEventDetail>) {
       const { q, names, ...rest } = params.detail
       const searchTerms = applyEntityNamesFromUrlParam(parseSearchTerms(q), names || '')
-      this.setState({ searchFilters: rest })
-      await this.replaceSearch(searchTerms, { ...filters, ...rest })
+      await this.replaceSearch(searchTerms, { ...filters, newArtistsOnly: '', ...rest })
     }.bind(this)
 
     const searchQuery = searchParams.get('q') || ''
@@ -1416,7 +1418,7 @@ class App extends Component<Record<string, never>, AppState> {
     append = false,
     { history = 'push' }: { history?: SearchAddressMode } = {},
   ) {
-    const { sort = '-released', limit = 100, addedSince = null, onlyNew = null } = filters
+    const { sort = '-released', limit = 100, addedSince = null, onlyNew = null, newArtistsOnly = null } = filters
 
     const query = searchTermsToQueryString(searchTerms)
     if (query === '') return
@@ -1431,7 +1433,7 @@ class App extends Component<Record<string, never>, AppState> {
     const { trackOffsets } = this.state
     const offset = append ? trackOffsets.search : 0
     const names = entityNamesToUrlParam(searchTerms)
-    const parameters = `q=${encodeURIComponent(query)}${names ? `&names=${encodeURIComponent(names)}` : ''}&sort=${sort || ''}&addedSince=${addedSince || ''}&onlyNew=${onlyNew || ''}&limit=${limit || ''}&offset=${offset}`
+    const parameters = `q=${encodeURIComponent(query)}${names ? `&names=${encodeURIComponent(names)}` : ''}&sort=${sort || ''}&addedSince=${addedSince || ''}&onlyNew=${onlyNew || ''}${newArtistsOnly ? '&newArtistsOnly=true' : ''}&limit=${limit || ''}&offset=${offset}`
     const shown = append ? this.shownSearch : { key: searchKeyOf(parameters), searchTerms, loaded: false }
     // The address first: the state update below re-renders, and the app then reads the address
     if (!append) {
@@ -1445,6 +1447,8 @@ class App extends Component<Record<string, never>, AppState> {
         searchInProgress: true,
         searchError: undefined,
         searchTerms,
+        // The filters of the search on screen: the next page and the filter checkboxes read them.
+        searchFilters: filters,
         trackOffsets: { ...trackOffsets, search: 0 },
       })
     } else {
@@ -1519,6 +1523,7 @@ class App extends Component<Record<string, never>, AppState> {
       addedSince: filters.addedSince || null,
       k: null,
       newArtistsOnly: false,
+      onlyNew: true,
       misses: [],
       chip: 'all',
       mapOpen: false,
@@ -1544,6 +1549,7 @@ class App extends Component<Record<string, never>, AppState> {
     const params = new URLSearchParams({ q: cartSearch.query })
     if (cartSearch.k !== null && cartSearch.k !== undefined) params.set('k', String(cartSearch.k))
     if (cartSearch.newArtistsOnly) params.set('newArtistsOnly', 'true')
+    params.set('onlyNew', cartSearch.onlyNew ? 'true' : 'false')
     if (cartSearch.misses.length > 0) params.set('misses', cartSearch.misses.map(({ id }) => id).join(','))
     if (cartSearch.addedSince) params.set('addedSince', cartSearch.addedSince)
     this.setState({ searchInProgress: true, searchError: undefined })
@@ -1578,7 +1584,7 @@ class App extends Component<Record<string, never>, AppState> {
     if (!current) return
     const next = { ...current, ...changes }
     if ('k' in changes && changes.k !== current.k) next.chip = 'all'
-    const refetch = ['k', 'newArtistsOnly', 'misses'].some(
+    const refetch = ['k', 'newArtistsOnly', 'onlyNew', 'misses'].some(
       (key) => key in changes && changes[key as keyof CartSearch] !== current[key as keyof CartSearch],
     )
     this.setState({ cartSearch: next, searchResults: this.visibleCartSearchResults(next) })
@@ -1616,6 +1622,26 @@ class App extends Component<Record<string, never>, AppState> {
         },
       })
     }
+  }
+
+  // The filter checkboxes of the track similarity search (track:~) on screen, or null when another list is shown.
+  similarTrackSearchFilters() {
+    const { listState, cartSearch, searchTerms, searchFilters } = this.state
+    if (listState !== 'search' || cartSearch || !(searchTerms || []).some((t) => t.type === 'track' && t.similar)) {
+      return null
+    }
+    const isOn = (value: unknown) => value === true || value === 'true'
+    return { onlyNew: isOn(searchFilters?.onlyNew), newArtistsOnly: isOn(searchFilters?.newArtistsOnly) }
+  }
+
+  // Unheard only and New artists only of a track similarity search (track:~): searched again at once, replacing the
+  // address, so Back does not step through the checkbox changes.
+  updateSimilarSearchFilters(changes: { onlyNew?: boolean; newArtistsOnly?: boolean }) {
+    const flag = (value: unknown) => (value ? 'true' : '')
+    const filters = { ...this.state.searchFilters }
+    if ('onlyNew' in changes) filters.onlyNew = flag(changes.onlyNew)
+    if ('newArtistsOnly' in changes) filters.newArtistsOnly = flag(changes.newArtistsOnly)
+    return this.search(this.state.searchTerms, filters, false, { history: 'replace' })
   }
 
   // Starts a fresh cart search: whatever was in the search bar is cleared.
@@ -2237,6 +2263,8 @@ class App extends Component<Record<string, never>, AppState> {
                             searchResults={this.state.searchResults}
                             cartSearch={this.state.listState === 'search' ? this.state.cartSearch : null}
                             onCartSearchChange={this.updateCartSearch.bind(this)}
+                            similarSearch={this.similarTrackSearchFilters()}
+                            onSimilarSearchChange={this.updateSimilarSearchFilters.bind(this)}
                             onCartSearchMiss={this.markCartSearchMiss.bind(this)}
                             onSaveCartSearchGroup={this.saveCartSearchGroup.bind(this)}
                             onFindSimilarToCart={this.findSimilarToCart.bind(this)}

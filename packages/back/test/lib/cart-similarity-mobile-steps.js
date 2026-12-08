@@ -1,6 +1,7 @@
 // Browser steps shared by the local and preview mobile cart similarity demo tests. On a phone the search controls
-// must leave room for the track list: the group stepper, New artists only and Map share one row, the group chips
-// scroll sideways on a single row, and each result's Fit, cart button and "Not this" are one column of equal width.
+// must leave room for the track list: the group stepper, the filters (Unheard only and New artists only, stacked) and
+// Map share one row, the group chips scroll sideways on a single row, and each result's Fit, cart button and
+// "Not this" are one column of equal width.
 
 const { expect } = require('chai')
 const { waitForWithTimeoutMessage } = require('./setup')
@@ -24,7 +25,7 @@ module.exports.assertCompactControls = async ({ page }) => {
       return { top: y, bottom: y + height }
     }),
   }))
-  expect(toolbar.items.length, 'group stepper, New artists only and Map').to.equal(3)
+  expect(toolbar.items.length, 'group stepper, the filters and Map').to.equal(3)
   expect(toolbar.scrollWidth, 'the toolbar fits the phone width').to.be.at.most(toolbar.clientWidth)
   const [first, ...rest] = toolbar.items
   for (const item of rest) {

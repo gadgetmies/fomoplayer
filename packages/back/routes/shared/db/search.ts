@@ -25,10 +25,10 @@ export interface SearchOptions {
   sort?: string
   userId?: number
   addedSince?: string | Date | null
-  onlyNew?: boolean
+  onlyNew?: boolean | string
   stores?: string[] | null
   k?: number
-  newArtistsOnly?: boolean
+  newArtistsOnly?: boolean | string
   misses?: unknown
 }
 
@@ -49,8 +49,9 @@ const parseSearchFilters = (originalQueryString: string) => {
 
   const genreFilters = fieldFilters
     .filter(([key, value]) => key === 'genre' && /^\d+$/.test(value))
-    .map(([, value]) =>
-      sql`EXISTS (SELECT 1 FROM track__genre t2 WHERE t2.track_id = track.track_id AND t2.genre_id = ${parseInt(value, 10)})`,
+    .map(
+      ([, value]) =>
+        sql`EXISTS (SELECT 1 FROM track__genre t2 WHERE t2.track_id = track.track_id AND t2.genre_id = ${parseInt(value, 10)})`,
     )
 
   const keyToJoinsLookup: Record<string, SQLStatement> = {
@@ -77,8 +78,9 @@ const parseSearchFilters = (originalQueryString: string) => {
 
   const exactKeyFilters = fieldFilters
     .filter(([key, value]) => key === 'key' && !value.startsWith('~'))
-    .map(([, value]) =>
-      sql`EXISTS (SELECT 1 FROM track__key JOIN key ON track__key.key_id = key.key_id JOIN key_name kn ON key.key_id = kn.key_id WHERE track__key.track_id = track.track_id AND LOWER(kn.key_name) = LOWER(${value}))`,
+    .map(
+      ([, value]) =>
+        sql`EXISTS (SELECT 1 FROM track__key JOIN key ON track__key.key_id = key.key_id JOIN key_name kn ON key.key_id = kn.key_id WHERE track__key.track_id = track.track_id AND LOWER(kn.key_name) = LOWER(${value}))`,
     )
 
   const bpmRangeFilters = fieldFilters
@@ -247,24 +249,34 @@ const CART_SEARCH_TERM = /cart:~([0-9a-f-]{36})/i
 // undefined when the query has no cart term.
 const searchByCart = async (
   originalQueryString: string,
-  { offset, userId, addedSince, stores, k, newArtistsOnly, misses }: SearchOptions = {},
+  { offset, userId, addedSince, stores, k, newArtistsOnly, onlyNew, misses }: SearchOptions = {},
 ) => {
   const cartUuid = originalQueryString.match(CART_SEARCH_TERM)?.[1]
   if (!cartUuid) return undefined
   // Every result is returned at once, ordered by Fit; there is no further page.
   if (parseInt(offset as string, 10) > 0) return { tracks: [] as Track[], cartSearch: null }
-  const { searchSimilarToCart }: typeof import('../cart-similarity') = require('../cart-similarity')
+  const {
+    searchSimilarToCart,
+    takeWarmedCartSearch,
+    hasDefaultCartSearchOptions,
+  }: typeof import('../cart-similarity') = require('../cart-similarity')
+  // A plain "Find similar" (the cart term alone, default options) takes the search started when the cart was opened.
+  const plain =
+    originalQueryString.trim().toLowerCase() === `cart:~${cartUuid.toLowerCase()}` &&
+    hasDefaultCartSearchOptions({ k, newArtistsOnly, onlyNew, misses, addedSince })
   try {
-    const { tracks, ...cartSearch } = await searchSimilarToCart({
-      userId: userId as number, // the cart search routes are authenticated; an unknown cart is a NotFound below
-      cartUuid,
-      k,
-      newArtistsOnly,
-      misses,
-      query: originalQueryString,
-      stores,
-      addedSince,
-    })
+    const { tracks, ...cartSearch } = await ((plain && takeWarmedCartSearch(userId as number, cartUuid, { stores })) ||
+      searchSimilarToCart({
+        userId: userId as number, // the cart search routes are authenticated; an unknown cart is a NotFound below
+        cartUuid,
+        k,
+        newArtistsOnly,
+        onlyNew,
+        misses,
+        query: originalQueryString,
+        stores,
+        addedSince,
+      }))
     return { tracks, cartSearch }
   } catch (e) {
     if (e instanceof NotFound) return { tracks: [] as Track[], cartSearch: null }
@@ -303,10 +315,12 @@ export const searchForTracks = async (originalQueryString: string, options: Sear
 // filters in a separate query that runs alongside the page query.
 const searchTrackPage = async (
   originalQueryString: string,
-  { limit: l, offset: o, sort: s, userId, addedSince, onlyNew, stores = undefined }: SearchOptions = {},
+  { limit: l, offset: o, sort: s, userId, addedSince, onlyNew, newArtistsOnly, stores = undefined }: SearchOptions = {},
 ): Promise<{ tracks: Track[]; total: number; limit: number; offset: number }> => {
   const addedSinceValue = addedSince || null
   const similaritySearchTrackId = originalQueryString.match(/track:~(\d+)/)?.[1]
+  // track:~ only: leave out tracks by an artist the user follows or has purchased from (the reference track stays).
+  const hideKnownArtists = newArtistsOnly === true || newArtistsOnly === 'true'
 
   // Hardcoded production embedding type: the only type currently generated for previews.
   // Filtering on it keeps cross-model vectors from being compared and makes the reference
@@ -355,7 +369,6 @@ AND (${stores} :: TEXT IS NULL OR LOWER(store_name) = ANY(${stores}))
       -- searchForSimilarTracks
 WITH logged_user AS (SELECT ${userId}::INT AS meta_account_user_id)
 `
-
 
     if (similaritySearchTrackId) {
       // Two-phase ANN. Phase one (ann_candidates) pulls the nearest preview embeddings
@@ -410,6 +423,26 @@ WITH logged_user AS (SELECT ${userId}::INT AS meta_account_user_id)
      AND (${Boolean(onlyNew)}::BOOLEAN <> TRUE OR user__track_heard IS NULL OR track_id = ${similaritySearchTrackId})
      AND (meta_account_user_id = ${userId}::INT OR meta_account_user_id IS NULL)
      AND (${stores} :: TEXT IS NULL OR LOWER(store_name) = ANY(${stores}))`)
+
+      if (hideKnownArtists) {
+        // language=PostgreSQL
+        query.append(sql`
+     AND (track.track_id = ${similaritySearchTrackId}
+       OR NOT EXISTS (SELECT 1
+                      FROM track__artist ta
+                      WHERE ta.track_id = track.track_id
+                        AND (ta.artist_id IN (SELECT sa.artist_id
+                                              FROM store__artist_watch__user wu
+                                                     JOIN store__artist_watch w USING (store__artist_watch_id)
+                                                     JOIN store__artist sa USING (store__artist_id)
+                                              WHERE wu.meta_account_user_id = ${userId})
+                          OR ta.artist_id IN (SELECT pa.artist_id
+                                              FROM track__cart
+                                                     NATURAL JOIN cart
+                                                     JOIN track__artist pa USING (track_id)
+                                              WHERE cart.meta_account_user_id = ${userId}
+                                                AND cart_is_purchased))))`)
+      }
 
       appendFieldFilters(query, tx, filters)
 

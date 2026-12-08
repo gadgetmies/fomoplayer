@@ -7,7 +7,11 @@ import defaultConfig = require('../config')
 import { verifyEmail, getCartDetails } from './logic'
 import { parsePage, parseStores, parseDate, parseReview } from './shared/request-params'
 import { CART_TRACKS_PAGE } from './shared/cart'
-import { queryAccountCount as defaultQueryAccountCount, addEmailToWaitingList as defaultAddEmailToWaitingList } from './db'
+import { warmCartSearch } from './shared/cart-similarity'
+import {
+  queryAccountCount as defaultQueryAccountCount,
+  addEmailToWaitingList as defaultAddEmailToWaitingList,
+} from './db'
 
 const logger = fomoplayerShared.logger(__filename)
 
@@ -32,6 +36,8 @@ const createPublicRouter = ({
       if (cart === null) {
         return res.status(404).send()
       }
+      // Opening the cart (its first page) gets "Find similar" on it ready.
+      if (user?.id !== undefined && page.offset === 0) warmCartSearch(user.id, uuid, { stores: parseStores(stores) })
       res.send(cart)
     },
   )

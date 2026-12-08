@@ -100,6 +100,10 @@ const ensureOk = (label, res) => {
 }
 
 module.exports.CART_NAME = CART_NAME
+module.exports.MODEL = MODEL
+module.exports.TOKEN = TOKEN
+module.exports.demoTrack = demoTrack
+module.exports.styleVector = styleVector
 module.exports.fetchViaBrowser = fetchViaBrowser
 module.exports.ensureOk = ensureOk
 module.exports.titleOf = titleOf

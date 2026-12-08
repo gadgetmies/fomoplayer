@@ -1,10 +1,14 @@
 import type { Track } from 'fomoplayer_shared/types'
 import R = require('ramda')
+import fomoplayerShared = require('fomoplayer_shared')
 import { NotFound } from '../httpErrors'
+import { parseStores } from '../request-params'
 import g = require('./grouping')
 import db = require('../db/cart-similarity')
 import type { CandidateScores } from '../db/cart-similarity'
 import { hasSearchFilters, hasSelectiveSearchFilters, queryFilteredTrackIds } from '../db/search'
+
+const logger = fomoplayerShared.logger(__filename)
 
 // Nearest previews fetched per group. pgvector caps hnsw.ef_search at 1000, which bounds one HNSW scan. Each scan
 // costs roughly the same and reads its index pages from disk when they are not cached, so a fixed budget is split
@@ -68,6 +72,25 @@ const parseIdList = (value: unknown) =>
   )
 
 const parseBoolean = (value: unknown) => value === true || value === 'true' || value === '1'
+// Heard tracks are hidden unless onlyNew is turned off explicitly (they were always hidden before the option existed).
+const parseHideHeard = (onlyNew: unknown) => !(onlyNew === false || onlyNew === 'false' || onlyNew === '0')
+const isMissing = (value: unknown) => value === undefined || value === null || value === ''
+
+// True when the options are the ones a search gets by default: the groups chosen automatically, heard tracks hidden,
+// known artists shown, no "Not this" tracks and no added-since limit. The background search started on opening a cart
+// (warmCartSearch) runs with these.
+export const hasDefaultCartSearchOptions = ({
+  k,
+  newArtistsOnly,
+  onlyNew,
+  misses,
+  addedSince,
+}: { k?: unknown; newArtistsOnly?: unknown; onlyNew?: unknown; misses?: unknown; addedSince?: unknown } = {}) =>
+  isMissing(k) &&
+  !parseBoolean(newArtistsOnly) &&
+  parseHideHeard(onlyNew) &&
+  (isMissing(misses) || (Array.isArray(misses) && misses.length === 0)) &&
+  isMissing(addedSince)
 
 // Group label: the two artists that appear most often among the group's tracks.
 const groupName = (trackIds: number[], detailsById: Map<number, Track>) => {
@@ -130,6 +153,7 @@ const findCandidateTrackIds = async ({
  * @param {string} options.cartUuid
  * @param {number} [options.k] number of groups; defaults to the best-separated split
  * @param {boolean} [options.newArtistsOnly] hide tracks by followed or purchased artists
+ * @param {boolean|string} [options.onlyNew] hide heard tracks; on unless 'false' (heard tracks were always hidden)
  * @param {number[]|string} [options.misses] session "Not this" track ids; the search is pushed away from them
  * @param {number} [options.limit] results per group
  * @param {string} [options.query] the whole search query: its other terms (text, artist, label, …) filter the results
@@ -141,6 +165,7 @@ export const searchSimilarToCart = async ({
   cartUuid,
   k,
   newArtistsOnly,
+  onlyNew,
   misses,
   limit,
   query = '',
@@ -151,6 +176,7 @@ export const searchSimilarToCart = async ({
   cartUuid: string
   k?: number | string
   newArtistsOnly?: boolean | string
+  onlyNew?: boolean | string
   misses?: number[] | string | unknown
   limit?: number | string
   query?: string
@@ -235,13 +261,15 @@ export const searchSimilarToCart = async ({
   })
 
   const showNewOnly = parseBoolean(newArtistsOnly)
+  const hideHeard = parseHideHeard(onlyNew)
   const excluded = { heard: 0, ignored: 0, purchased: 0, knownArtists: 0 }
   const visible: CandidateScores[] = []
   for (const c of candidates) {
-    if (c.heard) excluded.heard++
+    const heard = hideHeard && c.heard
+    if (heard) excluded.heard++
     if (c.ignored) excluded.ignored++
     if (c.purchased) excluded.purchased++
-    if (c.heard || c.ignored || c.purchased) continue
+    if (heard || c.ignored || c.purchased) continue
     if (showNewOnly && (c.artist_followed || c.artist_purchased)) {
       excluded.knownArtists++
       continue
@@ -265,7 +293,10 @@ export const searchSimilarToCart = async ({
     }
   })
 
-  const perGroupLimit = Math.max(1, Math.min(MAX_RESULTS_PER_GROUP, parseInt(limit as string, 10) || DEFAULT_RESULTS_PER_GROUP))
+  const perGroupLimit = Math.max(
+    1,
+    Math.min(MAX_RESULTS_PER_GROUP, parseInt(limit as string, 10) || DEFAULT_RESULTS_PER_GROUP),
+  )
   const perGroup = groupMembers.map((_, gi) =>
     scored
       .filter((s) => s.group === gi)
@@ -329,3 +360,105 @@ export const searchSimilarToCart = async ({
     excluded,
   }
 }
+
+// "Find similar" on a cart is started when its owner opens the cart. With a cold database cache the search takes
+// 20-30 s, mostly reading the nearest-neighbour index and the collection's embeddings from disk, and the cache goes
+// cold again within a minute or two because other database work pushes the index out (measured 2026-12-07). So the
+// search runs in the background when the cart is opened, and the first plain "Find similar" on that cart (no other
+// terms or options) takes its result, waiting for it when it is still running. It also leaves the cache warm for
+// the searches that follow.
+//
+// At most one background search per user runs at a time and a cart is searched at most once per `intervalMs`. A result
+// is not used when it is older than `maxAgeMs` (heard and ignored tracks would be out of date) or when tracks were
+// added to or removed from the cart since the search started.
+const CART_SEARCH_WARM_INTERVAL_MS = 2 * 60 * 1000
+const CART_SEARCH_WARM_MAX_AGE_MS = 5 * 60 * 1000
+
+type CartSearchResult = Awaited<ReturnType<typeof searchSimilarToCart>>
+type CartSearchOptions = Parameters<typeof searchSimilarToCart>[0]
+type WarmOptions = { stores?: unknown }
+type WarmEntry = { version: Promise<string | null>; result: Promise<CartSearchResult>; finishedAt: number | undefined }
+
+export const createCartSearchWarmer = ({
+  search = (options: CartSearchOptions) => searchSimilarToCart(options),
+  cartVersion = (userId: number, cartUuid: string) => db.queryCartVersion(userId, cartUuid),
+  intervalMs = CART_SEARCH_WARM_INTERVAL_MS,
+  maxAgeMs = CART_SEARCH_WARM_MAX_AGE_MS,
+  now = Date.now,
+  log = logger as { error: (message: string, meta?: unknown) => void },
+}: {
+  search?: (options: CartSearchOptions) => Promise<CartSearchResult>
+  cartVersion?: (userId: number, cartUuid: string) => Promise<string | null> | string | null
+  intervalMs?: number
+  maxAgeMs?: number
+  now?: () => number
+  log?: { error: (message: string, meta?: unknown) => void }
+} = {}) => {
+  const lastStarted = new Map<string, number>()
+  const runningUsers = new Set<number>()
+  // Key → { version: Promise of the cart's version when the search started, result: Promise, finishedAt: time or
+  // undefined while running }
+  const results = new Map<string, WarmEntry>()
+  const resultKey = (userId: number, cartUuid: string, stores: unknown) =>
+    `${userId}:${String(cartUuid).toLowerCase()}:${(parseStores(stores) || []).sort().join(',')}`
+  // The stores as the search takes them (it parses them again).
+  const searchStores = (stores: unknown) => stores as string[] | null | undefined
+
+  const warm = (userId: number | undefined | null, cartUuid: string, { stores }: WarmOptions = {}): Promise<void> => {
+    if (userId === undefined || userId === null || runningUsers.has(userId)) return Promise.resolve()
+    const cartKey = `${userId}:${String(cartUuid).toLowerCase()}`
+    const time = now()
+    if (lastStarted.has(cartKey) && time - lastStarted.get(cartKey)! < intervalMs) return Promise.resolve()
+    for (const [k, t] of lastStarted) if (time - t >= intervalMs) lastStarted.delete(k)
+    for (const [k, r] of results) if (r.finishedAt !== undefined && time - r.finishedAt > maxAgeMs) results.delete(k)
+    lastStarted.set(cartKey, time)
+    runningUsers.add(userId)
+
+    const key = resultKey(userId, cartUuid, stores)
+    const version = new Promise<string | null>((resolve) => resolve(cartVersion(userId, cartUuid)))
+    const result = version.then(() =>
+      search({ userId, cartUuid, stores: searchStores(stores), query: `cart:~${cartUuid}` }),
+    )
+    const entry: WarmEntry = { version, result, finishedAt: undefined }
+    results.set(key, entry)
+    return result
+      .then(
+        () => {
+          entry.finishedAt = now()
+        },
+        (e) => {
+          if (results.get(key) === entry) results.delete(key)
+          // Not the user's cart (a public cart opened by someone else): nothing to search.
+          if (!(e instanceof NotFound))
+            log.error('Searching for tracks similar to the opened cart failed', { userId, cartUuid, error: e })
+        },
+      )
+      .finally(() => runningUsers.delete(userId))
+  }
+
+  // The background search's result for a plain "Find similar" on the cart, once: undefined when there is none or it is
+  // too old. A search still running is returned too, so the caller waits for it. When it failed or the cart changed
+  // since it started, the cart is searched again.
+  const take = (
+    userId: number,
+    cartUuid: string,
+    { stores }: WarmOptions = {},
+  ): Promise<CartSearchResult> | undefined => {
+    const key = resultKey(userId, cartUuid, stores)
+    const entry = results.get(key)
+    if (!entry) return undefined
+    results.delete(key)
+    if (entry.finishedAt !== undefined && now() - entry.finishedAt > maxAgeMs) return undefined
+    const searchAgain = () => search({ userId, cartUuid, stores: searchStores(stores), query: `cart:~${cartUuid}` })
+    return Promise.all([entry.version, entry.result, cartVersion(userId, cartUuid)]).then(
+      ([before, result, current]) => (before === current ? result : searchAgain()),
+      searchAgain,
+    )
+  }
+
+  return { warm, take }
+}
+
+const cartSearchWarmer = createCartSearchWarmer()
+export const warmCartSearch = cartSearchWarmer.warm
+export const takeWarmedCartSearch = cartSearchWarmer.take

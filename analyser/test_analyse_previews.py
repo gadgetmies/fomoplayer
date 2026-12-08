@@ -365,3 +365,49 @@ def test_an_unreachable_local_database_stops_the_worker_before_any_download(env)
     assert result.returncode == 1
     assert 'LOCAL_FINGERPRINT_DATABASE_URL' in result.stdout + result.stderr
     assert backend.downloads == {}
+
+
+def _run_until_exit(env, backend, **extra_vars):
+    return subprocess.run(
+        [sys.executable, os.path.join(ANALYSER_DIR, 'analyse_previews.py'), '--work-dir', str(env['work']),
+         *extra_vars.pop('args', [])],
+        cwd=str(env['tmp']), capture_output=True, text=True, timeout=120,
+        env=dict(env['vars'], FOMOPLAYER_API_URL=backend.api_url, **extra_vars))
+
+
+def test_missing_waveform_settings_stop_the_worker_before_any_download(env):
+    tmp = env['tmp']
+    backend = StubBackend([Preview(1, 1, 'Bandcamp', _mp3(tmp / 'a.mp3', 2))])
+    try:
+        result = _run_until_exit(env, backend, WAVEFORM_STORAGE_BUCKET_NAME='')
+    finally:
+        backend.close()
+    assert result.returncode == 1
+    output = result.stdout + result.stderr
+    assert 'WAVEFORM_STORAGE_BUCKET_NAME not set' in output
+    assert '--no-waveform' in output
+    assert backend.downloads == {}
+
+
+def test_a_missing_waveform_bucket_stops_the_worker_before_any_download(env):
+    tmp = env['tmp']
+    backend = StubBackend([Preview(1, 1, 'Bandcamp', _mp3(tmp / 'a.mp3', 2))])
+    try:
+        result = _run_until_exit(env, backend, FAKE_MINIO_NO_BUCKET='1')
+    finally:
+        backend.close()
+    assert result.returncode == 1
+    assert 'waveform bucket waveforms does not exist' in result.stdout + result.stderr
+    assert backend.downloads == {}
+
+
+def test_without_waveforms_the_worker_needs_no_waveform_settings(env):
+    tmp = env['tmp']
+    backend = StubBackend([Preview(1, 1, 'Beatport', _mp3(tmp / 'a.mp3', 2))])
+    try:
+        result = _run_until_exit(env, backend, WAVEFORM_STORAGE_HOST='', WAVEFORM_STORAGE_BUCKET_NAME='',
+                        args=['--no-waveform', '--skip-sanity-confirmation', '--sanity-window', '0'])
+    finally:
+        backend.close()
+    assert result.returncode == 0, result.stdout + result.stderr
+    assert 1 in backend.downloads

@@ -497,6 +497,8 @@ class Player extends Component {
               searchTerms={this.props.searchTerms}
               cartSearch={this.props.cartSearch}
               onCartSearchChange={this.props.onCartSearchChange}
+              similarSearch={this.props.similarSearch}
+              onSimilarSearchChange={this.props.onSimilarSearchChange}
               onCartSearchMiss={this.props.onCartSearchMiss}
               onSaveCartSearchGroup={this.props.onSaveCartSearchGroup}
               onFindSimilarToCart={this.props.onFindSimilarToCart}

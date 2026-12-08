@@ -13,7 +13,6 @@ export const MAX_GROUPED_TRACKS = 300
 const parseVector = (text: string): number[] => JSON.parse(text)
 const vectorLiteral = (v: number[]) => `[${v.join(',')}]`
 
-
 export const queryUserCartByUuid = async (userId: number, cartUuid: unknown) => {
   if (!/^[0-9a-f-]{36}$/i.test(String(cartUuid))) return undefined
   const [cart] = await pg.queryRowsAsync<{ id: number; uuid: string; name: string }>(
@@ -56,6 +55,22 @@ GROUP BY track_id
 ORDER BY MAX(track__cart_added) DESC NULLS LAST, track_id DESC`,
     )
   ).map(({ track_id, embedding }) => ({ trackId: track_id, embedding: parseVector(embedding) }))
+
+// What the cart holds, in short: its track count and the time of the newest addition. A background search result is
+// used only when this has not changed since the search started.
+export const queryCartVersion = async (userId: number, cartUuid: string): Promise<string | null> => {
+  if (!/^[0-9a-f-]{36}$/i.test(String(cartUuid))) return null
+  const [{ version }] = await pg.queryRowsAsync<{ version: string }>(
+    // language=PostgreSQL
+    sql`-- queryCartVersion
+SELECT COUNT(tc.track_id) || ':' || COALESCE(MAX(tc.track__cart_added)::TEXT, '') AS version
+FROM cart c
+       LEFT JOIN track__cart tc USING (cart_id)
+WHERE c.cart_uuid = ${cartUuid}::UUID
+  AND c.meta_account_user_id = ${userId}`,
+  )
+  return version
+}
 
 // Track counts shown next to the search: all tracks in the cart and those with an embedding.
 export const queryCartTrackCounts = async (cartId: number) => {
@@ -144,7 +159,15 @@ GROUP BY track_id`,
 
 // Nearest tracks to each raw-space query vector through the HNSW index: `poolSize` previews per query, collapsed to
 // track ids. Cart tracks are left out.
-export const queryNearestTrackIds = async ({ cartId, queries, poolSize }: { cartId: number; queries: number[][]; poolSize: number }) =>
+export const queryNearestTrackIds = async ({
+  cartId,
+  queries,
+  poolSize,
+}: {
+  cartId: number
+  queries: number[][]
+  poolSize: number
+}) =>
   BPromise.using(pg.getTransaction(), async (tx) => {
     // HNSW returns at most ef_search rows per query, so it must be at least the pool size.
     await tx.queryAsync(`SET LOCAL hnsw.ef_search = ${Math.max(40, Math.min(1000, Math.round(poolSize)))}`)
