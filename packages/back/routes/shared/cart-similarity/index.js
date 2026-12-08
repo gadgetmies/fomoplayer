@@ -1,5 +1,7 @@
 const R = require('ramda')
+const logger = require('fomoplayer_shared').logger(__filename)
 const { NotFound } = require('../httpErrors')
+const { parseStores } = require('../request-params')
 const g = require('./grouping')
 const db = require('../db/cart-similarity')
 const { hasSearchFilters, hasSelectiveSearchFilters, queryFilteredTrackIds } = require('../db/search')
@@ -28,6 +30,19 @@ const parseIdList = (value) =>
   )
 
 const parseBoolean = (value) => value === true || value === 'true' || value === '1'
+// Heard tracks are hidden unless onlyNew is turned off explicitly (they were always hidden before the option existed).
+const parseHideHeard = (onlyNew) => !(onlyNew === false || onlyNew === 'false' || onlyNew === '0')
+const isMissing = (value) => value === undefined || value === null || value === ''
+
+// True when the options are the ones a search gets by default: the groups chosen automatically, heard tracks hidden,
+// known artists shown, no "Not this" tracks and no added-since limit. The background search started on opening a cart
+// (warmCartSearch) runs with these.
+module.exports.hasDefaultCartSearchOptions = ({ k, newArtistsOnly, onlyNew, misses, addedSince } = {}) =>
+  isMissing(k) &&
+  !parseBoolean(newArtistsOnly) &&
+  parseHideHeard(onlyNew) &&
+  (isMissing(misses) || (Array.isArray(misses) && misses.length === 0)) &&
+  isMissing(addedSince)
 
 // Group label: the two artists that appear most often among the group's tracks.
 const groupName = (trackIds, detailsById) => {
@@ -173,7 +188,7 @@ module.exports.searchSimilarToCart = async ({
   })
 
   const showNewOnly = parseBoolean(newArtistsOnly)
-  const hideHeard = !(onlyNew === false || onlyNew === 'false' || onlyNew === '0')
+  const hideHeard = parseHideHeard(onlyNew)
   const excluded = { heard: 0, ignored: 0, purchased: 0, knownArtists: 0 }
   const visible = []
   for (const c of candidates) {
@@ -269,3 +284,86 @@ module.exports.searchSimilarToCart = async ({
     excluded,
   }
 }
+
+// "Find similar" on a cart is started when its owner opens the cart. With a cold database cache the search takes
+// 20-30 s, mostly reading the nearest-neighbour index and the collection's embeddings from disk, and the cache goes
+// cold again within a minute or two because other database work pushes the index out (measured 2026-12-07). So the
+// search runs in the background when the cart is opened, and the first plain "Find similar" on that cart (no other
+// terms or options) takes its result, waiting for it when it is still running. It also leaves the cache warm for
+// the searches that follow.
+//
+// At most one background search per user runs at a time and a cart is searched at most once per `intervalMs`. A result
+// is not used when it is older than `maxAgeMs` (heard and ignored tracks would be out of date) or when tracks were
+// added to or removed from the cart since the search started.
+const CART_SEARCH_WARM_INTERVAL_MS = 2 * 60 * 1000
+const CART_SEARCH_WARM_MAX_AGE_MS = 5 * 60 * 1000
+
+const createCartSearchWarmer = ({
+  search = (options) => module.exports.searchSimilarToCart(options),
+  cartVersion = (userId, cartUuid) => db.queryCartVersion(userId, cartUuid),
+  intervalMs = CART_SEARCH_WARM_INTERVAL_MS,
+  maxAgeMs = CART_SEARCH_WARM_MAX_AGE_MS,
+  now = Date.now,
+  log = logger,
+} = {}) => {
+  const lastStarted = new Map()
+  const runningUsers = new Set()
+  // Key → { version: Promise of the cart's version when the search started, result: Promise, finishedAt: time or
+  // undefined while running }
+  const results = new Map()
+  const resultKey = (userId, cartUuid, stores) =>
+    `${userId}:${String(cartUuid).toLowerCase()}:${(parseStores(stores) || []).sort().join(',')}`
+
+  const warm = (userId, cartUuid, { stores } = {}) => {
+    if (userId === undefined || userId === null || runningUsers.has(userId)) return Promise.resolve()
+    const cartKey = `${userId}:${String(cartUuid).toLowerCase()}`
+    const time = now()
+    if (lastStarted.has(cartKey) && time - lastStarted.get(cartKey) < intervalMs) return Promise.resolve()
+    for (const [k, t] of lastStarted) if (time - t >= intervalMs) lastStarted.delete(k)
+    for (const [k, r] of results) if (r.finishedAt !== undefined && time - r.finishedAt > maxAgeMs) results.delete(k)
+    lastStarted.set(cartKey, time)
+    runningUsers.add(userId)
+
+    const key = resultKey(userId, cartUuid, stores)
+    const version = new Promise((resolve) => resolve(cartVersion(userId, cartUuid)))
+    const result = version.then(() => search({ userId, cartUuid, stores, query: `cart:~${cartUuid}` }))
+    const entry = { version, result, finishedAt: undefined }
+    results.set(key, entry)
+    return result
+      .then(
+        () => {
+          entry.finishedAt = now()
+        },
+        (e) => {
+          if (results.get(key) === entry) results.delete(key)
+          // Not the user's cart (a public cart opened by someone else): nothing to search.
+          if (!(e instanceof NotFound))
+            log.error('Searching for tracks similar to the opened cart failed', { userId, cartUuid, error: e })
+        },
+      )
+      .finally(() => runningUsers.delete(userId))
+  }
+
+  // The background search's result for a plain "Find similar" on the cart, once: undefined when there is none or it is
+  // too old. A search still running is returned too, so the caller waits for it. When it failed or the cart changed
+  // since it started, the cart is searched again.
+  const take = (userId, cartUuid, { stores } = {}) => {
+    const key = resultKey(userId, cartUuid, stores)
+    const entry = results.get(key)
+    if (!entry) return undefined
+    results.delete(key)
+    if (entry.finishedAt !== undefined && now() - entry.finishedAt > maxAgeMs) return undefined
+    const searchAgain = () => search({ userId, cartUuid, stores, query: `cart:~${cartUuid}` })
+    return Promise.all([entry.version, entry.result, cartVersion(userId, cartUuid)]).then(
+      ([before, result, current]) => (before === current ? result : searchAgain()),
+      searchAgain,
+    )
+  }
+
+  return { warm, take }
+}
+
+const cartSearchWarmer = createCartSearchWarmer()
+module.exports.createCartSearchWarmer = createCartSearchWarmer
+module.exports.warmCartSearch = cartSearchWarmer.warm
+module.exports.takeWarmedCartSearch = cartSearchWarmer.take
