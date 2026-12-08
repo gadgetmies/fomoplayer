@@ -20,6 +20,15 @@ jobs:
       contains(github.event.pull_request.body, '```demo-preview')
     runs-on: ubuntu-latest
 
+    # One demo per PR at a time. Every run logs in as the same demo user on the PR's
+    # preview and seeds the same demo cart, so two runs at once (a push and a PR
+    # body edit seconds apart) change each other's data and both fail. A newer run
+    # cancels the one in progress: only the latest commit and body matter. Set on
+    # the job, not the workflow, so a run whose job is skipped cancels nothing.
+    concurrency:
+      group: pr-demo-preview-${{ github.event.pull_request.number }}
+      cancel-in-progress: true
+
     # Bind the job to the `preview-admin` GitHub Environment so the minted OIDC
     # token's `sub` becomes `repo:<owner>/<repo>:environment:preview-admin`. The
     # preview backend derives that exact sub from GITHUB_ACTIONS_OIDC_REPO and
@@ -64,7 +73,7 @@ jobs:
       # committed browser test relative to packages/back/, e.g.:
       #
       #   ```demo-preview
-      #   test/browser/playback.js
+      #   test/browser/playback.ts
       #   ```
       - name: Extract test file from PR body
         id: demo
@@ -78,14 +87,30 @@ jobs:
               return
             }
             const testFile = match[1].trim()
-            if (!testFile.endsWith('.js') || testFile.includes('..')) {
+            if (!/\.(js|ts)$/.test(testFile) || testFile.includes('..')) {
               core.setFailed(`Invalid test file path: "${testFile}"`)
               return
             }
             console.log(`Running demo test: ${testFile}`)
             core.setOutput('test_file', testFile)
 
-      # ── 4. Get a GitHub Actions OIDC token for keyless preview login ──────
+      # ── 4. Set up Node and dependencies ───────────────────────────────────
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: 'yarn'
+
+      - name: Install dependencies
+        run: yarn install --frozen-lockfile
+
+      - name: Install Playwright browser
+        run: yarn workspace fomoplayer_back run playwright install --with-deps chromium
+
+      # ── 5. Get a GitHub Actions OIDC token for keyless preview login ──────
+      # Fetched right before the test, not earlier: the token is short-lived, and
+      # the Playwright install above can take many minutes on slow apt mirrors
+      # (18 minutes once), after which an earlier token was refused with 401.
       # Audience is bound to this specific preview URL; the backend rejects
       # tokens with a mismatched audience so tokens cannot be replayed across
       # deployments. The token is masked in all subsequent log output.
@@ -99,25 +124,12 @@ jobs:
           echo "::add-mask::${TOKEN}"
           echo "OIDC_TOKEN=${TOKEN}" >> "$GITHUB_ENV"
 
-      # ── 5. Set up Node and dependencies ───────────────────────────────────
-      - name: Set up Node.js
-        uses: actions/setup-node@v4
-        with:
-          node-version: '22'
-          cache: 'yarn'
-
-      - name: Install dependencies
-        run: yarn install --frozen-lockfile
-
-      - name: Install Playwright browser
-        run: yarn workspace fomoplayer_back run playwright install --with-deps chromium
-
       # ── 6. Run the browser test in demo mode (slow-mo, video, overlay) ────
       - name: Run demo test
         env:
           PREVIEW_URL: ${{ steps.preview.outputs.url }}
           VIDEO_DIR: ${{ github.workspace }}/demo-output
-          # OIDC_TOKEN is already in env from step 4
+          # OIDC_TOKEN is already in env from step 5
           # Pace the recording slowly enough to follow (overrides the 600ms
           # default in setup.js), and hold on the final frame at the end so the
           # closing state is reviewable.
@@ -127,7 +139,9 @@ jobs:
           cd packages/back
           TEST_FILE="${{ steps.demo.outputs.test_file }}"
           TEST_DIR=$(dirname "$TEST_FILE")
-          TEST_REGEX="$(basename "$TEST_FILE" | sed 's/\./\\./g')$"
+          # Match the test by its name without the extension: a PR body written before the tests became TypeScript still
+          # names the .js file.
+          TEST_REGEX="$(basename "$TEST_FILE" | sed -E 's/\.(js|ts)$//; s/\./\\./g')\.(js|ts)$"
           yarn ci:demo "$TEST_DIR" --regex "$TEST_REGEX"
 
       # Guard against a regression of the zero-byte-video bug: Playwright only
@@ -159,8 +173,8 @@ jobs:
       # test failure so a failing run's trace is still safe to inspect.
       - name: Redact trace
         if: always()
-        run: node packages/back/test/lib/redact-trace.js "${{ github.workspace }}/demo-output"
-        # OIDC_TOKEN is already in env from step 4 (used as a literal to scrub).
+        run: node --import tsx packages/back/test/lib/redact-trace.ts "${{ github.workspace }}/demo-output"
+        # OIDC_TOKEN is already in env from step 5 (used as a literal to scrub).
 
       # ── 6c. Publish the redacted trace to gh-pages for one-click viewing ──
       # Requires GitHub Pages to be enabled for this repo (Settings → Pages →

@@ -96,7 +96,7 @@ their raw text).
 - Jest: A/B time mapping and loop bounds (`abTiming.js`), subscription
   grouping, formatting of matched-at / tempo.
 - Back end: regression test for subscription display names.
-- Demo tests (shared steps `test/lib/notifications-page-steps.js`):
+- Demo tests (shared steps `test/lib/notifications-page-steps.ts`):
   - `notifications-page-preview.js` — seeds via the API only: follows an
     artist and adds a search subscription, then shows the bell in the top bar,
     Activity (empty state), Subscriptions (the search with its bell, adding and

@@ -17,7 +17,7 @@ set -euo pipefail
 # Each PR/kind owns its own subdirectory, so concurrent runs do not overwrite
 # one another; pushes that race are retried after re-syncing to the remote tip.
 #
-# IMPORTANT: the preview trace MUST already be redacted (see redact-trace.js)
+# IMPORTANT: the preview trace MUST already be redacted (see redact-trace.ts)
 # before calling this — the gh-pages branch is world-readable on a public repo.
 
 KIND="${1:?usage: publish-trace.sh <kind> <trace-dir>}"

@@ -3,7 +3,7 @@
     "fomoplayer-local": {
       "type": "stdio",
       "command": "node",
-      "args": ["${CLAUDE_PROJECT_DIR:-.}/packages/cli/mcp/server.js"],
+      "args": ["${CLAUDE_PROJECT_DIR:-.}/packages/cli/bin/fomo-mcp-server.js"],
       "env": {
         "FOMOPLAYER_API_URL": "${FOMOPLAYER_LOCAL_API_URL:-http://localhost:4003/api}"
       }
@@ -11,7 +11,7 @@
     "fomoplayer-production": {
       "type": "stdio",
       "command": "node",
-      "args": ["${CLAUDE_PROJECT_DIR:-.}/packages/cli/mcp/server.js"],
+      "args": ["${CLAUDE_PROJECT_DIR:-.}/packages/cli/bin/fomo-mcp-server.js"],
       "env": {
         "FOMOPLAYER_API_URL": "${FOMOPLAYER_PRODUCTION_API_URL}"
       }

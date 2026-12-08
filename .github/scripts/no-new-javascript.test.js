@@ -1,0 +1,53 @@
+'use strict'
+// The packages are TypeScript (see docs/typescript.md). A new source file in packages/ is written in TypeScript;
+// JavaScript stays only where a tool loads the file itself, listed below with the reason.
+const { test } = require('node:test')
+const assert = require('node:assert')
+const { execFileSync } = require('node:child_process')
+const path = require('node:path')
+
+const root = path.resolve(__dirname, '../..')
+
+// Paths (exact) or directory prefixes (ending in /) that stay JavaScript.
+const ALLOWED = [
+  // Database migrations are loaded by db-migrate, which does not run TypeScript.
+  'packages/back/migrations/',
+  // The Safari app wrapper's page script, copied into the Xcode project as is.
+  'packages/browser-extension/Fomo Player/',
+  // npm bin entries: plain node shims that register tsx and load the TypeScript source.
+  'packages/cli/bin/fomoplayer.js',
+  'packages/cli/bin/fomo-mcp-server.js',
+]
+
+const isAllowed = (file) => ALLOWED.some((entry) => (entry.endsWith('/') ? file.startsWith(entry) : file === entry))
+
+test('no new JavaScript source file in the packages', () => {
+  const files = execFileSync(
+    'git',
+    ['ls-files', '--', 'packages/**/*.js', 'packages/**/*.jsx', 'packages/**/*.mjs', 'packages/**/*.cjs'],
+    {
+      cwd: root,
+      encoding: 'utf8',
+    },
+  )
+    .split('\n')
+    .filter(Boolean)
+  const unexpected = files.filter((file) => !isAllowed(file))
+  assert.deepStrictEqual(
+    unexpected,
+    [],
+    `Write these in TypeScript (.ts/.tsx), or add them to ALLOWED in this file with the reason they stay JavaScript:\n${unexpected.join('\n')}`,
+  )
+})
+
+test('every allowed entry still exists', () => {
+  const tracked = execFileSync('git', ['ls-files', '--', 'packages'], { cwd: root, encoding: 'utf8' }).split('\n')
+  const stale = ALLOWED.filter(
+    (entry) => !tracked.some((file) => (entry.endsWith('/') ? file.startsWith(entry) : file === entry)),
+  )
+  assert.deepStrictEqual(
+    stale,
+    [],
+    `Remove these entries from ALLOWED; no tracked file matches them:\n${stale.join('\n')}`,
+  )
+})

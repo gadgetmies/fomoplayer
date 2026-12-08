@@ -68,6 +68,18 @@ jobs:
           git config --global --add safe.directory "$GITHUB_WORKSPACE"
           node --test .github/scripts/no-machine-paths.test.js
 
+      # The packages are TypeScript; JavaScript stays only in the files the check lists.
+      - name: Check no new JavaScript source file
+        run: node --test .github/scripts/no-new-javascript.test.js
+
+      # tsc --noEmit for every package: a type error fails the build.
+      - name: Type-check
+        run: yarn typecheck
+
+      # ESLint over the migrations and the web app's source (eslint.config.ts).
+      - name: Lint
+        run: yarn lint
+
       - name: Setup database
         run: psql -h postgres -U postgres -c 'CREATE DATABASE "multi-store-player-test";'
         env:

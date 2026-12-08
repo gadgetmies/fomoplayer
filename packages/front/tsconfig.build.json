@@ -1,0 +1,10 @@
+{
+  // Used by `yarn build`. The Docker image installs with NODE_ENV=production, which leaves out
+  // devDependencies (vitest, jsdom), so the build checks the app without its tests; `yarn typecheck`
+  // (tsconfig.json) checks both.
+  "extends": "./tsconfig.json",
+  "compilerOptions": {
+    "types": ["node", "vite/client", "react", "react-dom"]
+  },
+  "exclude": ["src/**/*.test.ts", "src/**/*.test.tsx", "vitest.config.mts"]
+}

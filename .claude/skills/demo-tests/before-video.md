@@ -28,7 +28,7 @@ Without the block no before job runs.
 ## Writing the before cases
 
 The simplest before test is the `-local.js` file itself, written with
-`demoTest` from `test/lib/demo-test.js` instead of `test`:
+`demoTest` from `test/lib/demo-test.ts` instead of `test`:
 
 ```js
 const { demoTest } = require('../lib/demo-test')
@@ -54,12 +54,12 @@ The before run uses the PR's `test/` directory with the **old** app,
 dependencies and migrations, so `setup` and `casesBeforeChange` may only use
 what existed before the PR: no new table, endpoint, package or selector. If the
 PR changes something `setup` relies on, branch on `isBeforeChange` (exported
-from `demo-test.js`). If the block names a `demoTest` file without
+from `demo-test.ts`). If the block names a `demoTest` file without
 `casesBeforeChange`, the before job fails with a message saying so. The block
 may also name a separate plain test file.
 
 The admin tab bar pair (`admin-tab-bar-local.js` / `-preview.js`, steps in
-`test/lib/admin-tab-bar-steps.js`) is the example.
+`test/lib/admin-tab-bar-steps.ts`) is the example.
 
 ## Recording the before video locally
 
