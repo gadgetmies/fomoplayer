@@ -94,7 +94,23 @@ jobs:
             console.log(`Running demo test: ${testFile}`)
             core.setOutput('test_file', testFile)
 
-      # ── 4. Get a GitHub Actions OIDC token for keyless preview login ──────
+      # ── 4. Set up Node and dependencies ───────────────────────────────────
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: 'yarn'
+
+      - name: Install dependencies
+        run: yarn install --frozen-lockfile
+
+      - name: Install Playwright browser
+        run: yarn workspace fomoplayer_back run playwright install --with-deps chromium
+
+      # ── 5. Get a GitHub Actions OIDC token for keyless preview login ──────
+      # Fetched right before the test, not earlier: the token is short-lived, and
+      # the Playwright install above can take many minutes on slow apt mirrors
+      # (18 minutes once), after which an earlier token was refused with 401.
       # Audience is bound to this specific preview URL; the backend rejects
       # tokens with a mismatched audience so tokens cannot be replayed across
       # deployments. The token is masked in all subsequent log output.
@@ -108,25 +124,12 @@ jobs:
           echo "::add-mask::${TOKEN}"
           echo "OIDC_TOKEN=${TOKEN}" >> "$GITHUB_ENV"
 
-      # ── 5. Set up Node and dependencies ───────────────────────────────────
-      - name: Set up Node.js
-        uses: actions/setup-node@v4
-        with:
-          node-version: '22'
-          cache: 'yarn'
-
-      - name: Install dependencies
-        run: yarn install --frozen-lockfile
-
-      - name: Install Playwright browser
-        run: yarn workspace fomoplayer_back run playwright install --with-deps chromium
-
       # ── 6. Run the browser test in demo mode (slow-mo, video, overlay) ────
       - name: Run demo test
         env:
           PREVIEW_URL: ${{ steps.preview.outputs.url }}
           VIDEO_DIR: ${{ github.workspace }}/demo-output
-          # OIDC_TOKEN is already in env from step 4
+          # OIDC_TOKEN is already in env from step 5
           # Pace the recording slowly enough to follow (overrides the 600ms
           # default in setup.js), and hold on the final frame at the end so the
           # closing state is reviewable.
@@ -171,7 +174,7 @@ jobs:
       - name: Redact trace
         if: always()
         run: node --import tsx packages/back/test/lib/redact-trace.ts "${{ github.workspace }}/demo-output"
-        # OIDC_TOKEN is already in env from step 4 (used as a literal to scrub).
+        # OIDC_TOKEN is already in env from step 5 (used as a literal to scrub).
 
       # ── 6c. Publish the redacted trace to gh-pages for one-click viewing ──
       # Requires GitHub Pages to be enabled for this repo (Settings → Pages →
