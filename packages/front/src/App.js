@@ -768,7 +768,7 @@ class App extends Component {
       requestJSONwithCredentials({
         path: `/me/follows/artists`,
       }),
-      await requestJSONwithCredentials({
+      requestJSONwithCredentials({
         path: `/me/follows/labels`,
       }),
     ])
