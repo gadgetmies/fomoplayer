@@ -1,7 +1,8 @@
-const pg = require('fomoplayer_shared').db.pg
-const sql = require('sql-template-strings')
+import shared = require('fomoplayer_shared')
+const pg = shared.db.pg
+import sql from 'sql-template-strings'
 
-module.exports.setPlaylistUpdated = async (playlistId) =>
+export const setPlaylistUpdated = async (playlistId: number) =>
   pg.queryAsync(
     // language=PostgreSQL
     sql`-- setPlaylistUpdated UPDATE playlist
@@ -14,7 +15,7 @@ WHERE
   playlist_id = ${playlistId}`,
   )
 
-module.exports.setArtistUpdated = async (storeArtistId) =>
+export const setArtistUpdated = async (storeArtistId: number) =>
   pg.queryAsync(
     // language=PostgreSQL
     sql`-- setArtistUpdated
@@ -27,7 +28,7 @@ WHERE
   store__artist_id = ${storeArtistId}`,
   )
 
-module.exports.setLabelUpdated = async (storeLabelId) =>
+export const setLabelUpdated = async (storeLabelId: number) =>
   pg.queryAsync(
     // language=PostgreSQL
     sql`--setLabelUpdated
@@ -40,7 +41,7 @@ WHERE
   store__label_id = ${storeLabelId}`,
   )
 
-module.exports.setArtistMissing = async (storeArtistId) =>
+export const setArtistMissing = async (storeArtistId: number) =>
   pg.queryAsync(
     // language=PostgreSQL
     sql`--setArtistMissing
@@ -51,7 +52,7 @@ WHERE
   store__artist_id = ${storeArtistId}`,
   )
 
-module.exports.setLabelMissing = async (storeLabelId) =>
+export const setLabelMissing = async (storeLabelId: number) =>
   pg.queryAsync(
     // language=PostgreSQL
     sql`--setLabelMissing
@@ -68,7 +69,7 @@ WHERE
 const FETCH_RETRY_BASE = '30 minutes'
 const FETCH_RETRY_MAX = '24 hours'
 
-module.exports.setPlaylistFetchFailed = async (playlistId) =>
+export const setPlaylistFetchFailed = async (playlistId: number) =>
   pg.queryAsync(
     // language=PostgreSQL
     sql`-- setPlaylistFetchFailed
@@ -80,7 +81,7 @@ WHERE
   playlist_id = ${playlistId}`,
   )
 
-module.exports.setArtistFetchFailed = async (storeArtistId) =>
+export const setArtistFetchFailed = async (storeArtistId: number) =>
   pg.queryAsync(
     // language=PostgreSQL
     sql`-- setArtistFetchFailed
@@ -92,7 +93,7 @@ WHERE
   store__artist_id = ${storeArtistId}`,
   )
 
-module.exports.setLabelFetchFailed = async (storeLabelId) =>
+export const setLabelFetchFailed = async (storeLabelId: number) =>
   pg.queryAsync(
     // language=PostgreSQL
     sql`-- setLabelFetchFailed

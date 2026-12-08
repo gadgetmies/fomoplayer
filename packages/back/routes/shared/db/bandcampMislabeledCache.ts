@@ -1,5 +1,6 @@
-const sql = require('sql-template-strings')
-const pg = require('fomoplayer_shared').db.pg
+import sql from 'sql-template-strings'
+import shared = require('fomoplayer_shared')
+const pg = shared.db.pg
 
 const BANDCAMP_STORE_URL = 'https://bandcamp.com'
 
@@ -8,13 +9,23 @@ const BANDCAMP_STORE_URL = 'https://bandcamp.com'
 // fetch jobs as they classify the page they already load for each watched
 // artist/label, and read by the admin UI. No page fetching happens here.
 
-const toNumberOrNull = (value) => (value === null || value === undefined ? null : Number(value))
+type EntityKind = 'artist' | 'label'
+
+const toNumberOrNull = (value: unknown) => (value === null || value === undefined ? null : Number(value))
+
+interface MislabeledRow {
+  id: number
+  name: string
+  url: string | null
+  reason: string
+  similarity: string | number | null
+}
 
 // status='new' rows joined to their entity for the admin list.
-module.exports.getCachedMislabeled = async (type) => {
+export const getCachedMislabeled = async (type: EntityKind) => {
   const rows =
     type === 'artist'
-      ? await pg.queryRowsAsync(sql`-- getCachedMislabeled artist
+      ? await pg.queryRowsAsync<MislabeledRow>(sql`-- getCachedMislabeled artist
           SELECT m.artist_id                                  AS id
                , a.artist_name                                AS name
                , m.bandcamp_mislabeled_artist_url             AS url
@@ -25,7 +36,7 @@ module.exports.getCachedMislabeled = async (type) => {
             JOIN artist a ON a.artist_id = m.artist_id
           WHERE m.bandcamp_mislabeled_artist_status = 'new'
           ORDER BY m.bandcamp_mislabeled_artist_similarity ASC NULLS LAST`)
-      : await pg.queryRowsAsync(sql`-- getCachedMislabeled label
+      : await pg.queryRowsAsync<MislabeledRow>(sql`-- getCachedMislabeled label
           SELECT m.label_id                                   AS id
                , l.label_name                                 AS name
                , m.bandcamp_mislabeled_label_url              AS url
@@ -42,7 +53,7 @@ module.exports.getCachedMislabeled = async (type) => {
 
 // Flag the entity behind a Bandcamp store URL as mislabeled: its page resolved
 // to the other entity type. Idempotent; preserves an existing 'ignored' status.
-module.exports.flagMislabeledByUrl = async (type, url) => {
+export const flagMislabeledByUrl = async (type: EntityKind, url: string) => {
   if (type === 'artist') {
     await pg.queryAsync(sql`-- flagMislabeledByUrl artist
       INSERT INTO bandcamp_mislabeled_artist
@@ -74,7 +85,7 @@ module.exports.flagMislabeledByUrl = async (type, url) => {
 
 // Clear a mislabeled flag once a page is confirmed to be the correct type.
 // 'ignored' rows are left untouched so dismissed entries stay dismissed.
-module.exports.clearMislabeledByUrl = async (type, url) => {
+export const clearMislabeledByUrl = async (type: EntityKind, url: string) => {
   if (type === 'artist') {
     await pg.queryAsync(sql`-- clearMislabeledByUrl artist
       DELETE FROM bandcamp_mislabeled_artist
@@ -98,7 +109,7 @@ module.exports.clearMislabeledByUrl = async (type, url) => {
 
 // Manually flag an entity (by id) as mislabeled from the admin UI, regardless
 // of any page heuristic. Re-activates a previously 'ignored' row.
-module.exports.flagMislabeledById = async (type, id) => {
+export const flagMislabeledById = async (type: EntityKind, id: number) => {
   if (type === 'artist') {
     await pg.queryAsync(sql`-- flagMislabeledById artist
       INSERT INTO bandcamp_mislabeled_artist
@@ -132,7 +143,7 @@ module.exports.flagMislabeledById = async (type, id) => {
   }
 }
 
-module.exports.ignoreCachedMislabeled = async (type, id) => {
+export const ignoreCachedMislabeled = async (type: EntityKind, id: number) => {
   if (type === 'artist') {
     await pg.queryAsync(sql`-- ignoreCachedMislabeled artist
       UPDATE bandcamp_mislabeled_artist

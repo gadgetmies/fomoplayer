@@ -1,13 +1,64 @@
-const pg = require('fomoplayer_shared').db.pg
-const R = require('ramda')
-const sql = require('sql-template-strings')
-const { apiURL } = require('../../../config')
-const logger = require('fomoplayer_shared').logger(__filename)
+import type { Connection, Pgrm } from 'pg-using-bluebird'
+import shared = require('fomoplayer_shared')
+const pg = shared.db.pg
+import R = require('ramda')
+import sql from 'sql-template-strings'
+import { apiURL } from '../../../config'
+const logger = shared.logger(__filename)
+
+// A transaction or the pool.
+type Queryable = Pick<Pgrm | Connection, 'queryAsync' | 'queryRowsAsync'>
+
+// Payloads of the store modules' transforms (what the stores' APIs and pages were turned into).
+export interface StoreArtistPayload {
+  id: string | number
+  name: string
+  url?: string | null
+  role?: string
+  genres?: { id: string; name: string; url?: string }[]
+}
+export interface StoreLabelPayload {
+  id: string | number
+  name: string
+  url?: string | null
+}
+export interface StoreReleasePayload {
+  id: string | number
+  title: string
+  url?: string | null
+  catalog_number?: string | null
+  isrc?: string | null
+}
+export interface StorePreviewPayload {
+  url?: string | null
+  url_ephemeral?: string | null
+  format: string
+  start_ms?: number | null
+  end_ms?: number | null
+}
+export interface StoreTrackPayload {
+  id: string | number
+  title: string
+  version?: string | null
+  url?: string | null
+  isrc?: string | null
+  bpm?: number | null
+  key?: string | null
+  duration_ms?: number | null
+  published?: string | null
+  released?: string | null
+  track_number?: number
+  release: StoreReleasePayload
+  previews: StorePreviewPayload[]
+  genres?: { id: string; name: string; url?: string }[]
+  waveform?: { url: string }
+  [field: string]: unknown
+}
 
 // Recompute the cached track_details JSON (used by track search results) for a
 // set of tracks after their artist/label credits change, so search reflects the
 // new attribution instead of stale credits. Accepts a transaction or the pool.
-const refreshTrackDetails = (module.exports.refreshTrackDetails = async (queryable, trackIds) => {
+export const refreshTrackDetails = async (queryable: Queryable, trackIds: number[] | null | undefined) => {
   const ids = [...new Set((trackIds || []).filter((id) => Number.isInteger(id)))]
   if (ids.length === 0) return
   await queryable.queryAsync(
@@ -23,11 +74,11 @@ ON CONFLICT ON CONSTRAINT track_details_track_id_key DO UPDATE
     , track_details_updated = NOW()
 `,
   )
-})
+}
 
-module.exports.queryStoreId = (storeName) =>
+export const queryStoreId = (storeName: string) =>
   pg
-    .queryRowsAsync(
+    .queryRowsAsync<{ store_id: number }>(
       //language=PostgreSQL
       sql`-- queryStoreId
       SELECT store_id
@@ -37,8 +88,8 @@ module.exports.queryStoreId = (storeName) =>
     )
     .then(([{ store_id }]) => store_id)
 
-module.exports.queryStoreName = async (storeId) => {
-  const [{ store_name }] = await pg.queryRowsAsync(
+export const queryStoreName = async (storeId: number) => {
+  const [{ store_name }] = await pg.queryRowsAsync<{ store_name: string }>(
     //language=PostgreSQL
     sql`-- queryStoreName
     SELECT store_name
@@ -50,8 +101,13 @@ module.exports.queryStoreName = async (storeId) => {
   return store_name
 }
 
-module.exports.queryStoreRegexes = async () =>
-  pg.queryRowsAsync(
+export const queryStoreRegexes = async () =>
+  pg.queryRowsAsync<{
+    id: number
+    name: string
+    url: string
+    regex: { artist: string; label: string; playlist: { typeId: string | null; regex: string }[] }
+  }>(
     // language=PostgreSQL
     sql`-- queryStoreRegexes
     SELECT store_id          AS id
@@ -73,9 +129,9 @@ module.exports.queryStoreRegexes = async () =>
     GROUP BY 1, 2, 3, store_artist_regex, store_label_regex`,
   )
 
-const getFieldFromResult = (field) => R.path([0, field])
+const getFieldFromResult = (field: string) => R.path<any>([0, field]) // any: the selected column's type
 
-const upsertStoreTrackStoreDetails = (tx, storeTrackId, track) =>
+const upsertStoreTrackStoreDetails = (tx: Queryable, storeTrackId: number, track: StoreTrackPayload) =>
   tx.queryAsync(
     // language=PostgreSQL
     sql`-- upsertStoreTrackStoreDetails
@@ -87,8 +143,8 @@ const upsertStoreTrackStoreDetails = (tx, storeTrackId, track) =>
     `,
   )
 
-async function queryStoreLabelIdForUrl(tx, url) {
-  return await tx.queryRowsAsync(
+async function queryStoreLabelIdForUrl(tx: Queryable, url: string | null | undefined) {
+  return await tx.queryRowsAsync<{ storeLabelId: number }>(
     // language=PostgreSQL
     sql`-- queryStoreLableIdForUrl SELECT store__label_id AS "storeLabelId" FROM store__label
     SELECT store__label_id AS "storeLabelId"
@@ -100,7 +156,12 @@ async function queryStoreLabelIdForUrl(tx, url) {
   )
 }
 
-module.exports.ensureLabelExists = async (tx, storeUrl, label, sourceId) => {
+export const ensureLabelExists = async (
+  tx: Queryable,
+  storeUrl: string,
+  label: StoreLabelPayload,
+  sourceId: number,
+) => {
   const getLabelIdFromResult = getFieldFromResult('label_id')
   let labelId = await tx
     .queryRowsAsync(
@@ -159,7 +220,13 @@ module.exports.ensureLabelExists = async (tx, storeUrl, label, sourceId) => {
   return { labelId, storeLabelId }
 }
 
-module.exports.ensureReleaseExists = async (tx, storeUrl, release, artists, sourceId) => {
+export const ensureReleaseExists = async (
+  tx: Queryable,
+  storeUrl: string,
+  release: StoreReleasePayload,
+  artists: { id: number }[],
+  sourceId: number,
+) => {
   const getReleaseIdFromResult = getFieldFromResult('release_id')
 
   let releaseId = await tx
@@ -246,7 +313,12 @@ HAVING
   return releaseId
 }
 
-module.exports.ensureArtistExists = async (tx, storeUrl, artist, sourceId) => {
+export const ensureArtistExists = async (
+  tx: Queryable,
+  storeUrl: string,
+  artist: StoreArtistPayload,
+  sourceId: number,
+) => {
   const getArtistIdFromResult = getFieldFromResult('artist_id')
 
   let artistId = await tx
@@ -324,7 +396,7 @@ ORDER BY COUNT(store__genre_store_id = ANY (${genreIds})) DESC
       .then(getArtistIdFromResult)
   }
 
-  const previousDetails = await tx.queryRowsAsync(sql`-- ensureArtistExists query previous id
+  const previousDetails = await tx.queryRowsAsync<{ url: string | null; storeId: number }>(sql`-- ensureArtistExists query previous id
 SELECT store__artist_url as url, store_id as "storeId"
 FROM
   store__artist
@@ -362,7 +434,12 @@ WHERE store_url = ${storeUrl}
           , store__artist_source   = ${sourceId}
       `,
     )
-  } else if (!previousDetails.url && artist.url) {
+  } else if (
+    // TODO(types): previousDetails is an array of rows, so `.url` is always undefined and this branch runs whenever
+    // the row exists; it probably should check previousDetails[0].url. Kept as it is.
+    !(previousDetails as unknown as { url?: string }).url &&
+    artist.url
+  ) {
     logger.debug(
       `Store artist url not set for artist id: ${artistId}, store id: ${artist.id}, store url: ${storeUrl} -> updating`,
     )
@@ -378,7 +455,7 @@ WHERE store_url = ${storeUrl}
     )
   }
 
-  const storeId = await queryStoreId(tx, storeUrl)
+  const storeId = await queryStoreIdForUrl(tx, storeUrl)
 
   if (artist.genres) {
     for (const genre of artist.genres) {
@@ -397,7 +474,7 @@ ON CONFLICT DO NOTHING
     }
   }
 
-  const [{ storeArtistId }] = await tx.queryRowsAsync(
+  const [{ storeArtistId }] = await tx.queryRowsAsync<{ storeArtistId: number }>(
     // language=PostgreSQL
     sql`-- ensureArtistExists SELECT store__artist_id AS "storeArtistId" FROM store__artist
     SELECT store__artist_id AS "storeArtistId"
@@ -416,19 +493,35 @@ ON CONFLICT DO NOTHING
   return { id: artistId, storeArtistId, role: artist.role }
 }
 
-const getIsrcDebugData = async (isrc, storeTrackStoreId) =>
-  pg.queryRowsAsync(sql`
+const getIsrcDebugData = async (isrc: string | null | undefined, storeTrackStoreId: string | number) =>
+  pg.queryRowsAsync<{ track_id: number; track_title: string; track_version: string | null }>(sql`
     -- getIsrcDebugData
     SELECT (isrc_conflict_debug(${isrc}, ${storeTrackStoreId})).*
   `)
 
 const ensureGenreExists = async (
-  tx,
-  storeId,
-  { storeGenreStoreId, storeGenreName, storeGenreUrl, parentGenreId, parentStoreGenreStoreId },
+  tx: Queryable,
+  storeId: number,
+  {
+    storeGenreStoreId,
+    storeGenreName,
+    storeGenreUrl,
+    parentGenreId,
+    parentStoreGenreStoreId,
+  }: {
+    storeGenreStoreId: string
+    storeGenreName: string
+    storeGenreUrl?: string
+    parentGenreId?: number
+    parentStoreGenreStoreId?: string
+  },
 ) => {
-  let genreId, storeGenreId, storeGenreParentId
-  const storeGenreDetails = await tx.queryRowsAsync(sql`-- ensureGenreExists SELECT
+  let genreId: number, storeGenreId: number, storeGenreParentId: number | null
+  const storeGenreDetails = await tx.queryRowsAsync<{
+    genreId: number
+    storeGenreId: number
+    storeGenreParentId: number | null
+  }>(sql`-- ensureGenreExists SELECT
 SELECT genre_id AS "genreId", store__genre_id AS "storeGenreId", store__genre_parent_id AS "storeGenreParentId"
 FROM
   store__genre
@@ -437,7 +530,7 @@ WHERE store_id = ${storeId}
 `)
 
   if (storeGenreDetails.length === 0) {
-    const genreDetails = await tx.queryRowsAsync(sql`-- ensureGenreExists SELECT genre_id
+    const genreDetails = await tx.queryRowsAsync<{ genreId: number }>(sql`-- ensureGenreExists SELECT genre_id
 SELECT genre_id AS "genreId"
 FROM
   genre
@@ -447,7 +540,7 @@ WHERE genre_name = ${storeGenreName}
     genreId = genreDetails[0]?.genreId
 
     if (!genreId) {
-      const insertedGenre = await tx.queryRowsAsync(sql`-- ensureGenreExists INSERT genre
+      const insertedGenre = await tx.queryRowsAsync<{ genreId: number }>(sql`-- ensureGenreExists INSERT genre
 INSERT INTO genre (genre_name, genre_parent)
 VALUES (${storeGenreName}, ${parentGenreId})
 RETURNING genre_id AS "genreId"
@@ -455,7 +548,10 @@ RETURNING genre_id AS "genreId"
       genreId = insertedGenre[0].genreId
     }
 
-    const insertedStoreGenre = await tx.queryRowsAsync(sql`-- ensureGenreExists INSERT
+    const insertedStoreGenre = await tx.queryRowsAsync<{
+      storeGenreId: number
+      storeGenreParentId: number | null
+    }>(sql`-- ensureGenreExists INSERT
 INSERT INTO store__genre (store__genre_name, store__genre_store_id, store__genre_url, store__genre_parent_id, genre_id, store_id)
 VALUES (${storeGenreName}, ${storeGenreStoreId}, ${storeGenreUrl}, ${parentStoreGenreStoreId}, ${genreId}, ${storeId})
 RETURNING store__genre_id AS "storeGenreId", store__genre_parent_id AS "storeGenreParentId"
@@ -475,12 +571,18 @@ RETURNING store__genre_id AS "storeGenreId", store__genre_parent_id AS "storeGen
 // Beatport genres are keyed `genres/{id}` / `sub-genres/{id}`. Extension builds
 // from before that change still send the slug as the id, so derive the key from
 // the v4 catalog URL whenever there is one (the same rule as the migration).
-const storeGenreStoreId = ({ id, url }) => url?.match(/\/v4\/catalog\/((?:sub-)?genres\/\d+)\/?$/)?.[1] ?? id
+const storeGenreStoreId = ({ id, url }: { id: string; url?: string }) => url?.match(/\/v4\/catalog\/((?:sub-)?genres\/\d+)\/?$/)?.[1] ?? id
 
 // Links a track (and its artists) to the given store genres, creating the
 // genre rows on first sight. Idempotent: existing links are left untouched.
-const addGenresToTrack = (module.exports.addGenresToTrack = async (tx, storeId, trackId, artistIds, genres) => {
-  const genreIds = []
+export const addGenresToTrack = async (
+  tx: Queryable,
+  storeId: number,
+  trackId: number,
+  artistIds: number[],
+  genres: { id: string; name: string; url?: string }[],
+) => {
+  const genreIds: number[] = []
   for (const genre of genres) {
     const { genreId } = await ensureGenreExists(tx, storeId, {
       storeGenreStoreId: storeGenreStoreId(genre),
@@ -504,9 +606,9 @@ ON CONFLICT DO NOTHING
 `)
     }
   }
-})
+}
 
-const queryStoreId = async (tx, storeUrl) =>
+const queryStoreIdForUrl = async (tx: Queryable, storeUrl: string) =>
   await tx
     .queryRowsAsync(
       // language=PostgreSQL
@@ -519,12 +621,20 @@ const queryStoreId = async (tx, storeUrl) =>
     )
     .then(getFieldFromResult('store_id'))
 
-module.exports.addStoreTrack = async (tx, storeUrl, labelId, releaseId, artists, track, sourceId) => {
+export const addStoreTrack = async (
+  tx: Queryable,
+  storeUrl: string,
+  labelId: number | null | undefined,
+  releaseId: number | null | undefined,
+  artists: { id: number; role?: string }[],
+  track: StoreTrackPayload,
+  sourceId: number,
+) => {
   const getTrackIdFromResult = getFieldFromResult('track_id')
 
   const sortedArtists = R.sortBy(R.prop('id'), artists)
 
-  const res = await tx.queryRowsAsync(
+  const res = await tx.queryRowsAsync<{ track_id: number }>(
     // language=PostgreSQL
     sql`-- addStoreTrack SELECT track_id 1
     SELECT DISTINCT track_id
@@ -596,7 +706,7 @@ module.exports.addStoreTrack = async (tx, storeUrl, labelId, releaseId, artists,
         )
         .then(getTrackIdFromResult)
       logger.debug(`Inserted new track with id: ${trackId}`)
-    } catch (e) {
+    } catch (e: any) {
       logger.error(`Inserting track failed: ${e.toString()}, ${JSON.stringify(track).substring(0, 2000)}`)
       throw e
     }
@@ -611,7 +721,7 @@ module.exports.addStoreTrack = async (tx, storeUrl, labelId, releaseId, artists,
         WHERE track_id = ${trackId}
         `,
       )
-    } catch (e) {
+    } catch (e: any) {
       const debugData = await getIsrcDebugData(track.isrc, track.id)
       const [
         { track_id: firstId, track_title: firstTitle, track_version: firstVersion },
@@ -645,7 +755,7 @@ https://${apiURL}/admin/merge-tracks/${secondId}/to/${firstId} (${secondTitle} (
     )
   }
 
-  const storeId = await queryStoreId(tx, storeUrl)
+  const storeId = await queryStoreIdForUrl(tx, storeUrl)
 
   const [storeTrackDetails] = await tx.queryRowsAsync(
     // language=PostgreSQL
@@ -658,7 +768,7 @@ https://${apiURL}/admin/merge-tracks/${secondId}/to/${firstId} (${secondTitle} (
   )
 
   if (storeTrackDetails && track.track_number) {
-    const res = await tx.queryRowsAsync(
+    const res = await tx.queryRowsAsync<{ store__track_id: number }>(
       // language=PostgreSQL
       sql`-- addStoreTrack UPDATE store__track
       UPDATE store__track
@@ -681,7 +791,11 @@ https://${apiURL}/admin/merge-tracks/${secondId}/to/${firstId} (${secondTitle} (
     if (res.length > 0) {
       await upsertStoreTrackStoreDetails(tx, res[0].store__track_id, track)
     } else {
-      const [{ track_id, release_id, store__track_id }] = await tx.queryRowsAsync(sql`
+      const [{ track_id, release_id, store__track_id }] = await tx.queryRowsAsync<{
+        track_id: number
+        release_id: number
+        store__track_id: number
+      }>(sql`
         SELECT track_id, release_id, store__track_id
         FROM
           release__track
@@ -698,7 +812,7 @@ https://${apiURL}/admin/merge-tracks/${secondId}/to/${firstId} (${secondTitle} (
     }
   } else {
     try {
-      const [{ store__track_id }] = await tx.queryRowsAsync(
+      const [{ store__track_id }] = await tx.queryRowsAsync<{ store__track_id: number }>(
         // language=PostgreSQL
         sql`-- addStoreTrack INSERT INTO store__track
         INSERT
@@ -718,7 +832,7 @@ https://${apiURL}/admin/merge-tracks/${secondId}/to/${firstId} (${secondTitle} (
         `,
       )
       await upsertStoreTrackStoreDetails(tx, store__track_id, track)
-    } catch (e) {
+    } catch (e: any) {
       logger.error(`addStoreTrack INSERT INTO store__track failed for track: ${e.toString()}, ${JSON.stringify(track)}`)
       logger.error(e)
       throw e
@@ -797,7 +911,7 @@ https://${apiURL}/admin/merge-tracks/${secondId}/to/${firstId} (${secondTitle} (
 
   if (releaseId) {
     const releaseTrackNumberDetails =
-      await tx.queryRowsAsync(sql`-- addStoreTrack SELECT track_id AS "existingTrackIdWithTrackNumber"
+      await tx.queryRowsAsync<{ existingTrackIdWithTrackNumber: number }>(sql`-- addStoreTrack SELECT track_id AS "existingTrackIdWithTrackNumber"
 SELECT track_id AS "existingTrackIdWithTrackNumber"
 FROM
   release__track rt
@@ -806,7 +920,9 @@ WHERE release_id = ${releaseId}
   AND track_id <> ${trackId}`)
 
     if (releaseTrackNumberDetails.length > 0) {
-      const [{ existingTrackIdWithTrackNumber }] = res
+      // TODO(types): destructures the rows of the first track query (`res`), not `releaseTrackNumberDetails`, so
+      // existingTrackIdWithTrackNumber is always undefined. Kept as it is.
+      const [{ existingTrackIdWithTrackNumber }] = res as unknown as { existingTrackIdWithTrackNumber?: number }[]
       logger.warn(
         `Track number ${track.track_number} already exists for release ${releaseId}, track ${existingTrackIdWithTrackNumber}`,
       )
@@ -814,7 +930,7 @@ WHERE release_id = ${releaseId}
       delete track.track_number
     }
 
-    const [releaseTrackDetails] = await tx.queryRowsAsync(
+    const [releaseTrackDetails] = await tx.queryRowsAsync<{ trackNumber: number | null }>(
       // language=PostgreSQL
       sql`-- addStoreTrack SELECT release__track_id FROM release__track
       SELECT release__track_track_number AS "trackNumber"
@@ -905,8 +1021,8 @@ WHERE release_id = ${releaseId}
   return trackId
 }
 
-module.exports.queryFollowRegexes = (stores = undefined) => {
-  return pg.queryRowsAsync(
+export const queryFollowRegexes = (stores: string[] | undefined = undefined) => {
+  return pg.queryRowsAsync<{ regex: string }>(
     // language=PostgreSQL
     sql`-- queryFollowRegexes
     SELECT regex

@@ -1,9 +1,23 @@
-const pg = require('fomoplayer_shared').db.pg
-const sql = require('sql-template-strings')
-const logger = require('fomoplayer_shared').logger(__filename)
+import type { Connection, Pgrm } from 'pg-using-bluebird'
+import type {
+  Cart,
+  CartDetailsResponse,
+  CartReviewCounts,
+  CartStoreCount,
+  CartStoreDetails,
+  CartWithReview,
+  Track,
+} from 'fomoplayer_shared/types'
+import shared = require('fomoplayer_shared')
+const pg = shared.db.pg
+import sql from 'sql-template-strings'
+const logger = shared.logger(__filename)
 
-module.exports.queryCartOwner = async (cartId) => {
-  return pg.queryRowsAsync(
+// What the helpers need of a pool or a transaction.
+type Queryable = Pick<Pgrm | Connection, 'queryAsync' | 'queryRowsAsync'>
+
+export const queryCartOwner = async (cartId: number) => {
+  return pg.queryRowsAsync<{ ownerUserId: number }>(
     // language=PostgreSQL
     sql`--queryCartOwner
 SELECT
@@ -15,9 +29,9 @@ WHERE
   )
 }
 
-module.exports.queryUserCartDetails = async (userId, stores) => {
+export const queryUserCartDetails = async (userId: number, stores: string[] | null | undefined) => {
   logger.info('start queryUserCartDetails', { userId, stores })
-  const res = await pg.queryRowsAsync(
+  const res = await pg.queryRowsAsync<Cart>(
     // language=PostgreSQL
     sql`--queryUserCartDetails
     WITH cart_store_details AS (SELECT cart_id
@@ -61,8 +75,8 @@ module.exports.queryUserCartDetails = async (userId, stores) => {
   return res
 }
 
-module.exports.queryUserCartDetailsWithTracks = async (userId, stores) =>
-  pg.queryRowsAsync(
+export const queryUserCartDetailsWithTracks = async (userId: number, stores: string[] | null | undefined) =>
+  pg.queryRowsAsync<Omit<Cart, 'trackCount'> & { deleted: Date | null; tracks: Track[] }>(
     // language=PostgreSQL
     sql`--queryUserCartDetailsWithTracks
     WITH cart_details AS (SELECT cart_id
@@ -133,9 +147,9 @@ module.exports.queryUserCartDetailsWithTracks = async (userId, stores) =>
   )
 
 // The `review` filter values of a cart's tracks; `to-review` matches the tracks with no decision (NULL state).
-const REVIEW_FILTERS = (module.exports.REVIEW_FILTERS = ['to-review', 'accepted', 'rejected'])
+export const REVIEW_FILTERS = ['to-review', 'accepted', 'rejected']
 // The decisions a cart track can hold; null (to review) clears a decision.
-module.exports.REVIEW_STATES = ['accepted', 'rejected']
+export const REVIEW_STATES = ['accepted', 'rejected']
 
 /**
  * A cart and one page of its tracks, newest first: `{ cart, tracks, page: { offset, limit, total }, meta: {} }`.
@@ -148,16 +162,24 @@ module.exports.REVIEW_STATES = ['accepted', 'rejected']
  * `storeCounts` cover the whole cart), and `review` (one of REVIEW_FILTERS) filters the page. Without it `review` is
  * ignored and no review field is returned.
  */
-module.exports.queryCartDetails = async (
-  cartId,
-  stores = undefined,
-  tracksFilter = { since: undefined, offset: 0, limit: 200 },
-  { includeReview = false, review = undefined } = {},
+// Paging and filter of the tracks of a cart page.
+export interface TracksFilter {
+  since?: string | Date | null
+  offset?: string | number
+  limit?: string | number
+  all?: boolean
+}
+
+export const queryCartDetails = async (
+  cartId: number,
+  stores: string[] | null | undefined = undefined,
+  tracksFilter: TracksFilter = { since: undefined, offset: 0, limit: 200 },
+  { includeReview = false, review = undefined }: { includeReview?: boolean; review?: string } = {},
 ) => {
-  const limit = tracksFilter?.all ? null : parseInt(tracksFilter?.limit) || 200
-  const offset = parseInt(tracksFilter?.offset) || 0
+  const limit = tracksFilter?.all ? null : parseInt(tracksFilter?.limit as string) || 200
+  const offset = parseInt(tracksFilter?.offset as string) || 0
   const since = tracksFilter?.since || null
-  const reviewFilter = includeReview && REVIEW_FILTERS.includes(review) ? review : null
+  const reviewFilter = includeReview && review !== undefined && REVIEW_FILTERS.includes(review) ? review : null
   logger.info(`Querying cart details for cartId: ${cartId}, limit: ${limit}, offset: ${offset}, since: ${since}`)
   const query =
     // language=PostgreSQL
@@ -251,7 +273,12 @@ module.exports.queryCartDetails = async (
       NATURAL LEFT JOIN cart_store_details
     `
 
-  const [details] = await pg.queryRowsAsync(query)
+  const [details] = await pg.queryRowsAsync<{
+    cart: Omit<CartWithReview, 'review'>
+    isInReview: boolean
+    tracks: (Track & { reviewState?: Track['reviewState'] })[]
+    total: number
+  }>(query)
   logger.info(`Querying finished for cartId: ${cartId}, limit: ${limit}, offset: ${offset}`)
   if (!details) return null
   const { cart, tracks, total, isInReview } = details
@@ -271,8 +298,8 @@ module.exports.queryCartDetails = async (
  * The number of the cart's tracks in each review state, counting only the tracks in the given stores (all when
  * `stores` is null): `{ toReview, accepted, rejected, all }`.
  */
-const queryCartReviewCounts = (module.exports.queryCartReviewCounts = async (cartId, stores = null) => {
-  const [counts] = await pg.queryRowsAsync(
+export const queryCartReviewCounts = async (cartId: number, stores: string[] | null = null) => {
+  const [counts] = await pg.queryRowsAsync<CartReviewCounts>(
     // language=PostgreSQL
     sql`--queryCartReviewCounts
     WITH store_tracks AS (SELECT DISTINCT track_id, track__cart_review_state
@@ -291,11 +318,11 @@ const queryCartReviewCounts = (module.exports.queryCartReviewCounts = async (car
     `,
   )
   return counts
-})
+}
 
 // The number of the cart's tracks on each store that has any, by store name: `[{ store, count }]`.
-const queryCartStoreCounts = (module.exports.queryCartStoreCounts = async (cartId) =>
-  pg.queryRowsAsync(
+export const queryCartStoreCounts = async (cartId: number) =>
+  pg.queryRowsAsync<CartStoreCount>(
     // language=PostgreSQL
     sql`--queryCartStoreCounts
     SELECT store_name AS store, COUNT(DISTINCT track_id) :: INT AS count
@@ -308,9 +335,9 @@ const queryCartStoreCounts = (module.exports.queryCartStoreCounts = async (cartI
     GROUP BY store_name
     ORDER BY store_name
     `,
-  ))
+  )
 
-module.exports.updateCartIsInReview = async (cartId, enabled) =>
+export const updateCartIsInReview = async (cartId: number, enabled: boolean) =>
   pg.queryAsync(
     // language=PostgreSQL
     sql`--updateCartIsInReview
@@ -319,8 +346,12 @@ module.exports.updateCartIsInReview = async (cartId, enabled) =>
   )
 
 // Sets one cart track's review state (null for to review). Resolves to false when the track is not in the cart.
-module.exports.updateCartTrackReviewState = async (cartId, trackId, state) => {
-  const rows = await pg.queryRowsAsync(
+export const updateCartTrackReviewState = async (
+  cartId: number,
+  trackId: number,
+  state: string | null,
+) => {
+  const rows = await pg.queryRowsAsync<{ track_id: number }>(
     // language=PostgreSQL
     sql`--updateCartTrackReviewState
     UPDATE track__cart
@@ -337,8 +368,17 @@ module.exports.updateCartTrackReviewState = async (cartId, trackId, state) => {
  * date (as text, to keep Postgres' microseconds for an exact restore) and the stores they are on:
  * `[{ trackId, addedAt, stores: [{ name, url, release }] }]`.
  */
-module.exports.queryCartTracksInReviewState = async (cartId, state, stores = null, db = pg) =>
-  db.queryRowsAsync(
+export const queryCartTracksInReviewState = async (
+  cartId: number,
+  state: string | null,
+  stores: string[] | null = null,
+  db: Queryable = pg,
+) =>
+  db.queryRowsAsync<{
+    trackId: number
+    addedAt: string
+    stores: { name: string; url: string | null; release: { url: string | null } }[]
+  }>(
     // language=PostgreSQL
     sql`--queryCartTracksInReviewState
     SELECT track_id AS "trackId", track__cart_added :: TEXT AS "addedAt", track_details -> 'stores' AS stores
@@ -359,9 +399,14 @@ module.exports.queryCartTracksInReviewState = async (cartId, state, stores = nul
  * Puts tracks back into a cart with their original added date and the given review state. Tracks already in the cart
  * are left as they are. Resolves to the ids of the tracks it put back.
  */
-module.exports.restoreTracksToCart = async (tx, cartId, items, state) =>
+export const restoreTracksToCart = async (
+  tx: Queryable,
+  cartId: number,
+  items: { trackId: number; addedAt: string }[],
+  state: string | null,
+) =>
   (
-    await tx.queryRowsAsync(
+    await tx.queryRowsAsync<{ id: number }>(
       // language=PostgreSQL
       sql`--restoreTracksToCart
       INSERT INTO track__cart (cart_id, track_id, track__cart_added, track__cart_review_state)
@@ -374,7 +419,7 @@ module.exports.restoreTracksToCart = async (tx, cartId, items, state) =>
     )
   ).map(({ id }) => id)
 
-module.exports.deleteCart = async (cartId) =>
+export const deleteCart = async (cartId: number) =>
   pg.queryRowsAsync(
     // language=PostgreSQL
     sql`-- deleteCart
@@ -384,7 +429,11 @@ module.exports.deleteCart = async (cartId) =>
     `,
   )
 
-module.exports.updateCartProperties = async (tx, cartId, { name, isPublic }) => {
+export const updateCartProperties = async (
+  tx: Queryable,
+  cartId: number,
+  { name, isPublic }: { name?: string | null; isPublic?: boolean | null },
+) => {
   await tx.queryAsync(
     // language=PostgreSQL
     sql`---updateCartProperties
@@ -398,8 +447,8 @@ module.exports.updateCartProperties = async (tx, cartId, { name, isPublic }) => 
   )
 }
 
-module.exports.queryDefaultCartId = async (userId) => {
-  const [{ id }] = await pg.queryRowsAsync(
+export const queryDefaultCartId = async (userId: number) => {
+  const [{ id }] = await pg.queryRowsAsync<{ id: number }>(
     // language=PostgreSQL
     sql`--queryDefaultCartId
 SELECT
@@ -413,8 +462,12 @@ AND meta_account_user_id = ${userId}
   return id
 }
 
-module.exports.insertCart = async (userId, cart, db = pg) => {
-  const [createdCart] = await db.queryRowsAsync(
+export const insertCart = async (
+  userId: number,
+  cart: { name: string; tracks?: { trackId: number }[] },
+  db: Queryable = pg,
+) => {
+  const [createdCart] = await db.queryRowsAsync<{ id: number; uuid: string; name: string }>(
     // language=PostgreSQL
     sql`--insertCart
 INSERT INTO cart
@@ -440,7 +493,11 @@ ON CONFLICT DO NOTHING
   return createdCart
 }
 
-module.exports.insertTracksToCart = async (cartId, items, db = pg) => {
+export const insertTracksToCart = async (
+  cartId: number,
+  items: { trackId: number; addedAt?: string }[] | null | undefined,
+  db: Queryable = pg,
+) => {
   if (!items || items.length === 0) return
 
   const withDate = items.filter((i) => i.addedAt)
@@ -479,9 +536,9 @@ DO UPDATE SET track__cart_added = EXCLUDED.track__cart_added`,
   }
 }
 
-module.exports.queryCartTrackIds = async (cartId, db = pg) =>
+export const queryCartTrackIds = async (cartId: number, db: Queryable = pg) =>
   (
-    await db.queryRowsAsync(
+    await db.queryRowsAsync<{ id: number }>(
       // language=PostgreSQL
       sql`--queryCartTrackIds
 SELECT track_id AS id
@@ -491,7 +548,7 @@ WHERE cart_id = ${cartId}
     )
   ).map(({ id }) => id)
 
-module.exports.deleteTracksFromCart = async (cartId, trackIds, db = pg) =>
+export const deleteTracksFromCart = async (cartId: number, trackIds: number[], db: Queryable = pg) =>
   db.queryRowsAsync(
     // language=PostgreSQL
     sql`--deleteTracksFromCart
@@ -503,8 +560,8 @@ AND cart_id = ${cartId}
 `,
   )
 
-module.exports.queryCartStoreDetails = async (cartId) =>
-  await pg.queryRowsAsync(
+export const queryCartStoreDetails = async (cartId: number) =>
+  await pg.queryRowsAsync<{ storeId: number; storeName: string; cartStoreId: string | null; cartVersionId: string | null }>(
     // language=PostgreSQL
     sql`-- queryCartStoreDetails
   SELECT
@@ -519,7 +576,13 @@ module.exports.queryCartStoreDetails = async (cartId) =>
   `,
   )
 
-module.exports.insertCartStoreDetails = async (cartId, storeName, cartStoreId, cartStoreUrl, cartStoreVersionId) => {
+export const insertCartStoreDetails = async (
+  cartId: number,
+  storeName: string,
+  cartStoreId: string | null,
+  cartStoreUrl: string | null,
+  cartStoreVersionId: string | null,
+) => {
   await pg.queryAsync(
     // language=PostgreSQL
     sql`-- insertCartStoreDetails
@@ -540,7 +603,7 @@ WHERE
   )
 }
 
-module.exports.deleteUserCartStoreDetails = async (userId, storeName) => {
+export const deleteUserCartStoreDetails = async (userId: number, storeName: string) => {
   await pg.queryAsync(
     // language=PostgreSQL
     sql`-- deleteUserCartStoreDetails
@@ -554,7 +617,7 @@ WHERE
   )
 }
 
-module.exports.deleteCartStoreDetails = async (cartId, storeName) => {
+export const deleteCartStoreDetails = async (cartId: number, storeName: string) => {
   await pg.queryAsync(
     // language=PostgreSQL
     sql`-- deleteCartStoreDetails
@@ -568,7 +631,7 @@ WHERE
   )
 }
 
-module.exports.updateCartStoreVersionId = async (cartId, versionId) => {
+export const updateCartStoreVersionId = async (cartId: number, versionId: string | null) => {
   await pg.queryAsync(
     // language=PostgreSQL
     sql`-- updateCartStoreVersionId

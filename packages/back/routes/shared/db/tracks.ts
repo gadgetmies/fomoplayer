@@ -1,8 +1,10 @@
-const pg = require('fomoplayer_shared').db.pg
-const sql = require('sql-template-strings')
+import type { TrackDetails } from 'fomoplayer_shared/types'
+import shared = require('fomoplayer_shared')
+const pg = shared.db.pg
+import sql from 'sql-template-strings'
 
-module.exports.queryTracksForStoreIds = async (storeName, storeTrackIds) => {
-  const [{ track_ids }] = await pg.queryRowsAsync(
+export const queryTracksForStoreIds = async (storeName: string, storeTrackIds: string[]) => {
+  const [{ track_ids }] = await pg.queryRowsAsync<{ track_ids: number[] | null }>(
     //language=PostgreSQL
     sql`-- queryTracksForStoreIds
 SELECT
@@ -19,18 +21,18 @@ WHERE
   return track_ids
 }
 
-module.exports.queryTrackDetails = async (trackIds) =>
-  await pg.queryRowsAsync(
+export const queryTrackDetails = async (trackIds: number[]) =>
+  await pg.queryRowsAsync<TrackDetails>(
     //language=PostgreSQL
     sql`-- queryTrackDetails
 SELECT * FROM track_details(${trackIds})
     `,
   )
 
-module.exports.queryTrackIdMappingForStoreUrl = async (storeUrl, storeTrackIds) => {
+export const queryTrackIdMappingForStoreUrl = async (storeUrl: string, storeTrackIds: (string | number)[] | null | undefined) => {
   if (!storeTrackIds || storeTrackIds.length === 0) return {}
   const ids = storeTrackIds.map(String)
-  const rows = await pg.queryRowsAsync(
+  const rows = await pg.queryRowsAsync<{ track_id: number; store_track_id: string }>(
     //language=PostgreSQL
     sql`-- queryTrackIdMappingForStoreUrl
       SELECT track_id, store__track_store_id AS store_track_id
@@ -42,14 +44,14 @@ module.exports.queryTrackIdMappingForStoreUrl = async (storeUrl, storeTrackIds) 
         AND store__track_store_id = ANY (${ids})
     `,
   )
-  return rows.reduce((acc, { store_track_id, track_id }) => {
+  return rows.reduce<Record<string, number>>((acc, { store_track_id, track_id }) => {
     acc[store_track_id] = track_id
     return acc
   }, {})
 }
 
-module.exports.queryStoredTracksForUrls = async (urls) => {
-  const [{ track_details }] = await pg.queryRowsAsync(
+export const queryStoredTracksForUrls = async (urls: string[]) => {
+  const [{ track_details }] = await pg.queryRowsAsync<{ track_details: { id: number; url: string }[] }>(
     //language=PostgreSQL
     sql`-- queryStoredTracksForUrls
     WITH tracks AS (SELECT JSON_AGG(JSON_BUILD_OBJECT('id', track_id, 'url', store__track_url)) AS track_details

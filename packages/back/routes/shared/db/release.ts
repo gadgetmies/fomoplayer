@@ -1,9 +1,11 @@
-const sql = require('sql-template-strings')
-const logger = require('fomoplayer_shared').logger(__filename)
+import sql from 'sql-template-strings'
+import type { Connection } from 'pg-using-bluebird'
+import shared = require('fomoplayer_shared')
+const logger = shared.logger(__filename)
 
-module.exports.queryLabelForRelease = async (tx, releaseId) => {
+export const queryLabelForRelease = async (tx: Pick<Connection, 'queryRowsAsync'>, releaseId: number) => {
   const labelIds = await tx
-    .queryRowsAsync(
+    .queryRowsAsync<{ id: number }>(
       // language=PostgreSQL
       sql`-- queryLabelForRelease
 SELECT DISTINCT
@@ -25,5 +27,6 @@ WHERE
     logger.debug(`Multiple (${labelIds.length}) labels found for release: ${releaseId}`)
   }
 
-  return labelIds[0]?.id
+  // TODO(types): labelIds holds ids (numbers), so `.id` is always undefined; callers get undefined. Kept as is.
+  return (labelIds[0] as unknown as { id?: number } | undefined)?.id
 }

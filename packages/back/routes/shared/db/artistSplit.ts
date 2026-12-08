@@ -1,5 +1,7 @@
-const sql = require('sql-template-strings')
-const pg = require('fomoplayer_shared').db.pg
+import sql from 'sql-template-strings'
+import type { Connection } from 'pg-using-bluebird'
+import shared = require('fomoplayer_shared')
+const pg = shared.db.pg
 
 // Cache of artists whose name looks like it bundles several artists, populated
 // by detectArtistSplitCandidates and read by the admin UI. Detection only;
@@ -8,8 +10,8 @@ const pg = require('fomoplayer_shared').db.pg
 
 // Artists to (re-)scan: everything except those already dismissed or split, so
 // a re-run does not resurrect a decision an admin already made.
-module.exports.getArtistsForSplitScan = async () =>
-  pg.queryRowsAsync(
+export const getArtistsForSplitScan = async () =>
+  pg.queryRowsAsync<{ artistId: number; name: string }>(
     // language=PostgreSQL
     sql`-- getArtistsForSplitScan
 SELECT a.artist_id   AS "artistId"
@@ -21,7 +23,15 @@ WHERE NOT EXISTS (SELECT 1
                     AND c.artist_split_candidate_status IN ('ignored', 'split'))`,
   )
 
-module.exports.flagArtistSplitCandidate = async ({ artistId, name, suggestions }) =>
+export const flagArtistSplitCandidate = async ({
+  artistId,
+  name,
+  suggestions,
+}: {
+  artistId: number
+  name: string
+  suggestions: unknown
+}) =>
   pg.queryAsync(
     // language=PostgreSQL
     sql`-- flagArtistSplitCandidate
@@ -37,8 +47,14 @@ ON CONFLICT (artist_id) DO UPDATE
 
 // status='new' candidates joined to their (current) artist name, with a live
 // track count so the admin sees how much a split would touch.
-module.exports.getArtistSplitCandidates = async () => {
-  const rows = await pg.queryRowsAsync(
+export const getArtistSplitCandidates = async () => {
+  const rows = await pg.queryRowsAsync<{
+    id: number
+    name: string
+    detectedName: string
+    suggestions: unknown
+    trackCount: string | number
+  }>(
     // language=PostgreSQL
     sql`-- getArtistSplitCandidates
 SELECT c.artist_id                          AS id
@@ -55,7 +71,7 @@ ORDER BY a.artist_name ASC`,
   return rows.map((row) => ({ ...row, trackCount: Number(row.trackCount) }))
 }
 
-module.exports.ignoreArtistSplitCandidate = async (artistId) =>
+export const ignoreArtistSplitCandidate = async (artistId: number) =>
   pg.queryAsync(
     // language=PostgreSQL
     sql`-- ignoreArtistSplitCandidate
@@ -67,7 +83,7 @@ WHERE artist_id = ${artistId}`,
 // Mark a candidate resolved when its source artist is kept (could not be
 // retired). When the source is deleted the row is removed via ON DELETE CASCADE
 // instead.
-module.exports.markArtistSplitCandidateSplit = async (queryable, artistId) =>
+export const markArtistSplitCandidateSplit = async (queryable: Pick<Connection, 'queryAsync'>, artistId: number) =>
   queryable.queryAsync(
     // language=PostgreSQL
     sql`-- markArtistSplitCandidateSplit

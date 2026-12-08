@@ -1,16 +1,18 @@
-const pg = require('fomoplayer_shared').db.pg
-const sql = require('sql-template-strings')
-const BPromise = require('bluebird')
-const R = require('ramda')
-const { EMBEDDING_TYPE, queryTrackDetails } = require('./cart-similarity')
+import type { Track, TrackArtist, TrackLabel } from 'fomoplayer_shared/types'
+import shared = require('fomoplayer_shared')
+const pg = shared.db.pg
+import sql from 'sql-template-strings'
+import BPromise = require('bluebird')
+import R = require('ramda')
+import { EMBEDDING_TYPE, queryTrackDetails } from './cart-similarity'
 
 // Previews fetched from the HNSW index per requested track: several previews can belong to one track, and matched or
 // ignored tracks are dropped after the index scan.
 const POOL_FACTOR = 5
 const MAX_FOLLOW_SUGGESTIONS = 5
 
-const sampleHasEmbedding = async (sampleId) => {
-  const [{ exists }] = await pg.queryRowsAsync(
+const sampleHasEmbedding = async (sampleId: number) => {
+  const [{ exists }] = await pg.queryRowsAsync<{ exists: boolean }>(
     // language=PostgreSQL
     sql`-- sampleHasEmbedding
 SELECT EXISTS (SELECT 1
@@ -23,12 +25,12 @@ SELECT EXISTS (SELECT 1
 
 // Tracks closest to the sample's audio embedding, one per track, leaving out the sample's fingerprint matches and the
 // tracks the user ignores. Similarity is 1 − cosine distance of the closest preview.
-const queryNearestTracks = (userId, sampleId, limit) =>
+const queryNearestTracks = (userId: number, sampleId: number, limit: number) =>
   BPromise.using(pg.getTransaction(), async (tx) => {
     const poolSize = Math.min(1000, Math.max(40, limit * POOL_FACTOR))
     // HNSW returns at most ef_search rows, so it must be at least the pool size.
     await tx.queryAsync(`SET LOCAL hnsw.ef_search = ${poolSize}`)
-    return tx.queryRowsAsync(
+    return tx.queryRowsAsync<{ trackId: number; similarity: number }>(
       // language=PostgreSQL
       sql`-- querySampleSimilarTracks
 WITH
@@ -80,8 +82,8 @@ LIMIT ${limit}`,
     )
   })
 
-const queryFollowedEntityIds = async (userId) => {
-  const [{ artistIds, labelIds }] = await pg.queryRowsAsync(
+const queryFollowedEntityIds = async (userId: number) => {
+  const [{ artistIds, labelIds }] = await pg.queryRowsAsync<{ artistIds: number[]; labelIds: number[] }>(
     // language=PostgreSQL
     sql`-- querySampleSimilarFollowedEntities
 SELECT ARRAY(SELECT DISTINCT sa.artist_id
@@ -100,9 +102,20 @@ SELECT ARRAY(SELECT DISTINCT sa.artist_id
 
 // The artists and labels the user does not follow yet that appear most often among the tracks, most frequent first;
 // artists win ties. Followed ones are dropped before the top ones are picked, so they never take a place.
-const tallyFollowSuggestions = (tracks, { artistIds, labelIds }) => {
-  const tally = new Map()
-  const count = (type, { id, name }, followed) => {
+export interface FollowSuggestion {
+  type: 'artist' | 'label'
+  id: number
+  name: string
+  count: number
+  followed: boolean
+}
+
+export const tallyFollowSuggestions = (
+  tracks: Pick<Track, 'artists' | 'labels'>[],
+  { artistIds, labelIds }: { artistIds: Set<number>; labelIds: Set<number> },
+): FollowSuggestion[] => {
+  const tally = new Map<string, FollowSuggestion>()
+  const count = (type: 'artist' | 'label', { id, name }: TrackArtist | TrackLabel, followed: boolean) => {
     const key = `${type}:${id}`
     const entry = tally.get(key) ?? { type, id, name, count: 0, followed }
     entry.count += 1
@@ -118,7 +131,7 @@ const tallyFollowSuggestions = (tracks, { artistIds, labelIds }) => {
     .slice(0, MAX_FOLLOW_SUGGESTIONS)
 }
 
-module.exports.querySampleSimilarTracks = async (userId, sampleId, limit) => {
+export const querySampleSimilarTracks = async (userId: number, sampleId: number, limit: number) => {
   if (!(await sampleHasEmbedding(sampleId))) return { tracks: [], follow: [], pending: true }
 
   const nearest = await queryNearestTracks(userId, sampleId, limit)
@@ -130,9 +143,7 @@ module.exports.querySampleSimilarTracks = async (userId, sampleId, limit) => {
   )
   const tracks = nearest
     .filter(({ trackId }) => details.has(trackId))
-    .map(({ trackId, similarity }) => ({ ...details.get(trackId), similarity }))
+    .map(({ trackId, similarity }) => ({ ...details.get(trackId)!, similarity }))
 
   return { tracks, follow: tallyFollowSuggestions(tracks, await queryFollowedEntityIds(userId)), pending: false }
 }
-
-module.exports.tallyFollowSuggestions = tallyFollowSuggestions

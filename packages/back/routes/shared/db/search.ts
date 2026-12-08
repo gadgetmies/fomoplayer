@@ -1,12 +1,16 @@
-const pg = require('fomoplayer_shared').db.pg
-const sql = require('sql-template-strings')
-const BPromise = require('bluebird')
-const R = require('ramda')
-const logger = require('fomoplayer_shared').logger(__filename)
-const { NotFound } = require('../httpErrors')
+import type { SQLStatement } from 'sql-template-strings'
+import type { Connection } from 'pg-using-bluebird'
+import type { Track } from 'fomoplayer_shared/types'
+import shared = require('fomoplayer_shared')
+const pg = shared.db.pg
+import sql from 'sql-template-strings'
+import BPromise = require('bluebird')
+import R = require('ramda')
+const logger = shared.logger(__filename)
+import { NotFound } from '../httpErrors'
 
 // TODO: would it be possible to somehow derive these from the track_details function?
-const aliasToColumn = {
+const aliasToColumn: Record<string, string> = {
   published: 'store__track_published',
   released: 'store__track_released',
   added: 'track_added',
@@ -14,9 +18,23 @@ const aliasToColumn = {
   heard: 'user__track_heard',
 }
 
+// Options of the track search routes. Paging values arrive as query strings or numbers.
+export interface SearchOptions {
+  limit?: string | number
+  offset?: string | number
+  sort?: string
+  userId?: number
+  addedSince?: string | Date | null
+  onlyNew?: boolean
+  stores?: string[] | null
+  k?: number
+  newArtistsOnly?: boolean
+  misses?: unknown
+}
+
 // Field filters, fuzzy filters and free text of a search query, shared by the track search and the cart search.
-const parseSearchFilters = (originalQueryString) => {
-  const fieldFilters = originalQueryString.match(/(\S+:\S+)+?/g)?.map((s) => s.split(':')) || []
+const parseSearchFilters = (originalQueryString: string) => {
+  const fieldFilters: string[][] = originalQueryString.match(/(\S+:\S+)+?/g)?.map((s) => s.split(':')) || []
   const queryString = originalQueryString.replace(/(\S+:\S+)\s*/g, '').trim()
 
   const hasUnresolvedEntityFilter = fieldFilters.some(([key, value]) => {
@@ -35,12 +53,12 @@ const parseSearchFilters = (originalQueryString) => {
       sql`EXISTS (SELECT 1 FROM track__genre t2 WHERE t2.track_id = track.track_id AND t2.genre_id = ${parseInt(value, 10)})`,
     )
 
-  const keyToJoinsLookup = {
+  const keyToJoinsLookup: Record<string, SQLStatement> = {
     bpm: sql``,
     key: sql`NATURAL JOIN track__key NATURAL JOIN key NATURAL JOIN key_name`,
   }
 
-  const keyToQueryFnLookup = {
+  const keyToQueryFnLookup: Record<string, (value: string) => SQLStatement> = {
     bpm: (value) =>
       sql`LEAST(ABS(store__track_bpm - ${value}), ABS(store__track_bpm * 2 - ${value}), ABS(store__track_bpm - ${value} * 2)) < 5`,
     key: (value) =>
@@ -87,7 +105,7 @@ const parseSearchFilters = (originalQueryString) => {
   }
 }
 
-const idFilterToTable = {
+const idFilterToTable: Record<string, string> = {
   artist: 'track__artist',
   label: 'track__label',
   release: 'release__track',
@@ -95,7 +113,13 @@ const idFilterToTable = {
 
 // Appends the artist / label / release / track id filters and the fuzzy and exact (key, bpm, genre) filters as
 // AND conditions.
-const appendFieldFilters = (query, tx, { idFilters, fuzzyFilterQueries, exactFilterGroups }) => {
+type SearchFilters = ReturnType<typeof parseSearchFilters>
+
+const appendFieldFilters = (
+  query: SQLStatement,
+  tx: Pick<Connection, 'escapeIdentifier'>,
+  { idFilters, fuzzyFilterQueries, exactFilterGroups }: SearchFilters,
+) => {
   for (const idFilter of idFilters) {
     if (idFilter[0] === 'track') {
       query.append(sql` AND track.track_id = ${idFilter[1]}`)
@@ -112,13 +136,13 @@ const appendFieldFilters = (query, tx, { idFilters, fuzzyFilterQueries, exactFil
   }
   if (fuzzyFilterQueries.length > 0) {
     query.append(' AND ')
-    R.intersperse(' AND ', fuzzyFilterQueries).forEach((q) => query.append(q))
+    R.intersperse<string | SQLStatement>(' AND ', fuzzyFilterQueries).forEach((q) => query.append(q))
     query.append(' ')
   }
   exactFilterGroups.forEach((filters) => {
     if (filters.length > 0) {
       query.append(' AND ')
-      R.intersperse(' AND ', filters).forEach((q) => query.append(q))
+      R.intersperse<string | SQLStatement>(' AND ', filters).forEach((q) => query.append(q))
     }
   })
 }
@@ -126,7 +150,7 @@ const appendFieldFilters = (query, tx, { idFilters, fuzzyFilterQueries, exactFil
 // Appends the free-text match as a HAVING clause. Name fields of entity types that are already filtered by id are
 // left out: otherwise e.g. artist:1 techno would match ALL tracks by "Techno Artist" because the artist name itself
 // contains "techno", making the text filter a no-op.
-const appendTextFilter = (query, { idFilters, queryString }) => {
+const appendTextFilter = (query: SQLStatement, { idFilters, queryString }: SearchFilters) => {
   if (queryString === '') return
   const filteredEntityTypes = new Set(idFilters.map(([type]) => type))
   const textParts = [`track_title || ' ' || COALESCE(track_version, '')`]
@@ -143,15 +167,18 @@ const appendTextFilter = (query, { idFilters, queryString }) => {
 // Search terms that narrow the catalogue (free text, field filters, stores, added since). The similarity terms
 // (cart:~, track:~) are not filters.
 const SIMILARITY_TERM = /(?:cart|track):~\S+\s*/gi
-const stripSimilarityTerms = (originalQueryString) => originalQueryString.replace(SIMILARITY_TERM, '').trim()
+const stripSimilarityTerms = (originalQueryString: string) => originalQueryString.replace(SIMILARITY_TERM, '').trim()
 
-module.exports.hasSearchFilters = (originalQueryString, { stores, addedSince } = {}) =>
+export const hasSearchFilters = (
+  originalQueryString: string,
+  { stores, addedSince }: { stores?: string[] | null; addedSince?: string | Date | null } = {},
+) =>
   stripSimilarityTerms(originalQueryString) !== '' || Boolean(addedSince) || (stores !== undefined && stores !== null)
 
 // Field filters that pick tracks through an index (artist, label, release, track, genre, key, bpm). Free text and
 // stores are not selective: matching them scans most of the catalogue.
 const SELECTIVE_FIELDS = ['artist', 'label', 'release', 'track', 'genre', 'key', 'bpm']
-module.exports.hasSelectiveSearchFilters = (originalQueryString) =>
+export const hasSelectiveSearchFilters = (originalQueryString: string) =>
   parseSearchFilters(stripSimilarityTerms(originalQueryString)).fieldFilters.some(([key]) =>
     SELECTIVE_FIELDS.includes(key),
   )
@@ -165,7 +192,15 @@ module.exports.hasSelectiveSearchFilters = (originalQueryString) =>
  * @param {number} [options.limit] at most this many ids, newest first
  * @returns {Promise<number[]>}
  */
-module.exports.queryFilteredTrackIds = async (originalQueryString, { stores, addedSince, trackIds, limit } = {}) => {
+export const queryFilteredTrackIds = async (
+  originalQueryString: string,
+  {
+    stores,
+    addedSince,
+    trackIds,
+    limit,
+  }: { stores?: string[] | null; addedSince?: string | Date | null; trackIds?: number[]; limit?: number } = {},
+): Promise<number[]> => {
   const filters = parseSearchFilters(stripSimilarityTerms(originalQueryString))
   if (filters.hasUnresolvedEntityFilter) return []
   if (trackIds && trackIds.length === 0) return []
@@ -190,7 +225,7 @@ FROM
   NATURAL LEFT JOIN release
 `)
     }
-    R.intersperse(' ', filters.fuzzyFilterJoins).forEach((join) => query.append(join))
+    R.intersperse<string | SQLStatement>(' ', filters.fuzzyFilterJoins).forEach((join) => query.append(join))
     // language=PostgreSQL
     query.append(sql`
 WHERE (${addedSince || null}::TIMESTAMPTZ IS NULL OR track_added > ${addedSince || null}::TIMESTAMPTZ)
@@ -201,7 +236,7 @@ WHERE (${addedSince || null}::TIMESTAMPTZ IS NULL OR track_added > ${addedSince 
     appendTextFilter(query, filters)
     query.append(` ORDER BY track_id DESC `)
     if (limit) query.append(sql` LIMIT ${limit}`)
-    return (await tx.queryRowsAsync(query)).map(({ track_id }) => track_id)
+    return (await tx.queryRowsAsync<{ track_id: number }>(query)).map(({ track_id }) => track_id)
   })
 }
 
@@ -211,17 +246,17 @@ const CART_SEARCH_TERM = /cart:~([0-9a-f-]{36})/i
 // separately. The other terms of the query filter the results. Returns the Fit-ordered tracks and the grouping, or
 // undefined when the query has no cart term.
 const searchByCart = async (
-  originalQueryString,
-  { offset, userId, addedSince, stores, k, newArtistsOnly, misses } = {},
+  originalQueryString: string,
+  { offset, userId, addedSince, stores, k, newArtistsOnly, misses }: SearchOptions = {},
 ) => {
   const cartUuid = originalQueryString.match(CART_SEARCH_TERM)?.[1]
   if (!cartUuid) return undefined
   // Every result is returned at once, ordered by Fit; there is no further page.
-  if (parseInt(offset, 10) > 0) return { tracks: [], cartSearch: null }
-  const { searchSimilarToCart } = require('../cart-similarity')
+  if (parseInt(offset as string, 10) > 0) return { tracks: [] as Track[], cartSearch: null }
+  const { searchSimilarToCart }: typeof import('../cart-similarity') = require('../cart-similarity')
   try {
     const { tracks, ...cartSearch } = await searchSimilarToCart({
-      userId,
+      userId: userId as number, // the cart search routes are authenticated; an unknown cart is a NotFound below
       cartUuid,
       k,
       newArtistsOnly,
@@ -232,7 +267,7 @@ const searchByCart = async (
     })
     return { tracks, cartSearch }
   } catch (e) {
-    if (e instanceof NotFound) return { tracks: [], cartSearch: null }
+    if (e instanceof NotFound) return { tracks: [] as Track[], cartSearch: null }
     throw e
   }
 }
@@ -246,11 +281,11 @@ const searchByCart = async (
  * return (results per group × groups), `page.total` the number returned, and `meta.cartSearch` holds the groups, the
  * map and the excluded counts (null when the cart is not found).
  */
-module.exports.searchForTracksResponse = async (originalQueryString, options = {}) => {
+export const searchForTracksResponse = async (originalQueryString: string, options: SearchOptions = {}) => {
   const cart = await searchByCart(originalQueryString, options)
   if (cart) {
     const { tracks, cartSearch } = cart
-    const offset = parseInt(options.offset, 10) || 0
+    const offset = parseInt(options.offset as string, 10) || 0
     const limit = cartSearch ? cartSearch.limitPerGroup * cartSearch.k : 0
     return { tracks, page: { offset, limit, total: offset + tracks.length }, meta: { cartSearch } }
   }
@@ -258,7 +293,7 @@ module.exports.searchForTracksResponse = async (originalQueryString, options = {
   return { tracks, page: { offset, limit, total }, meta: {} }
 }
 
-module.exports.searchForTracks = async (originalQueryString, options = {}) => {
+export const searchForTracks = async (originalQueryString: string, options: SearchOptions = {}) => {
   const cartSearch = await searchByCart(originalQueryString, options)
   if (cartSearch) return cartSearch.tracks
   return (await searchTrackPage(originalQueryString, options)).tracks
@@ -267,9 +302,9 @@ module.exports.searchForTracks = async (originalQueryString, options = {}) => {
 // One page of a (non-cart) track search and the total number of matching tracks. The total is counted with the same
 // filters in a separate query that runs alongside the page query.
 const searchTrackPage = async (
-  originalQueryString,
-  { limit: l, offset: o, sort: s, userId, addedSince, onlyNew, stores = undefined } = {},
-) => {
+  originalQueryString: string,
+  { limit: l, offset: o, sort: s, userId, addedSince, onlyNew, stores = undefined }: SearchOptions = {},
+): Promise<{ tracks: Track[]; total: number; limit: number; offset: number }> => {
   const addedSinceValue = addedSince || null
   const similaritySearchTrackId = originalQueryString.match(/track:~(\d+)/)?.[1]
 
@@ -285,8 +320,8 @@ const searchTrackPage = async (
   // this (and consider SET LOCAL hnsw.ef_search) if narrow filters start returning short pages.
   const ANN_CANDIDATE_POOL_SIZE = 1000
 
-  const limit = parseInt(l, 10) || 100
-  const offset = parseInt(o, 10) || 0
+  const limit = parseInt(l as string, 10) || 100
+  const offset = parseInt(o as string, 10) || 0
 
   const filters = parseSearchFilters(originalQueryString)
   const { hasUnresolvedEntityFilter, fuzzyFilterJoins } = filters
@@ -297,13 +332,13 @@ const searchTrackPage = async (
       const column = aliasToColumn[alias]
       return column ? [column, order] : null
     })
-    .filter((i) => i)
+    .filter((i): i is string[] => i !== null)
 
   // Builds the page query, or with `count` the query that counts every matching track (no sorting or paging).
-  const buildQuery = (tx, { count }) => {
+  const buildQuery = (tx: Pick<Connection, 'escapeIdentifier'>, { count }: { count: boolean }) => {
     // The joins and WHERE conditions of a non-similarity search, shared by the page and the count.
-    const appendMatchFilters = (query) => {
-      R.intersperse(' ', fuzzyFilterJoins).forEach((join) => query.append(join))
+    const appendMatchFilters = (query: SQLStatement) => {
+      R.intersperse<string | SQLStatement>(' ', fuzzyFilterJoins).forEach((join) => query.append(join))
       // language=PostgreSQL
       query.append(sql`
  WHERE
@@ -366,7 +401,7 @@ WITH logged_user AS (SELECT ${userId}::INT AS meta_account_user_id)
      NATURAL LEFT JOIN release
      `)
 
-      R.intersperse(' ', fuzzyFilterJoins).forEach((join) => query.append(join))
+      R.intersperse<string | SQLStatement>(' ', fuzzyFilterJoins).forEach((join) => query.append(join))
 
       // language=PostgreSQL
       query.append(sql`
@@ -493,14 +528,15 @@ FROM
   }
 
   // The transactions are only used for escapeIdentifier; the page and the count run in parallel.
-  const run = (count) => BPromise.using(pg.getTransaction(), (tx) => tx.queryRowsAsync(buildQuery(tx, { count })))
-  const [tracks, [{ total } = { total: 0 }]] = await Promise.all([run(false), run(true)])
+  const run = <T>(count: boolean) =>
+    BPromise.using(pg.getTransaction(), (tx) => tx.queryRowsAsync<T>(buildQuery(tx, { count })))
+  const [tracks, [{ total } = { total: 0 }]] = await Promise.all([run<Track>(false), run<{ total: number }>(true)])
   return { tracks, total, limit, offset }
 }
 
-const getSortParameters = (module.exports.getSortParameters = (sort) => {
+export const getSortParameters = (sort: string): [string, 'ASC' | 'DESC'][] => {
   return sort
     .split(',')
     .map((s) => s.trim())
-    .map((s) => (s[0] === '-' ? [s.slice(1), 'DESC'] : [s, 'ASC']))
-})
+    .map((s): [string, 'ASC' | 'DESC'] => (s[0] === '-' ? [s.slice(1), 'DESC'] : [s, 'ASC']))
+}

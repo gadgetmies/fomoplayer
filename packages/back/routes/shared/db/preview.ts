@@ -1,9 +1,10 @@
-const sql = require('sql-template-strings')
-const pg = require('fomoplayer_shared').db.pg
+import sql from 'sql-template-strings'
+import shared = require('fomoplayer_shared')
+const pg = shared.db.pg
 
-module.exports.queryPreviewDetails = (previewId) =>
+export const queryPreviewDetails = (previewId: number) =>
   pg
-    .queryRowsAsync(
+    .queryRowsAsync<{ url: string; start_ms: number | null; end_ms: number | null; store_track_id: string }>(
       //language=PostgreSQL
       sql`-- queryPreviewDetails
 SELECT

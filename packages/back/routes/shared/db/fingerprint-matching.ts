@@ -1,5 +1,8 @@
-const pg = require('fomoplayer_shared').db.pg
-const sql = require('sql-template-strings')
+import type { SQLStatement } from 'sql-template-strings'
+import type { Pgrm, Connection } from 'pg-using-bluebird'
+import shared = require('fomoplayer_shared')
+const pg = shared.db.pg
+import sql from 'sql-template-strings'
 
 // Tempo-aware two-stage Panako matcher used by the offline DJ set tools
 // (scripts/dj-set/*, in-memory fingerprints) against the analyser's local
@@ -22,13 +25,21 @@ const MIN_TEMPO_STEP = 0.0025
 // Tempo factors to test, symmetric around and always including 1. The step
 // is bucket / span so that within one hypothesis the drift across the whole
 // sample stays under one bucket.
-const tempoFactorGrid = ({ maxDeviation, bucketSeconds, spanSeconds }) => {
+export const tempoFactorGrid = ({
+  maxDeviation,
+  bucketSeconds,
+  spanSeconds,
+}: {
+  maxDeviation?: number
+  bucketSeconds: number
+  spanSeconds: number
+}) => {
   if (!maxDeviation || maxDeviation <= 0) return [1]
   const idealStep = spanSeconds > 0 ? bucketSeconds / spanSeconds : maxDeviation
   const step = Math.min(maxDeviation, Math.max(MIN_TEMPO_STEP, idealStep))
   const stepsPerSide = Math.ceil(maxDeviation / step - 1e-9)
   const exactStep = maxDeviation / stepsPerSide
-  const grid = []
+  const grid: number[] = []
   for (let i = -stepsPerSide; i <= stepsPerSide; i++) {
     grid.push(Number((1 + i * exactStep).toFixed(6)))
   }
@@ -36,7 +47,12 @@ const tempoFactorGrid = ({ maxDeviation, bucketSeconds, spanSeconds }) => {
 }
 
 // Sample-side fingerprints as an SQL fragment yielding (hash, position).
-const sampleFingerprintsQuery = (sample) => {
+// A stored sample by id, or fingerprints given directly (hashes as numbers or strings, positions in seconds).
+export type FingerprintSample = { sampleId: number } | { sampleId?: undefined; hashes: (string | number)[]; positions: number[] }
+
+type Queryable = Pick<Pgrm | Connection, 'queryRowsAsync'>
+
+const sampleFingerprintsQuery = (sample: FingerprintSample): SQLStatement => {
   if (sample.sampleId !== undefined) {
     return sql`
       SELECT user_notification_audio_sample_fingerprint_hash AS hash
@@ -50,7 +66,7 @@ const sampleFingerprintsQuery = (sample) => {
       FROM unnest(${sample.hashes.map(String)}::BIGINT[], ${sample.positions}::FLOAT8[]) AS f (hash, position)`
 }
 
-const sampleStats = async (sample, db) => {
+const sampleStats = async (sample: FingerprintSample, db: Queryable) => {
   if (sample.sampleId === undefined) {
     const { hashes, positions } = sample
     let min = Infinity
@@ -64,7 +80,7 @@ const sampleStats = async (sample, db) => {
       spanSeconds: positions.length > 0 ? max - min : 0,
     }
   }
-  const [row] = await db.queryRowsAsync(
+  const [row] = await db.queryRowsAsync<{ sample_hash_count: number; span_seconds: number }>(
     // language=PostgreSQL
     sql`-- matchFingerprints sample stats
 SELECT COUNT(DISTINCT user_notification_audio_sample_fingerprint_hash)::INTEGER AS sample_hash_count
@@ -77,12 +93,41 @@ WHERE user_notification_audio_sample_id = ${sample.sampleId}
   return { sampleHashCount: row.sample_hash_count, spanSeconds: row.span_seconds }
 }
 
+export interface FingerprintMatch {
+  store__track_preview_id: number
+  store__track_id: number
+  track_id: number
+  matching_hashes: number
+  sample_hash_count: number
+  peak_delta_t_seconds: number
+  peak_offset_seconds: number
+  peak_tempo_factor: number
+  match_score: number
+  stage1_ratio: number
+}
+
 // sample: { sampleId } or { hashes: [], positions: [] } (positions in seconds).
 // Returns { rows, sampleHashCount, tempoFactorCount }. Rows are ordered by
 // match_score and carry the peak's tempo factor and offset.
-module.exports.matchFingerprints = async (
-  sample,
-  { threshold, bucketSeconds, peakBucketMin, maxTempoDeviation, candidateLimit = 100, resultLimit = 10, db = pg },
+export const matchFingerprints = async (
+  sample: FingerprintSample,
+  {
+    threshold,
+    bucketSeconds,
+    peakBucketMin,
+    maxTempoDeviation,
+    candidateLimit = 100,
+    resultLimit = 10,
+    db = pg,
+  }: {
+    threshold: number
+    bucketSeconds: number
+    peakBucketMin: number
+    maxTempoDeviation?: number
+    candidateLimit?: number
+    resultLimit?: number
+    db?: Queryable
+  },
 ) => {
   const { sampleHashCount, spanSeconds } = await sampleStats(sample, db)
   const grid = tempoFactorGrid({ maxDeviation: maxTempoDeviation, bucketSeconds, spanSeconds })
@@ -167,8 +212,6 @@ LIMIT ${resultLimit}
 `,
     )
 
-  const rows = await db.queryRowsAsync(query)
+  const rows = await db.queryRowsAsync<FingerprintMatch>(query)
   return { rows, sampleHashCount, tempoFactorCount: grid.length }
 }
-
-module.exports.tempoFactorGrid = tempoFactorGrid

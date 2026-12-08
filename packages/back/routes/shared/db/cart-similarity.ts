@@ -1,22 +1,22 @@
-const pg = require('fomoplayer_shared').db.pg
-const sql = require('sql-template-strings')
-const BPromise = require('bluebird')
-const logger = require('fomoplayer_shared').logger(__filename)
+import type { Track } from 'fomoplayer_shared/types'
+import shared = require('fomoplayer_shared')
+const pg = shared.db.pg
+import sql from 'sql-template-strings'
+import BPromise = require('bluebird')
+const logger = shared.logger(__filename)
 
 // The only embedding type generated for previews (see search.js).
-const EMBEDDING_TYPE = 'discogs_multi_embeddings-effnet-bs64-1'
+export const EMBEDDING_TYPE = 'discogs_multi_embeddings-effnet-bs64-1'
 // The cart tracks used to form the groups: the most recently added ones.
-const MAX_GROUPED_TRACKS = 300
+export const MAX_GROUPED_TRACKS = 300
 
-const parseVector = (text) => JSON.parse(text)
-const vectorLiteral = (v) => `[${v.join(',')}]`
+const parseVector = (text: string): number[] => JSON.parse(text)
+const vectorLiteral = (v: number[]) => `[${v.join(',')}]`
 
-module.exports.EMBEDDING_TYPE = EMBEDDING_TYPE
-module.exports.MAX_GROUPED_TRACKS = MAX_GROUPED_TRACKS
 
-module.exports.queryUserCartByUuid = async (userId, cartUuid) => {
+export const queryUserCartByUuid = async (userId: number, cartUuid: unknown) => {
   if (!/^[0-9a-f-]{36}$/i.test(String(cartUuid))) return undefined
-  const [cart] = await pg.queryRowsAsync(
+  const [cart] = await pg.queryRowsAsync<{ id: number; uuid: string; name: string }>(
     // language=PostgreSQL
     sql`-- queryUserCartByUuid
 SELECT cart_id AS id, cart_uuid AS uuid, cart_name AS name
@@ -30,9 +30,9 @@ WHERE cart_uuid = ${cartUuid}::UUID
 
 // Analysed cart tracks, most recently added first, capped at MAX_GROUPED_TRACKS. The newest tracks are picked before
 // any embeddings are averaged, so a large cart (thousands of tracks) costs no more than a small one.
-module.exports.queryCartTrackEmbeddings = async (cartId) =>
+export const queryCartTrackEmbeddings = async (cartId: number) =>
   (
-    await pg.queryRowsAsync(
+    await pg.queryRowsAsync<{ track_id: number; embedding: string }>(
       // language=PostgreSQL
       sql`-- queryCartTrackEmbeddings
 WITH recent AS (SELECT tc.track_id, tc.track__cart_added
@@ -58,8 +58,8 @@ ORDER BY MAX(track__cart_added) DESC NULLS LAST, track_id DESC`,
   ).map(({ track_id, embedding }) => ({ trackId: track_id, embedding: parseVector(embedding) }))
 
 // Track counts shown next to the search: all tracks in the cart and those with an embedding.
-module.exports.queryCartTrackCounts = async (cartId) => {
-  const [{ total, analysed }] = await pg.queryRowsAsync(
+export const queryCartTrackCounts = async (cartId: number) => {
+  const [{ total, analysed }] = await pg.queryRowsAsync<{ total: number; analysed: number }>(
     // language=PostgreSQL
     sql`-- queryCartTrackCounts
 SELECT COUNT(*)::INT AS total
@@ -80,13 +80,13 @@ WHERE tc.cart_id = ${cartId}`,
 // is cached per user. After an hour the cached value is still returned while a fresh one is computed in the
 // background, and it is computed ahead of time when the user's carts are loaded (warmCollectionMean).
 const COLLECTION_MEAN_TTL_MS = 60 * 60 * 1000
-const collectionMeanCache = new Map()
-const collectionMeanInFlight = new Map()
+const collectionMeanCache = new Map<number, { mean: number[]; expires: number }>()
+const collectionMeanInFlight = new Map<number, Promise<number[] | undefined>>()
 
-const computeCollectionMean = (userId) => {
-  if (collectionMeanInFlight.has(userId)) return collectionMeanInFlight.get(userId)
-  const computation = pg
-    .queryRowsAsync(
+const computeCollectionMean = (userId: number): Promise<number[] | undefined> => {
+  if (collectionMeanInFlight.has(userId)) return collectionMeanInFlight.get(userId)!
+  const computation: Promise<number[] | undefined> = pg
+    .queryRowsAsync<{ mean: string | null }>(
       // language=PostgreSQL
       sql`-- queryCollectionMean
 SELECT AVG(store__track_preview_embedding)::TEXT AS mean
@@ -100,7 +100,7 @@ WHERE store__track_preview_embedding_type = ${EMBEDDING_TYPE}
                    WHERE meta_account_user_id = ${userId}
                      AND cart_deleted IS NULL)`,
     )
-    .then(([{ mean } = {}]) => {
+    .then(([{ mean } = { mean: null }]) => {
       const parsed = mean ? parseVector(mean) : undefined
       if (parsed) collectionMeanCache.set(userId, { mean: parsed, expires: Date.now() + COLLECTION_MEAN_TTL_MS })
       return parsed
@@ -110,26 +110,26 @@ WHERE store__track_preview_embedding_type = ${EMBEDDING_TYPE}
   return computation
 }
 
-module.exports.queryCollectionMean = async (userId) => {
+export const queryCollectionMean = async (userId: number) => {
   const cached = collectionMeanCache.get(userId)
   if (!cached) return computeCollectionMean(userId)
-  if (cached.expires <= Date.now()) module.exports.warmCollectionMean(userId)
+  if (cached.expires <= Date.now()) warmCollectionMean(userId)
   return cached.mean
 }
 
 // Computes the collection mean in the background unless a fresh one is cached.
-module.exports.warmCollectionMean = (userId) => {
+export const warmCollectionMean = (userId: number) => {
   const cached = collectionMeanCache.get(userId)
   if (cached && cached.expires > Date.now()) return
   computeCollectionMean(userId).catch((e) => logger.error('Computing the collection mean failed', e))
 }
 
 // Mean embeddings for specific tracks (used for session misses).
-module.exports.queryTrackEmbeddings = async (trackIds) =>
+export const queryTrackEmbeddings = async (trackIds: number[]) =>
   trackIds.length === 0
     ? []
     : (
-        await pg.queryRowsAsync(
+        await pg.queryRowsAsync<{ track_id: number; embedding: string }>(
           // language=PostgreSQL
           sql`-- queryTrackEmbeddings
 SELECT track_id, AVG(store__track_preview_embedding)::TEXT AS embedding
@@ -144,11 +144,11 @@ GROUP BY track_id`,
 
 // Nearest tracks to each raw-space query vector through the HNSW index: `poolSize` previews per query, collapsed to
 // track ids. Cart tracks are left out.
-module.exports.queryNearestTrackIds = async ({ cartId, queries, poolSize }) =>
+export const queryNearestTrackIds = async ({ cartId, queries, poolSize }: { cartId: number; queries: number[][]; poolSize: number }) =>
   BPromise.using(pg.getTransaction(), async (tx) => {
     // HNSW returns at most ef_search rows per query, so it must be at least the pool size.
     await tx.queryAsync(`SET LOCAL hnsw.ef_search = ${Math.max(40, Math.min(1000, Math.round(poolSize)))}`)
-    const rows = await tx.queryRowsAsync(
+    const rows = await tx.queryRowsAsync<{ track_id: number }>(
       // language=PostgreSQL
       sql`-- queryCartSimilarityNearestTrackIds
 WITH
@@ -180,10 +180,37 @@ WHERE NOT EXISTS (SELECT 1 FROM track__cart tc WHERE tc.cart_id = ${cartId} AND 
  * (track mean − collection mean) to every group centroid, plus the projection onto the two map axes. Only scores
  * travel back to Node, never the 1280-d vectors. Cart tracks and `excludeTrackIds` are left out.
  */
-module.exports.scoreCandidates = async ({ userId, cartId, trackIds, centroids, mean, axes, excludeTrackIds = [] }) =>
+export interface CandidateScores {
+  track_id: number
+  heard: boolean
+  ignored: boolean
+  purchased: boolean
+  artist_followed: boolean
+  artist_purchased: boolean
+  similarities: number[]
+  projection: (number | null)[]
+}
+
+export const scoreCandidates = async ({
+  userId,
+  cartId,
+  trackIds,
+  centroids,
+  mean,
+  axes,
+  excludeTrackIds = [],
+}: {
+  userId: number
+  cartId: number
+  trackIds: number[]
+  centroids: number[][]
+  mean: number[]
+  axes: number[][]
+  excludeTrackIds?: number[]
+}) =>
   trackIds.length === 0
     ? []
-    : pg.queryRowsAsync(
+    : pg.queryRowsAsync<CandidateScores>(
         // language=PostgreSQL
         sql`-- queryCartSimilarityCandidates
 WITH
@@ -256,10 +283,10 @@ FROM candidate_embedding c`,
       )
 
 // track_details rows for the given track ids, in the shape the track search returns.
-module.exports.queryTrackDetails = async (userId, trackIds) =>
+export const queryTrackDetails = async (userId: number, trackIds: number[]) =>
   trackIds.length === 0
     ? []
-    : pg.queryRowsAsync(
+    : pg.queryRowsAsync<Track>(
         // language=PostgreSQL
         sql`-- queryCartSimilarityTrackDetails
 WITH logged_user AS (SELECT ${userId}::INT AS meta_account_user_id)

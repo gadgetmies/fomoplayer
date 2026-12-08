@@ -1,16 +1,28 @@
-const pg = require('fomoplayer_shared').db.pg
-const sql = require('sql-template-strings')
-const { queryTrackDetails } = require('./cart-similarity')
+import type { Track } from 'fomoplayer_shared/types'
+import shared = require('fomoplayer_shared')
+const pg = shared.db.pg
+import sql from 'sql-template-strings'
+import { queryTrackDetails } from './cart-similarity'
 
 // Tracks in the track-list shape, keyed by track id, for attaching to events and matches.
-const trackDetailsById = async (userId, trackIds) => {
+const trackDetailsById = async (userId: number, trackIds: number[]) => {
   const details = await queryTrackDetails(userId, [...new Set(trackIds)])
-  return new Map(details.map((track) => [track.id, track]))
+  return new Map(details.map((track): [number, Track] => [track.id, track]))
 }
 
 // The caller's notification events, newest first. `before` is the id of the last event of the previous page.
-module.exports.queryNotificationEvents = async (userId, { limit, before }) => {
-  const rows = await pg.queryRowsAsync(
+export const queryNotificationEvents = async (userId: number, { limit, before }: { limit: number; before?: number | null }) => {
+  const rows = await pg.queryRowsAsync<{
+    id: number
+    createdAt: Date
+    read: boolean
+    trackId: number
+    notificationId: number | null
+    searchText: string | null
+    displayName: string | null
+    sampleId: number | null
+    filename: string | null
+  }>(
     // language=PostgreSQL
     sql`-- queryNotificationEvents
 SELECT e.user_notification_event_id                 AS id
@@ -53,8 +65,8 @@ LIMIT ${limit}`,
   }))
 }
 
-module.exports.queryUnreadNotificationCount = async (userId) => {
-  const [{ count }] = await pg.queryRowsAsync(
+export const queryUnreadNotificationCount = async (userId: number) => {
+  const [{ count }] = await pg.queryRowsAsync<{ count: number }>(
     // language=PostgreSQL
     sql`-- queryUnreadNotificationCount
 SELECT COUNT(*)::INT AS count
@@ -66,7 +78,7 @@ WHERE meta_account_user_id = ${userId}
 }
 
 // Marks the caller's unread events read: all of them, or those for the given tracks. Returns how many were marked.
-module.exports.markNotificationEventsRead = async (userId, { all, trackIds }) => {
+export const markNotificationEventsRead = async (userId: number, { all, trackIds }: { all?: boolean; trackIds?: number[] }) => {
   const result = await pg.queryAsync(
     // language=PostgreSQL
     sql`-- markNotificationEventsRead
@@ -80,8 +92,8 @@ WHERE meta_account_user_id = ${userId}
 }
 
 // The caller's audio sample, or undefined when it does not exist or belongs to someone else.
-module.exports.queryUserAudioSample = async (userId, sampleId) => {
-  const [sample] = await pg.queryRowsAsync(
+export const queryUserAudioSample = async (userId: number, sampleId: number) => {
+  const [sample] = await pg.queryRowsAsync<{ id: number; filename: string }>(
     // language=PostgreSQL
     sql`-- queryUserAudioSample
 SELECT user_notification_audio_sample_id       AS id
@@ -95,8 +107,16 @@ WHERE user_notification_audio_sample_id = ${sampleId}
 
 // A sample's fingerprint matches, highest score first, with where the sample sits in the preview, at which tempo, and
 // whether the match's notification is still unread.
-module.exports.querySampleMatches = async (userId, sampleId) => {
-  const rows = await pg.queryRowsAsync(
+export const querySampleMatches = async (userId: number, sampleId: number) => {
+  const rows = await pg.queryRowsAsync<{
+    trackId: number
+    previewId: number
+    score: number
+    offsetSeconds: number
+    tempoFactor: number
+    matchedAt: Date
+    unread: boolean
+  }>(
     // language=PostgreSQL
     sql`-- querySampleMatches
 SELECT track_id                                            AS "trackId"
@@ -124,7 +144,7 @@ ORDER BY user_notification_audio_sample_match_score DESC, store__track_preview_i
   return rows
     .filter(({ trackId }) => tracks.has(trackId))
     .map(({ trackId, previewId, score, offsetSeconds, tempoFactor, matchedAt, unread }) => ({
-      ...tracks.get(trackId),
+      ...tracks.get(trackId)!,
       match: { previewId, score, offsetSeconds, tempoFactor, matchedAt },
       unread,
     }))

@@ -1,10 +1,12 @@
-const BPromise = require('bluebird')
-const sql = require('sql-template-strings')
+import BPromise = require('bluebird')
+import sql from 'sql-template-strings'
 
-const pg = require('fomoplayer_shared').db.pg
+import type { Connection } from 'pg-using-bluebird'
+import shared = require('fomoplayer_shared')
+const pg = shared.db.pg
 
-module.exports.updateIgnoresInUserTracks = (tx, userIds) =>
-  tx.queryRowsAsync(
+export const updateIgnoresInUserTracks = (tx: Pick<Connection, 'queryRowsAsync'>, userIds: number[]) =>
+  tx.queryRowsAsync<never>(
     // language=PostgreSQL
     sql`-- updateIgnoresInUserTracks
 WITH
@@ -48,15 +50,15 @@ WHERE
 `,
   )
 
-module.exports.insertUserPlaylistFollow = async (
-  userId,
-  storeName,
-  playlistId,
-  playlistTitle,
-  playlistType = undefined,
+export const insertUserPlaylistFollow = async (
+  userId: number,
+  storeName: string,
+  playlistId: string,
+  playlistTitle: string,
+  playlistType: string | undefined = undefined,
 ) => {
   return BPromise.using(pg.getTransaction(), async (tx) => {
-    const res = await tx.queryRowsAsync(
+    const res = await tx.queryRowsAsync<{ id: number }>(
       // language=PostgreSQL
       sql`-- insertUserPlaylistFollow SELECT playlist_id
       SELECT playlist_id AS id
@@ -71,11 +73,11 @@ module.exports.insertUserPlaylistFollow = async (
       `,
     )
 
-    let id
+    let id: number
     if (res.length === 1) {
       id = res[0].id
     } else {
-      const r = await tx.queryRowsAsync(
+      const r = await tx.queryRowsAsync<{ id: number }>(
         // language=PostgreSQL
         sql`-- insertUserPlaylistFollow INSERT INTO playlist
         INSERT INTO playlist
@@ -106,7 +108,7 @@ VALUES
 ON CONFLICT DO NOTHING`,
     )
 
-    const [{ followId }] = await tx.queryRowsAsync(
+    const [{ followId }] = await tx.queryRowsAsync<{ followId: number }>(
       // language=PostgreSQL
       sql`-- SELECT user__playlist_watch_id
 SELECT
