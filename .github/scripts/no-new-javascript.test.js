@@ -12,14 +12,10 @@ const root = path.resolve(__dirname, '../..')
 const ALLOWED = [
   // Database migrations are loaded by db-migrate, which does not run TypeScript.
   'packages/back/migrations/',
-  // Tool configuration and lint rules, loaded by ESLint, Babel, webpack and Create React App.
-  'packages/back/eslint.config.js',
-  'packages/back/eslint-rules/',
+  // Tool configuration, loaded by Babel and Create React App.
   'packages/front/babel.config.js',
   'packages/front/babel-plugin-macros.config.js',
   'packages/front/src/setupProxy.js',
-  'packages/browser-extension/webpack.config.js',
-  'packages/browser-extension/utils/',
   // Build scripts run with plain node.
   'packages/front/scripts/upload-sourcemaps.js',
   // The Safari app wrapper's page script, copied into the Xcode project as is.

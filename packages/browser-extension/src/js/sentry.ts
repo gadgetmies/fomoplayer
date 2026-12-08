@@ -4,7 +4,7 @@
 // errors during each context's bootstrap are captured.
 //
 // DSN and release come from build-time env vars (webpack EnvironmentPlugin
-// in webpack.config.js), per the no-hardcoded-URLs policy. EnvironmentPlugin
+// in webpack.config.ts), per the no-hardcoded-URLs policy. EnvironmentPlugin
 // substitutes process.env.X with the build-time string, defaulting to '' when
 // unset, so the bundle ships with the SDK disabled if no DSN is provided.
 

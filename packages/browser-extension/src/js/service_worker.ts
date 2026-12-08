@@ -38,7 +38,7 @@ import type { Runtime } from 'webextension-polyfill'
 import './audio-player'
 
 if (typeof DEFAULT_APP_URL !== 'string' || DEFAULT_APP_URL.length === 0) {
-  throw new Error('DEFAULT_APP_URL is not configured at build time. Check webpack DefinePlugin / utils/config.js.')
+  throw new Error('DEFAULT_APP_URL is not configured at build time. Check webpack DefinePlugin / utils/config.ts.')
 }
 
 const BEATPORT_STORE_URL = 'https://www.beatport.com'

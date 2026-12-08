@@ -11,13 +11,13 @@
 // Operator still reloads the extension manually from the browser's
 // extensions page after each rebuild — there is no auto-reload here.
 
-const path = require('path')
-const { spawnSync } = require('child_process')
-const webpack = require('webpack')
+import path = require('path')
+import { spawnSync } from 'child_process'
+import webpack = require('webpack')
 
 const SUPPORTED = ['chrome', 'firefox']
 
-const parseBrowsers = (raw) => {
+const parseBrowsers = (raw: string | undefined) => {
   const value = (raw || '').trim()
   if (value.length === 0) return ['chrome']
   return value
@@ -46,12 +46,12 @@ if (unsupported.length > 0) {
 
 process.env.NODE_ENV = process.env.NODE_ENV || 'development'
 
-const configPath = require.resolve('../webpack.config.js')
+const configPath = require.resolve('../webpack.config')
 
 const configs = browsers.map((browser) => {
   process.env.BROWSER = browser
   delete require.cache[configPath]
-  const cfg = require('../webpack.config.js')
+  const cfg: webpack.Configuration & { chromeExtensionBoilerplate?: unknown } = require('../webpack.config')
   delete cfg.chromeExtensionBoilerplate
   cfg.name = browser
   return cfg
@@ -59,16 +59,16 @@ const configs = browsers.map((browser) => {
 
 const compiler = webpack(configs)
 
-const prefixLines = (text, prefix) =>
+const prefixLines = (text: string, prefix: string) =>
   text
     .split('\n')
     .map((line) => (line.length > 0 ? `${prefix}${line}` : line))
     .join('\n')
 
-const verifierPath = path.join(__dirname, 'verify-font-assets.js')
+const verifierPath = path.join(__dirname, 'verify-font-assets.ts')
 
-const verifyFonts = (browser) => {
-  const result = spawnSync(process.execPath, [verifierPath, '--browser', browser], { encoding: 'utf8' })
+const verifyFonts = (browser: string) => {
+  const result = spawnSync(process.execPath, ['--import', 'tsx', verifierPath, '--browser', browser], { encoding: 'utf8' })
   const out = (result.stdout || '') + (result.stderr || '')
   if (out) process.stdout.write(prefixLines(out.trimEnd(), `[${browser}] `) + '\n')
   if (result.status !== 0) {
@@ -76,7 +76,7 @@ const verifyFonts = (browser) => {
   }
 }
 
-const printStats = (stats) => {
+const printStats = (stats: webpack.MultiStats) => {
   const children = stats.stats || [stats]
   for (const child of children) {
     const name = child.compilation?.name || 'unknown'
@@ -97,15 +97,17 @@ console.log(`Watching: ${browsers.join(', ')} (NODE_ENV=${process.env.NODE_ENV})
 const watching = compiler.watch({}, (err, stats) => {
   if (err) {
     console.error(err.stack || err)
-    if (err.details) console.error(err.details)
+    const { details } = err as Error & { details?: unknown }
+    if (details) console.error(details)
     return
   }
-  printStats(stats)
+  // webpack passes stats whenever err is empty; this narrows the type
+  if (stats) printStats(stats)
 })
 
 const shutdown = () => {
   console.log('\nClosing watcher…')
-  watching.close((closeErr) => {
+  watching?.close((closeErr) => {
     if (closeErr) {
       console.error(closeErr.stack || closeErr)
       process.exit(1)

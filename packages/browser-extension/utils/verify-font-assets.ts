@@ -1,22 +1,22 @@
-const fs = require('fs')
-const path = require('path')
+import fs = require('fs')
+import path = require('path')
 
 const SUPPORTED_BROWSERS = ['chrome', 'firefox', 'safari']
 
-const MAGIC = {
+const MAGIC: Record<string, Buffer> = {
   '.woff2': Buffer.from('wOF2', 'ascii'),
   '.woff': Buffer.from('wOFF', 'ascii'),
 }
 
-const parseArgs = (argv) => {
-  const args = {}
+const parseArgs = (argv: string[]) => {
+  const args: { browser?: string } = {}
   for (let i = 2; i < argv.length; i++) {
     if (argv[i] === '--browser') args.browser = argv[++i]
   }
   return args
 }
 
-const checkFile = (filePath) => {
+const checkFile = (filePath: string) => {
   const ext = path.extname(filePath).toLowerCase()
   const expected = MAGIC[ext]
   if (!expected) return null
@@ -33,7 +33,7 @@ const checkFile = (filePath) => {
 const main = () => {
   const { browser } = parseArgs(process.argv)
   if (!browser || !SUPPORTED_BROWSERS.includes(browser)) {
-    console.error(`usage: node verify-font-assets.js --browser <${SUPPORTED_BROWSERS.join('|')}>`)
+    console.error(`usage: node --import tsx verify-font-assets.ts --browser <${SUPPORTED_BROWSERS.join('|')}>`)
     process.exit(2)
   }
   const buildDir = path.join(__dirname, '..', 'build', browser)

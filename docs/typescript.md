@@ -14,7 +14,7 @@ JavaScript file appears in `packages/` (`.github/scripts/no-new-javascript.test.
 | `cli` | `tsx` (`bin/fomoplayer.js` and `bin/mcp.js` register it) | `yarn workspace fomoplayer-cli typecheck` |
 | `shared` | whatever loads it (`tsx` in Node; see the exceptions below) | `yarn workspace fomoplayer_shared typecheck` |
 | `front` | `react-scripts` (the build fails on a type error) | `yarn workspace fomoplayer_front typecheck` |
-| `browser-extension` | Babel's TypeScript preset in webpack | `yarn workspace fomoplayer_browser_extension typecheck` |
+| `browser-extension` | Babel's TypeScript preset in webpack; the build scripts (`webpack.config.ts`, `utils/*.ts`) run through `node --import tsx` | `yarn workspace fomoplayer_browser_extension typecheck` (checks `src` and the build scripts) |
 
 `yarn typecheck` at the root checks every package, and CI runs it.
 
@@ -96,12 +96,18 @@ The list `.github/scripts/no-new-javascript.test.js` checks is the full one, eac
 with its reason. In short:
 
 - `packages/back/migrations/**`: `db-migrate` loads them as `.js`.
-- Tool configuration and build scripts: `eslint.config.js`, `eslint-rules/**`,
-  `webpack.config.js`, `packages/browser-extension/utils/**`,
-  `packages/front/src/setupProxy.js`, `.github/scripts/**`, `cli/bin/*.js`,
+- Tool configuration and build scripts: `packages/front/src/setupProxy.js`, `.github/scripts/**`, `cli/bin/*.js`,
   `packages/front/scripts/upload-sourcemaps.js`.
 - `packages/shared` files the web app's bundle imports (`theme.js`, `config.js`
   and the `config.*.js` files it loads): Create React App does not compile
   TypeScript outside `src`. They get `// @ts-check` and JSDoc types instead.
   The same goes for `resolveServiceURL.js` and `get-frontend-port.js`, which the
   front-end's dev server loads.
+
+## Lint
+
+`yarn lint` runs ESLint from the root with `eslint.config.ts` (ESLint loads the
+TypeScript config through `jiti`) and `eslint-rules/*.ts`. The config applies the
+migration `console.log` rule to the JavaScript migrations and a
+`eslint-config-react-app`-style rule set (typescript-eslint, react-hooks) to
+`packages/front/src/**/*.{ts,tsx}`.
