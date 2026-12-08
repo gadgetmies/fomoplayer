@@ -20,6 +20,15 @@ jobs:
       contains(github.event.pull_request.body, '```demo-preview')
     runs-on: ubuntu-latest
 
+    # One demo per PR at a time. Every run logs in as the same demo user on the PR's
+    # preview and seeds the same demo cart, so two runs at once (a push and a PR
+    # body edit seconds apart) change each other's data and both fail. A newer run
+    # cancels the one in progress: only the latest commit and body matter. Set on
+    # the job, not the workflow, so a run whose job is skipped cancels nothing.
+    concurrency:
+      group: pr-demo-preview-${{ github.event.pull_request.number }}
+      cancel-in-progress: true
+
     # Bind the job to the `preview-admin` GitHub Environment so the minted OIDC
     # token's `sub` becomes `repo:<owner>/<repo>:environment:preview-admin`. The
     # preview backend derives that exact sub from GITHUB_ACTIONS_OIDC_REPO and

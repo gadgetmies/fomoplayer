@@ -22,8 +22,6 @@ const ALLOWED = [
   'packages/browser-extension/utils/',
   // Build scripts run with plain node.
   'packages/front/scripts/upload-sourcemaps.js',
-  // A standalone Playwright spec that no test command runs.
-  'packages/front/demo/launch_message.spec.js',
   // The Safari app wrapper's page script, copied into the Xcode project as is.
   'packages/browser-extension/Fomo Player/',
   // npm bin entries: plain node shims that register tsx and load the TypeScript source.
