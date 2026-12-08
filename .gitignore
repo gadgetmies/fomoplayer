@@ -91,7 +91,7 @@ packages/integration-tests/tests_output/
 start-multi-store-player.sh
 
 # Front-end build output copied into the back-end by the packages/front build
-# (`react-scripts build && cp -r build/* ../back/public/`).
+# (`vite build && cp -r build/* ../back/public/`).
 # packages/back/public/auth/ is hand-written and stays tracked.
 packages/back/public/index.html
 packages/back/public/asset-manifest.json

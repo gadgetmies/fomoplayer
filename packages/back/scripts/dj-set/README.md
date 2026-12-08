@@ -12,13 +12,13 @@ set audio ──analyser/fingerprint_set.py──▶ set.fps.json
                                                │
 local fingerprints (read-only) ──one sequential scan per set──▶ mirror DB
                                                │
-                 tracklist.js: 30 s windows (10 s hop) × shared matcher
-                     → lib/stitch.js (candidates) → lib/refine.js (plays)
+                 tracklist.ts: 30 s windows (10 s hop) × shared matcher
+                     → lib/stitch.ts (candidates) → lib/refine.ts (plays)
                                                │
                                                ▼
-                      set.tracklist.json  ──evaluate.js──▶ recall / precision
+                      set.tracklist.json  ──evaluate.ts──▶ recall / precision
                                                ▲
-          truth-from-akin.js (track-feature-extractor render timeline)
+          truth-from-akin.ts (track-feature-extractor render timeline)
 ```
 
 ## Pieces
@@ -27,7 +27,7 @@ local fingerprints (read-only) ──one sequential scan per set──▶ mirror
   whose Python copy (`analyser/sample_matching.py`) matches user samples. Stage 1 picks
   previews by shared hashes, Stage 2 finds the (tempo, offset) with the most
   aligned pairs on a grid of tempo factors.
-- **Local mirror** (`lib/local-mirror.js`) — both stages only read preview
+- **Local mirror** (`lib/local-mirror.ts`) — both stages only read preview
   fingerprint rows whose hash occurs in the set, so those rows are copied
   into a mirror Postgres with the same table names and the shared matcher
   runs there with identical results. Index lookups on the fingerprint table are random
@@ -36,12 +36,12 @@ local fingerprints (read-only) ──one sequential scan per set──▶ mirror
   through `psql COPY` (~5 min for a 30 min set). Mirrored hashes are
   remembered across runs; `--refresh-mirror` forgets them and the cached window results (do this after
   more previews have been fingerprinted).
-- **Stitching** (`lib/stitch.js`) — every window keeps every candidate above
+- **Stitching** (`lib/stitch.ts`) — every window keeps every candidate above
   the peak floor, so overlapping tracks are both seen. Window detections are
   chained per preview by their *anchor* (where preview 0 s falls in the set,
   `−offset / tempo`), which every window of one play agrees on even while
   another track plays over it.
-- **Refinement** (`lib/refine.js`) — window scores overlap (each pair counts
+- **Refinement** (`lib/refine.ts`) — window scores overlap (each pair counts
   in up to three windows), so each candidate is re-scored over its whole span
   on a 0.1 % tempo grid, every set fingerprint counted once:
   - several offset clusters at one tempo count when they follow each other in
@@ -72,16 +72,16 @@ python3 fingerprint_set.py ~/sets/warmup.wav -o /tmp/warmup.fps.json
 #    (LOCAL_FINGERPRINT_DATABASE_URL, default port 55451); DATABASE_URL =
 #    production only for track names. Both sessions are forced read-only.
 cd packages/back
-DATABASE_URL="$PROD_DATABASE_URL" node scripts/dj-set/tracklist.js \
+DATABASE_URL="$PROD_DATABASE_URL" node --import tsx scripts/dj-set/tracklist.ts \
   --fingerprints=/tmp/warmup.fps.json --output=/tmp/warmup.tracklist.json
 
 # 3. optional: ground truth from a track-feature-extractor render, and a score
-DATABASE_URL="$PROD_DATABASE_URL" node scripts/dj-set/truth-from-akin.js \
+DATABASE_URL="$PROD_DATABASE_URL" node --import tsx scripts/dj-set/truth-from-akin.ts \
   --catalog=/Volumes/DJ/AKIN/tracks.akincatalog --render-id=564 --output=/tmp/s30.truth.json
-node scripts/dj-set/evaluate.js --tracklist=/tmp/warmup.tracklist.json --truth=/tmp/s30.truth.json
+node --import tsx scripts/dj-set/evaluate.ts --tracklist=/tmp/warmup.tracklist.json --truth=/tmp/s30.truth.json
 ```
 
-`tracklist.js --help`-style options are documented at the top of the file;
+`tracklist.ts --help`-style options are documented at the top of the file;
 window results are cached (`~/.cache/fomoplayer-dj-set`), so re-running with
 other stitching/refinement options takes seconds.
 
@@ -100,7 +100,7 @@ against their published tracklists:
 - Layers (a borrowed track or its stems over another track, `set_layer` in
   the catalog) are recognisable only where the part that plays is inside the
   preview and, for a stem layer, loud enough to survive the track under it.
-  `truth-from-akin.js` reconstructs every play from the catalog the way the
+  `truth-from-akin.ts` reconstructs every play from the catalog the way the
   render made it — the layer's source cue pinned to the backbone cue, its
   authored volume lanes, the transition regions and beat jumps
   (`set_beat_jump`) — so the evaluation knows which part of each track
