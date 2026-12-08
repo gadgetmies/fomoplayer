@@ -9,29 +9,30 @@
 // library file path to its resource id.
 //
 // This module stands in for the production database: it fills the same local
-// mirror tables `lib/local-mirror.js` fills from production (only the rows
+// mirror tables `lib/local-mirror.ts` fills from production (only the rows
 // whose hash occurs in the set, so the shared matcher runs unchanged) and names
 // tracks from the manifest. The resource id serves as track id, store track id
 // and preview id alike, and the whole track is its one "preview" (position 0 =
 // the file's start), so a truth file built from the same manifest lines up.
 
-const { execFileSync } = require('child_process')
-const fs = require('fs')
-const path = require('path')
-const sql = require('sql-template-strings')
+import { execFileSync } from 'child_process'
+import fs = require('fs')
+import path = require('path')
+import sql from 'sql-template-strings'
+import type { Pgrm } from 'pg-using-bluebird'
 
 const BLOCK_SECONDS = 128 / 16000
 
-const chunks = (items, size) => {
-  const out = []
+const chunks = <T>(items: T[], size: number) => {
+  const out: T[][] = []
   for (let i = 0; i < items.length; i += size) out.push(items.slice(i, i + size))
   return out
 }
 
-const panakoDir = (storeDir) => path.join(storeDir, 'panako_db')
+const panakoDir = (storeDir: string) => path.join(storeDir, 'panako_db')
 
 // Every fingerprinted track: [{ resourceId, durationSeconds, fingerprintCount }].
-module.exports.libraryTracks = (storeDir) =>
+export const libraryTracks = (storeDir: string) =>
   fs
     .readdirSync(panakoDir(storeDir))
     .filter((name) => name.endsWith('_meta_data.txt'))
@@ -41,7 +42,7 @@ module.exports.libraryTracks = (storeDir) =>
     })
 
 // Manifest rows for the given resource ids (or all): Map resourceId -> { path, fingerprintCount }.
-module.exports.manifest = (storeDir, resourceIds) => {
+export const manifest = (storeDir: string, resourceIds?: (string | number)[]) => {
   const where =
     resourceIds === undefined
       ? 'library_file_panako_resource_id IS NOT NULL'
@@ -58,15 +59,20 @@ module.exports.manifest = (storeDir, resourceIds) => {
     { encoding: 'utf8', maxBuffer: 1 << 28 },
   )
   const rows = out.trim() ? JSON.parse(out) : []
-  return new Map(rows.map((r) => [String(r.id), { path: r.path, fingerprintCount: r.count }]))
+  return new Map<string, { path: string; fingerprintCount: number }>(
+    rows.map((r: { id: string | number; path: string; count: number }) => [
+      String(r.id),
+      { path: r.path, fingerprintCount: r.count },
+    ]),
+  )
 }
 
-// Track names like tracklist.js shows them, from the library file name.
-module.exports.libraryTrackNames = (storeDir, trackIds) => {
+// Track names like tracklist.ts shows them, from the library file name.
+export const libraryTrackNames = (storeDir: string, trackIds: (string | number)[]) => {
   if (trackIds.length === 0) return new Map()
-  const rows = module.exports.manifest(storeDir, trackIds)
+  const rows = manifest(storeDir, trackIds)
   return new Map(
-    trackIds.map((id) => {
+    trackIds.map((id): [number, string] => {
       const row = rows.get(String(id))
       return [Number(id), row ? path.basename(row.path, path.extname(row.path)) : `resource ${id}`]
     }),
@@ -74,8 +80,8 @@ module.exports.libraryTrackNames = (storeDir, trackIds) => {
 }
 
 // Reads one .tdb file and keeps the lines whose hash is wanted.
-const scanTdb = (file, wanted) => {
-  const rows = []
+const scanTdb = (file: string, wanted: Set<string>) => {
+  const rows: [string, string, number][] = []
   const text = fs.readFileSync(file, 'latin1')
   let from = 0
   while (from < text.length) {
@@ -97,9 +103,13 @@ const scanTdb = (file, wanted) => {
 // Copies every library fingerprint row whose hash occurs in `hashes` and is not
 // mirrored yet into the mirror, like `mirrorHashes` does from production.
 // Returns { requested, fetched, rows, files }.
-module.exports.mirrorFromLibrary = async ({ mirror, storeDir }, hashes, { onProgress = () => {} } = {}) => {
+export const mirrorFromLibrary = async (
+  { mirror, storeDir }: { mirror: Pgrm; storeDir: string },
+  hashes: (string | number)[],
+  { onProgress = () => {} }: { onProgress?: (progress: { done: number; total: number; rowCount: number }) => void } = {},
+) => {
   const wanted = [...new Set(hashes.map(String))]
-  const known = await mirror.queryRowsAsync(
+  const known = await mirror.queryRowsAsync<{ hash: string }>(
     sql`SELECT hash::TEXT AS hash FROM mirrored_hash WHERE hash = ANY(${wanted}::BIGINT[])`,
   )
   const knownSet = new Set(known.map((r) => r.hash))
@@ -113,8 +123,8 @@ module.exports.mirrorFromLibrary = async ({ mirror, storeDir }, hashes, { onProg
   const files = fs.readdirSync(panakoDir(storeDir)).filter((name) => name.endsWith('.tdb'))
   if (missing.length > 0) {
     const missingSet = new Set(missing)
-    const previews = new Set()
-    let pending = []
+    const previews = new Set<string>()
+    let pending: [string, string, number][] = []
     const flush = async () => {
       if (pending.length === 0) return
       await mirror.queryAsync(sql`
@@ -151,4 +161,4 @@ module.exports.mirrorFromLibrary = async ({ mirror, storeDir }, hashes, { onProg
   return { requested: wanted.length, fetched: missing.length, rows: rowCount, files: files.length }
 }
 
-module.exports.scanTdb = scanTdb
+export { scanTdb }

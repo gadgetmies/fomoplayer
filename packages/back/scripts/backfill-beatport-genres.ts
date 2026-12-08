@@ -27,18 +27,28 @@
 // Needs the backend env (DATABASE_URL, STATEMENT_TIMEOUT, BEATPORT_USERNAME,
 // BEATPORT_PASSWORD), e.g. `npx dotenv -e .env.development -- node scripts/...`.
 
-const BPromise = require('bluebird')
-const sql = require('sql-template-strings')
-const pg = require('fomoplayer_shared').db.pg
-const { storeUrl: STORE_URL } = require('../routes/stores/beatport/logic')
-const { beatportTrackTransform } = require('fomoplayer_browser_extension/src/js/transforms/beatport')
-const { addGenresToTrack, refreshTrackDetails } = require('../routes/shared/db/store')
-const { fetchTracks } = require('./lib/beatport-v4-fetch')
+import BPromise = require('bluebird')
+import sql from 'sql-template-strings'
+import shared = require('fomoplayer_shared')
+const pg = shared.db.pg
+import { storeUrl as STORE_URL } from '../routes/stores/beatport/logic'
+import { beatportTrackTransform } from 'fomoplayer_browser_extension/src/js/transforms/beatport'
+import { addGenresToTrack, refreshTrackDetails } from '../routes/shared/db/store'
+import { fetchTracks } from './lib/beatport-v4-fetch'
 
 // Keyset pagination on track_id so the walk is stable whether or not rows
 // drop out of the candidate set as they are fixed.
-const queryCandidates = ({ includeExisting, trackIds }, afterTrackId, count) =>
-  pg.queryRowsAsync(sql`-- backfillBeatportGenres candidates
+interface Candidate {
+  trackId: number
+  storeTrackId: string
+}
+
+const queryCandidates = (
+  { includeExisting, trackIds }: { includeExisting: boolean; trackIds?: number[] },
+  afterTrackId: number,
+  count: number,
+) =>
+  pg.queryRowsAsync<Candidate>(sql`-- backfillBeatportGenres candidates
 SELECT DISTINCT ON (st.track_id) st.track_id AS "trackId"
                                , st.store__track_store_id AS "storeTrackId"
 FROM
@@ -53,14 +63,14 @@ LIMIT ${count}
 `)
 
 const queryStoreId = async () => {
-  const [{ storeId }] = await pg.queryRowsAsync(
+  const [{ storeId }] = await pg.queryRowsAsync<{ storeId: number }>(
     sql`SELECT store_id AS "storeId" FROM store WHERE store_url = ${STORE_URL}`,
   )
   return storeId
 }
 
 const queryGenreCountsTotal = () =>
-  pg.queryRowsAsync(sql`-- backfillBeatportGenres summary
+  pg.queryRowsAsync<{ beatportTracks: number; withoutGenre: number }>(sql`-- backfillBeatportGenres summary
 SELECT COUNT(DISTINCT st.track_id)                                      AS "beatportTracks"
      , COUNT(DISTINCT st.track_id) FILTER (WHERE tg.track_id IS NULL)   AS "withoutGenre"
 FROM
@@ -70,10 +80,10 @@ FROM
 WHERE s.store_url = ${STORE_URL}
 `)
 
-const writeGenres = (storeId, trackId, genres) =>
+const writeGenres = (storeId: number, trackId: number, genres: { name: string }[]) =>
   BPromise.using(pg.getTransaction(), async (tx) => {
     const artistIds = (
-      await tx.queryRowsAsync(
+      await tx.queryRowsAsync<{ artistId: number }>(
         sql`SELECT DISTINCT artist_id AS "artistId" FROM track__artist WHERE track_id = ${trackId}`,
       )
     ).map(({ artistId }) => artistId)
@@ -81,7 +91,7 @@ const writeGenres = (storeId, trackId, genres) =>
     await refreshTrackDetails(tx, [trackId])
   })
 
-const backfillBeatportGenres = (module.exports.backfillBeatportGenres = async ({
+export const backfillBeatportGenres = async ({
   apply = false,
   includeExisting = false,
   limit = Infinity,
@@ -89,6 +99,14 @@ const backfillBeatportGenres = (module.exports.backfillBeatportGenres = async ({
   trackIds,
   concurrency = 1,
   log = console.log,
+}: {
+  apply?: boolean
+  includeExisting?: boolean
+  limit?: number
+  batchSize?: number
+  trackIds?: number[]
+  concurrency?: number
+  log?: (message: string) => void
 } = {}) => {
   log(
     `Beatport genre backfill (${apply ? 'APPLY' : 'DRY-RUN'}${includeExisting ? ', including tracks with genres' : ''})`,
@@ -98,7 +116,7 @@ const backfillBeatportGenres = (module.exports.backfillBeatportGenres = async ({
 
   const storeId = await queryStoreId()
   const stats = { candidates: 0, notFound: 0, noUpstreamGenre: 0, updated: 0, failed: 0 }
-  const genreCounts = new Map()
+  const genreCounts = new Map<string, number>()
   let afterTrackId = 0
   const fetchState = { batchingWorks: true }
 
@@ -119,7 +137,7 @@ const backfillBeatportGenres = (module.exports.backfillBeatportGenres = async ({
       log,
     )
 
-    const toWrite = []
+    const toWrite: { trackId: number; storeTrackId: string; genres: { name: string }[] }[] = []
     for (const { trackId, storeTrackId } of candidates) {
       const raw = fetched.get(storeTrackId)
       if (!raw) {
@@ -134,7 +152,7 @@ const backfillBeatportGenres = (module.exports.backfillBeatportGenres = async ({
       for (const { name } of genres) genreCounts.set(name, (genreCounts.get(name) ?? 0) + 1)
 
       if (!apply) {
-        if (stats.updated < 20) log(`  track#${trackId} (bp ${storeTrackId}): ${genres.map((g) => g.name).join(', ')}`)
+        if (stats.updated < 20) log(`  track#${trackId} (bp ${storeTrackId}): ${genres.map((g: { name: string }) => g.name).join(', ')}`)
         stats.updated++
         continue
       }
@@ -150,12 +168,12 @@ const backfillBeatportGenres = (module.exports.backfillBeatportGenres = async ({
           stats.updated++
         } catch (e) {
           stats.failed++
-          log(`  track#${trackId} (bp ${storeTrackId}) failed: ${e.message}`)
+          log(`  track#${trackId} (bp ${storeTrackId}) failed: ${(e as Error).message}`)
         }
       },
       { concurrency },
     )
-    const seconds = (ms) => (ms / 1000).toFixed(1)
+    const seconds = (ms: number) => (ms / 1000).toFixed(1)
     log(
       `Processed ${stats.candidates} candidates (last track_id ${afterTrackId}; ` +
         `fetch ${seconds(writeStart - fetchStart)}s, ${toWrite.length} writes ${seconds(Date.now() - writeStart)}s)`,
@@ -176,12 +194,12 @@ const backfillBeatportGenres = (module.exports.backfillBeatportGenres = async ({
     log('\nDry run: pass --apply to write the genres.')
   }
   return stats
-})
+}
 
 if (require.main === module) {
   const args = process.argv.slice(2)
-  const hasFlag = (name) => args.includes(`--${name}`)
-  const flagValue = (name) => {
+  const hasFlag = (name: string) => args.includes(`--${name}`)
+  const flagValue = (name: string) => {
     const prefix = `--${name}=`
     const found = args.find((a) => a.startsWith(prefix))
     return found ? found.slice(prefix.length) : undefined
@@ -190,7 +208,7 @@ if (require.main === module) {
   backfillBeatportGenres({
     apply: hasFlag('apply'),
     includeExisting: hasFlag('include-existing'),
-    limit: flagValue('limit') ? parseInt(flagValue('limit'), 10) : Infinity,
+    limit: flagValue('limit') ? parseInt(flagValue('limit') as string, 10) : Infinity,
     batchSize: Math.min(parseInt(flagValue('batch-size') ?? '50', 10), 100),
     trackIds: flagValue('track-ids')
       ?.split(',')

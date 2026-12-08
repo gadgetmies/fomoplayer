@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 
-const { spawn } = require('child_process')
-const path = require('path')
+import { spawn } from 'child_process'
+import path = require('path')
 
 const MAX_ATTEMPTS = parseInt(process.env.DB_MIGRATE_MAX_ATTEMPTS || '5', 10)
 const INITIAL_BACKOFF_MS = parseInt(process.env.DB_MIGRATE_INITIAL_BACKOFF_MS || '2000', 10)
@@ -9,10 +9,10 @@ const MAX_BACKOFF_MS = parseInt(process.env.DB_MIGRATE_MAX_BACKOFF_MS || '15000'
 
 const STARTING_UP_PATTERN = /the database system is starting up/i
 
-const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms))
+const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms))
 
 const runMigrate = () =>
-  new Promise((resolve) => {
+  new Promise<{ code: number; output: string }>((resolve) => {
     const configPath = path.join(process.cwd(), 'database.json')
     const env = process.env.NODE_ENV === 'ci' ? 'ci' : 'prod'
     const child = spawn(
@@ -23,12 +23,12 @@ const runMigrate = () =>
 
     let stdoutBuf = ''
     let stderrBuf = ''
-    child.stdout.on('data', (chunk) => {
+    child.stdout.on('data', (chunk: Buffer) => {
       const s = chunk.toString()
       stdoutBuf += s
       process.stdout.write(s)
     })
-    child.stderr.on('data', (chunk) => {
+    child.stderr.on('data', (chunk: Buffer) => {
       const s = chunk.toString()
       stderrBuf += s
       process.stderr.write(s)

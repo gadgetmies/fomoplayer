@@ -24,23 +24,41 @@
 //   --limit=N            stop after N releases (default: all)
 //
 // Needs the backend env (DATABASE_URL, STATEMENT_TIMEOUT), e.g.
-// `npx dotenv -e .env.development -- node scripts/repair-bandcamp-artistless-tracks.js`.
+// `npx dotenv -e .env.development -- node --import tsx scripts/repair-bandcamp-artistless-tracks.ts`.
 // Applied tracks drop out of the candidate set, so a run stopped by a Bandcamp
 // rate limit continues where it left off when run again.
 
-const sql = require('sql-template-strings')
-const pg = require('fomoplayer_shared').db.pg
-const { bandcampReleasesTransform } = require('fomoplayer_browser_extension/src/js/transforms/bandcamp')
-const { getReleaseAsync } = require('../routes/stores/bandcamp/bandcamp-api')
-const { storeUrl: STORE_URL } = require('../routes/stores/bandcamp/logic')
-const { reattributeTracksArtists } = require('../routes/stores/bandcamp/db')
+import sql from 'sql-template-strings'
+import shared = require('fomoplayer_shared')
+const pg = shared.db.pg
+import { bandcampReleasesTransform } from 'fomoplayer_browser_extension/src/js/transforms/bandcamp'
+import { getReleaseAsync } from '../routes/stores/bandcamp/bandcamp-api'
+import { storeUrl as STORE_URL } from '../routes/stores/bandcamp/logic'
+import { reattributeTracksArtists } from '../routes/stores/bandcamp/db'
 
 const RELEASE_URL_PATTERN = '^https://[a-z0-9-]+\\.bandcamp\\.com/'
 
 // One row per artist-less Bandcamp track: its Bandcamp release URL, the labels
 // it is credited to, and the label stored for the release's subdomain, if any.
-const queryArtistlessTracks = (trackIds) =>
-  pg.queryRowsAsync(sql`-- repairBandcampArtistlessTracks candidates
+interface ArtistlessTrack {
+  trackId: number
+  storeTrackId: string
+  title: string
+  releaseUrl: string | null
+  labelNames: string[]
+}
+
+// A Bandcamp release page as the scraper returns it (third-party data).
+type BandcampRelease = any
+
+interface ParsedTrack {
+  id: unknown
+  artists: { name: string; role: string }[]
+  [field: string]: unknown
+}
+
+const queryArtistlessTracks = (trackIds?: number[]) =>
+  pg.queryRowsAsync<ArtistlessTrack>(sql`-- repairBandcampArtistlessTracks candidates
 SELECT st.track_id                                       AS "trackId"
      , st.store__track_store_id                          AS "storeTrackId"
      , t.track_title                                     AS title
@@ -62,9 +80,9 @@ WHERE s.store_url = ${STORE_URL}
   AND (${trackIds ?? null}::INT[] IS NULL OR st.track_id = ANY (${trackIds ?? null}::INT[]))
 ORDER BY st.track_id`)
 
-const querySubdomainLabelName = async (releaseUrl) => {
+const querySubdomainLabelName = async (releaseUrl: string) => {
   const origin = new URL(releaseUrl).origin
-  const [row] = await pg.queryRowsAsync(sql`-- repairBandcampArtistlessTracks subdomain label
+  const [row] = await pg.queryRowsAsync<{ name: string }>(sql`-- repairBandcampArtistlessTracks subdomain label
 SELECT l.label_name AS name
 FROM
   store__label sl
@@ -77,9 +95,9 @@ LIMIT 1`)
   return row?.name ?? null
 }
 
-const querySubdomainArtistName = async (releaseUrl) => {
+const querySubdomainArtistName = async (releaseUrl: string) => {
   const origin = new URL(releaseUrl).origin
-  const [row] = await pg.queryRowsAsync(sql`-- repairBandcampArtistlessTracks subdomain artist
+  const [row] = await pg.queryRowsAsync<{ name: string }>(sql`-- repairBandcampArtistlessTracks subdomain artist
 SELECT a.artist_name AS name
 FROM
   store__artist sa
@@ -92,31 +110,37 @@ LIMIT 1`)
   return row?.name ?? null
 }
 
-const sameName = (a) => (b) => (a || '').trim().toLocaleLowerCase() === (b || '').trim().toLocaleLowerCase()
+const sameName = (a: string | null | undefined) => (b: string | null | undefined) => (a || '').trim().toLocaleLowerCase() === (b || '').trim().toLocaleLowerCase()
 const VARIOUS = ['various artists', 'various', 'v/a', 'va']
 
 // The parse has no real artist when every author is a label the track is
 // credited to, the release's label or "Various Artists".
-const onlyLabelAuthors = (parsed, labelNames) =>
+const onlyLabelAuthors = (parsed: ParsedTrack, labelNames: string[]) =>
   parsed.artists
     .filter(({ role }) => role === 'author')
     .every(({ name }) => labelNames.some(sameName(name)) || VARIOUS.includes((name || '').trim().toLocaleLowerCase()))
 
-const groupByRelease = (tracks) =>
-  tracks.reduce((groups, track) => {
+const groupByRelease = (tracks: ArtistlessTrack[]) =>
+  tracks.reduce((groups: Record<string, ArtistlessTrack[]>, track) => {
     if (!track.releaseUrl) return groups
     ;(groups[track.releaseUrl] ??= []).push(track)
     return groups
   }, {})
 
-const describeArtists = (artists) => artists.map(({ name, role }) => `${name} (${role})`).join(', ')
+const describeArtists = (artists: { name: string; role: string }[]) => artists.map(({ name, role }) => `${name} (${role})`).join(', ')
 
-module.exports.repairBandcampArtistlessTracks = async ({
+export const repairBandcampArtistlessTracks = async ({
   apply = false,
   trackIds,
   limit,
-  getRelease = getReleaseAsync,
+  getRelease = getReleaseAsync as (releaseUrl: string) => Promise<BandcampRelease>,
   log = console.log,
+}: {
+  apply?: boolean
+  trackIds?: number[]
+  limit?: number
+  getRelease?: (releaseUrl: string) => Promise<BandcampRelease>
+  log?: (message: string) => void
 } = {}) => {
   const candidates = await queryArtistlessTracks(trackIds)
   const releases = Object.entries(groupByRelease(candidates)).slice(0, limit ?? undefined)
@@ -125,18 +149,19 @@ module.exports.repairBandcampArtistlessTracks = async ({
     withoutRelease: candidates.filter(({ releaseUrl }) => !releaseUrl).map(({ trackId }) => trackId),
     releases: releases.length,
     repaired: 0,
-    labelOnly: [],
-    missingFromRelease: [],
-    failedReleases: [],
+    labelOnly: [] as { trackId: number; title: string; artists: string }[],
+    missingFromRelease: [] as { trackId: number; title: string; releaseUrl: string }[],
+    failedReleases: [] as { releaseUrl: string; error: unknown; trackIds: number[] }[],
     rateLimited: false,
   }
 
   for (const [releaseUrl, tracks] of releases) {
     const subdomainLabel = await querySubdomainLabelName(releaseUrl)
-    let release
+    let release: BandcampRelease
     try {
       release = await getRelease(releaseUrl)
-    } catch (e) {
+    } catch (err) {
+      const e = err as { isRateLimit?: boolean; statusCode?: number; message: string }
       if (e.isRateLimit) {
         summary.rateLimited = true
         log(`Rate limited by Bandcamp at ${releaseUrl}; run again later to continue`)
@@ -157,17 +182,16 @@ module.exports.repairBandcampArtistlessTracks = async ({
     const pageType = isOwnArtistPage ? 'artist' : subdomainLabel ? 'label' : release.pageType
     const pageName = isOwnArtistPage ? subdomainArtist : (subdomainLabel ?? release.pageName)
     const parsedById = new Map(
-      bandcampReleasesTransform([{ ...release, pageType, pageName }]).map((parsed) => [String(parsed.id), parsed]),
+      bandcampReleasesTransform([{ ...release, pageType, pageName }]).map((parsed: ParsedTrack) => [String(parsed.id), parsed]),
     )
     // Without a stored artist for the subdomain, a credit naming only the page
     // is as likely to be a label (e.g. "Othercide Records") as the artist.
     const pageNameIsUnknown = pageType === 'label' || !subdomainArtist
-    const labelNames = (track) =>
-      [...track.labelNames, subdomainLabel, pageNameIsUnknown ? pageName : null]
-        .filter(Boolean)
+    const labelNames = (track: ArtistlessTrack) =>
+      ([...track.labelNames, subdomainLabel, pageNameIsUnknown ? pageName : null].filter(Boolean) as string[])
         .filter((name) => !(isOwnArtistPage && sameName(name)(subdomainArtist)))
 
-    const toCredit = []
+    const toCredit: ParsedTrack[] = []
     for (const track of tracks) {
       const parsed = parsedById.get(String(track.storeTrackId))
       if (!parsed) {
@@ -197,13 +221,12 @@ module.exports.repairBandcampArtistlessTracks = async ({
 
 if (require.main === module) {
   const args = process.argv.slice(2)
-  const flagValue = (name) => args.find((a) => a.startsWith(`--${name}=`))?.slice(name.length + 3)
+  const flagValue = (name: string) => args.find((a) => a.startsWith(`--${name}=`))?.slice(name.length + 3)
   const apply = args.includes('--apply')
   const trackIds = flagValue('track-ids')?.split(',').map(Number)
   const limit = flagValue('limit') ? Number(flagValue('limit')) : undefined
 
-  module.exports
-    .repairBandcampArtistlessTracks({ apply, trackIds, limit })
+  repairBandcampArtistlessTracks({ apply, trackIds, limit })
     .then((summary) => {
       console.log(JSON.stringify({ ...summary, apply }, null, 2))
       if (!apply) console.log('Dry run: nothing written. Re-run with --apply to credit the tracks.')

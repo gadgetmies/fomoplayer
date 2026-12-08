@@ -18,12 +18,12 @@
 //
 // Needs the backend env (DATABASE_URL, STATEMENT_TIMEOUT and the
 // AUDIO_SAMPLE_STORAGE_* variables), e.g.
-// `npx dotenv -e .env.development -- node scripts/backfill-sample-waveforms.js`.
+// `npx dotenv -e .env.development -- node --import tsx scripts/backfill-sample-waveforms.ts`.
 
-const { getMinioClient, getBucketName } = require('../routes/shared/minio')
-const { backfillSampleWaveforms } = require('../routes/users/sample-waveforms')
+import { getMinioClient, getBucketName } from '../routes/shared/minio'
+import { backfillSampleWaveforms } from '../routes/users/sample-waveforms'
 
-const parseArgs = (argv) => {
+const parseArgs = (argv: string[]) => {
   const args = { apply: false, limit: Infinity }
   for (const arg of argv) {
     if (arg === '--apply') args.apply = true
@@ -34,7 +34,17 @@ const parseArgs = (argv) => {
   return args
 }
 
-const logSample = ({ sample, status, durationMs, error }) => {
+const logSample = ({
+  sample,
+  status,
+  durationMs,
+  error,
+}: {
+  sample: { id: number; fileType: string; filename: string }
+  status: string
+  durationMs?: number
+  error: Error
+}) => {
   const name = `sample ${sample.id} (${sample.fileType}) ${sample.filename}`
   if (status === 'pending') console.log(`would render ${name}`)
   else if (status === 'stored') console.log(`rendered sample ${sample.id}: ${durationMs} ms`)
@@ -48,7 +58,8 @@ const main = async () => {
     bucketName: getBucketName(),
     apply,
     limit,
-    onSample: logSample,
+    // `backfillSampleWaveforms` (still JavaScript) infers its `onSample` parameter as `() => void`.
+    onSample: logSample as () => void,
   })
   console.log(
     apply

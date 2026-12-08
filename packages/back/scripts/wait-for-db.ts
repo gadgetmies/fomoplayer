@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 
-const { Client } = require('pg')
+import { Client } from 'pg'
 
 const connectionString = process.env.DATABASE_URL
 
@@ -18,7 +18,7 @@ const ATTEMPT_TIMEOUT_MS = parseInt(process.env.DB_WAIT_ATTEMPT_TIMEOUT_MS || '1
 const INITIAL_BACKOFF_MS = parseInt(process.env.DB_WAIT_INITIAL_BACKOFF_MS || '1000', 10)
 const MAX_BACKOFF_MS = parseInt(process.env.DB_WAIT_MAX_BACKOFF_MS || '8000', 10)
 
-const redactUrl = (url) => {
+const redactUrl = (url: string) => {
   try {
     const u = new URL(url)
     if (u.password) u.password = '***'
@@ -28,7 +28,7 @@ const redactUrl = (url) => {
   }
 }
 
-const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms))
+const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms))
 
 const tryConnect = async () => {
   const client = new Client({ connectionString, ssl, connectionTimeoutMillis: ATTEMPT_TIMEOUT_MS })
@@ -45,11 +45,11 @@ const tryConnect = async () => {
 }
 
 const main = async () => {
-  console.log(`wait-for-db: pinging ${redactUrl(connectionString)} (timeout ${TIMEOUT_MS}ms)`)
+  console.log(`wait-for-db: pinging ${redactUrl(connectionString as string)} (timeout ${TIMEOUT_MS}ms)`)
   const deadline = Date.now() + TIMEOUT_MS
   let attempt = 0
   let backoff = INITIAL_BACKOFF_MS
-  let lastError
+  let lastError: Error | undefined
 
   while (Date.now() < deadline) {
     attempt += 1
@@ -58,10 +58,11 @@ const main = async () => {
       console.log(`wait-for-db: database is ready after ${attempt} attempt(s)`)
       return
     } catch (err) {
-      lastError = err
+      const error = err as NodeJS.ErrnoException
+      lastError = error
       const remaining = deadline - Date.now()
       console.warn(
-        `wait-for-db: attempt ${attempt} failed (${err.code || ''} ${err.message}); ` +
+        `wait-for-db: attempt ${attempt} failed (${error.code || ''} ${error.message}); ` +
           `retrying in ${backoff}ms (${remaining}ms remaining)`,
       )
       if (remaining <= backoff) break

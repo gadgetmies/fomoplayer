@@ -23,20 +23,41 @@
 //   --track-ids=1,2,3    only these (internal) track ids
 //
 // Needs the backend env (DATABASE_URL, STATEMENT_TIMEOUT), e.g.
-// `npx dotenv -e .env.development -- node scripts/repair-previewless-tracks.js`.
+// `npx dotenv -e .env.development -- node --import tsx scripts/repair-previewless-tracks.ts`.
 
-const BPromise = require('bluebird')
-const sql = require('sql-template-strings')
-const pg = require('fomoplayer_shared').db.pg
-const { getReleaseAsync } = require('../routes/stores/bandcamp/bandcamp-api')
-const { storeUrl: BANDCAMP_STORE_URL } = require('../routes/stores/bandcamp/logic')
-const { refreshTrackDetails } = require('../routes/shared/db/store')
-const { insertSource } = require('../jobs/watches/shared/db')
+import BPromise = require('bluebird')
+import sql from 'sql-template-strings'
+import shared = require('fomoplayer_shared')
+const pg = shared.db.pg
+import { getReleaseAsync } from '../routes/stores/bandcamp/bandcamp-api'
+import { storeUrl as BANDCAMP_STORE_URL } from '../routes/stores/bandcamp/logic'
+import { refreshTrackDetails } from '../routes/shared/db/store'
+import { insertSource } from '../jobs/watches/shared/db'
 
 const RELEASE_URL_PATTERN = '^https://[a-z0-9-]+\\.bandcamp\\.com/'
 
-const queryPreviewlessTracks = (trackIds) =>
-  pg.queryRowsAsync(sql`-- repairPreviewlessTracks candidates
+interface StoreTrackRef {
+  storeTrackDbId: number
+  storeTrackId: string
+  store: string
+  releaseUrl: string | null
+}
+
+interface PreviewlessTrack {
+  trackId: number
+  title: string
+  durationMs: number | null
+  inCart: boolean
+  storeTracks: StoreTrackRef[]
+}
+
+// A Bandcamp release page as the scraper returns it (third-party data, only `trackinfo` is read here).
+type BandcampRelease = any
+
+type GetRelease = (releaseUrl: string) => Promise<BandcampRelease>
+
+const queryPreviewlessTracks = (trackIds?: number[]) =>
+  pg.queryRowsAsync<PreviewlessTrack>(sql`-- repairPreviewlessTracks candidates
 SELECT t.track_id                                                           AS "trackId"
      , t.track_title                                                        AS title
      , t.track_duration_ms                                                  AS "durationMs"
@@ -65,12 +86,16 @@ ORDER BY t.track_id`)
 
 // The stream of a Bandcamp track, as playback finds it: null when the release
 // no longer streams it, undefined when the release could not be checked.
-const findBandcampStream = async (releaseCache, getRelease, { releaseUrl, storeTrackId }) => {
+const findBandcampStream = async (
+  releaseCache: Map<string, Promise<BandcampRelease | undefined>>,
+  getRelease: GetRelease,
+  { releaseUrl, storeTrackId }: StoreTrackRef,
+) => {
   if (!releaseUrl) return null
   if (!releaseCache.has(releaseUrl)) {
     releaseCache.set(
       releaseUrl,
-      getRelease(releaseUrl).catch((e) => {
+      getRelease(releaseUrl).catch((e: { isRateLimit?: boolean; statusCode?: number }) => {
         if (e.isRateLimit) throw e
         return e.statusCode === 404 ? { trackinfo: [] } : undefined
       }),
@@ -78,26 +103,26 @@ const findBandcampStream = async (releaseCache, getRelease, { releaseUrl, storeT
   }
   const release = await releaseCache.get(releaseUrl)
   if (!release) return undefined
-  const track = release.trackinfo?.find(({ track_id, id }) => String(track_id ?? id) === String(storeTrackId))
+  const track = release.trackinfo?.find(({ track_id, id }: { track_id?: number; id?: number }) => String(track_id ?? id) === String(storeTrackId))
   return track?.file?.['mp3-128'] ? { durationMs: Math.round(track.duration * 1000) } : null
 }
 
-module.exports.repairPreviewlessTracks = async ({
+export const repairPreviewlessTracks = async ({
   apply = false,
   trackIds,
-  getRelease = getReleaseAsync,
+  getRelease = getReleaseAsync as GetRelease,
   log = console.log,
-} = {}) => {
+}: { apply?: boolean; trackIds?: number[]; getRelease?: GetRelease; log?: (message: string) => void } = {}) => {
   const tracks = await queryPreviewlessTracks(trackIds)
-  const releaseCache = new Map()
-  const toRestore = []
-  const toDelete = []
-  const keptInCart = []
-  const unknown = []
+  const releaseCache = new Map<string, Promise<BandcampRelease | undefined>>()
+  const toRestore: (StoreTrackRef & { trackId: number; durationMs: number })[] = []
+  const toDelete: { trackId: number; title: string; stores: number }[] = []
+  const keptInCart: number[] = []
+  const unknown: number[] = []
   let rateLimited = false
 
   for (const track of tracks) {
-    let restorable = null
+    let restorable: (StoreTrackRef & { durationMs: number }) | null = null
     let checkFailed = false
     for (const storeTrack of track.storeTracks) {
       if (storeTrack.store !== BANDCAMP_STORE_URL) {
@@ -105,7 +130,7 @@ module.exports.repairPreviewlessTracks = async ({
         checkFailed = true
         continue
       }
-      let stream
+      let stream: { durationMs: number } | null | undefined
       try {
         stream = await findBandcampStream(releaseCache, getRelease, storeTrack)
       } catch (e) {
@@ -176,12 +201,11 @@ WHERE track_id = ANY (${toDelete.map(({ trackId }) => trackId)}::INT[])
 
 if (require.main === module) {
   const args = process.argv.slice(2)
-  const flagValue = (name) => args.find((a) => a.startsWith(`--${name}=`))?.slice(name.length + 3)
+  const flagValue = (name: string) => args.find((a) => a.startsWith(`--${name}=`))?.slice(name.length + 3)
   const apply = args.includes('--apply')
   const trackIds = flagValue('track-ids')?.split(',').map(Number)
 
-  module.exports
-    .repairPreviewlessTracks({ apply, trackIds })
+  repairPreviewlessTracks({ apply, trackIds })
     .then((summary) => {
       console.log(JSON.stringify(summary, null, 2))
       if (!apply) console.log('Dry run: nothing written. Re-run with --apply to restore and delete.')

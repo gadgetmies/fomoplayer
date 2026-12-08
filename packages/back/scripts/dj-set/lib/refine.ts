@@ -15,7 +15,9 @@
 // compilation version, an edit) and become that play's alternates; two
 // tracks overlapping in a transition share almost no aligned fingerprints.
 
-const sql = require('sql-template-strings')
+import sql from 'sql-template-strings'
+import type { Pgrm } from 'pg-using-bluebird'
+import type { MatchPlay } from './types'
 
 const DEFAULTS = {
   marginSeconds: 15, // span widened by this on both sides
@@ -35,19 +37,72 @@ const DEFAULTS = {
   maxPlacements: 4,
 }
 
+// A set fingerprint (index `i`, time `s` in the set) paired with the preview position `p` of the same hash.
+interface Pair {
+  i: number
+  s: number
+  p: number
+}
+
+interface OffsetCluster {
+  offsetSeconds: number
+  fineOffsetSeconds: number
+  spread: number
+  indexes: Set<number>
+  from: number
+  to: number
+}
+
+interface TempoResult {
+  peak: number
+  score: number
+  spread: number
+  tempoFactor: number
+  segments: OffsetCluster[]
+}
+
+type RefineParams = typeof DEFAULTS
+
+export interface SetFingerprint {
+  hash: string | number
+  position: number
+}
+
+export interface Placement {
+  anchorSeconds: number
+  fineAnchorSeconds: number
+  count: number
+  fromSeconds: number
+  toSeconds: number
+}
+
+interface RefinedPlay extends MatchPlay {
+  previewId: number
+  windowScore: number
+  segments: number
+  placements: Placement[]
+  peak: number
+  pairCount: number
+  offsetRangeSeconds: number
+  spanSeconds: number
+  alignedIndexes: number[]
+  fineAnchorSeconds: number
+  significance?: number
+}
+
 // Groups pairs by offset bucket at tempo `a`. A true alignment can straddle
 // a bucket edge, so a second grid shifted by half a bucket is added; the
 // sequential-segment pass keeps only one of two overlapping clusters.
 // (Merging neighbouring buckets instead would chain without limit: at a
 // wrong tempo the pairs drift smoothly across buckets into one long cluster.)
-const offsetClusters = (pairs, a, bucketSeconds) => {
-  const clusters = []
+const offsetClusters = (pairs: Pair[], a: number, bucketSeconds: number) => {
+  const clusters: OffsetCluster[] = []
   for (const phase of [0, 0.5]) {
-    const byBucket = new Map()
+    const byBucket = new Map<number, { offsetSeconds: number; pairs: Pair[] }>()
     for (const pr of pairs) {
       const b = Math.floor((pr.p - a * pr.s) / bucketSeconds + phase)
       if (!byBucket.has(b)) byBucket.set(b, { offsetSeconds: (b + 0.5 - phase) * bucketSeconds, pairs: [] })
-      byBucket.get(b).pairs.push(pr)
+      byBucket.get(b)!.pairs.push(pr)
     }
     for (const { offsetSeconds, pairs: members } of byBucket.values()) {
       const indexes = new Set(members.map((pr) => pr.i))
@@ -81,8 +136,8 @@ const offsetClusters = (pairs, a, bucketSeconds) => {
 // moves the offset, not the clock). Clusters that cover the same stretch of
 // set time instead come from material repeating inside the preview — a drum
 // break matching once per bar — and only the strongest of them counts.
-const sequentialSegments = (clusters, segmentMin) => {
-  const chosen = []
+const sequentialSegments = (clusters: OffsetCluster[], segmentMin: number) => {
+  const chosen: OffsetCluster[] = []
   for (const c of clusters
     .filter((x) => x.indexes.size >= segmentMin)
     .sort((x, y) => y.indexes.size - x.indexes.size)) {
@@ -100,8 +155,12 @@ const sequentialSegments = (clusters, segmentMin) => {
 // but the largest cluster peaks. The play's score is then the sum over its
 // sequential segments at that tempo — a play can be split by loops and
 // beat jumps (same tempo, new offset).
-const bestTempo = (pairs, centre, { tempoSearch, tempoStep, bucketSeconds, segmentMin, maxTempoDeviation }) => {
-  let best = { peak: 0, score: 0, spread: Infinity, tempoFactor: centre, segments: [] }
+const bestTempo = (
+  pairs: Pair[],
+  centre: number,
+  { tempoSearch, tempoStep, bucketSeconds, segmentMin, maxTempoDeviation }: RefineParams,
+) => {
+  let best: TempoResult = { peak: 0, score: 0, spread: Infinity, tempoFactor: centre, segments: [] }
   const steps = Math.round(tempoSearch / tempoStep)
   for (let k = -steps; k <= steps; k++) {
     const a = centre + k * tempoStep
@@ -126,12 +185,16 @@ const bestTempo = (pairs, centre, { tempoSearch, tempoStep, bucketSeconds, segme
 // that overlap it in set time (sequentialSegments drops them) — a track that
 // repeats a section almost exactly matches at both offsets, and a caller with
 // more context (the neighbouring plays) may tell which one is playing.
-const placementsOf = (pairs, a, { bucketSeconds, segmentMin, placementShare, placementSeparationSeconds, maxPlacements }) => {
+const placementsOf = (
+  pairs: Pair[],
+  a: number,
+  { bucketSeconds, segmentMin, placementShare, placementSeparationSeconds, maxPlacements }: RefineParams,
+) => {
   const clusters = offsetClusters(pairs, a, bucketSeconds)
     .filter((c) => c.indexes.size >= segmentMin)
     .sort((x, y) => y.indexes.size - x.indexes.size)
   const top = clusters.length ? clusters[0].indexes.size : 0
-  const placements = []
+  const placements: Placement[] = []
   for (const c of clusters) {
     if (c.indexes.size < placementShare * top || placements.length >= maxPlacements) break
     const fineAnchorSeconds = -c.fineOffsetSeconds / a
@@ -147,29 +210,34 @@ const placementsOf = (pairs, a, { bucketSeconds, segmentMin, placementShare, pla
   return placements
 }
 
-const refinePlay = async (mirror, setFingerprints, play, params) => {
+const refinePlay = async (
+  mirror: Pgrm,
+  setFingerprints: SetFingerprint[],
+  play: MatchPlay,
+  params: RefineParams,
+): Promise<RefinedPlay | null> => {
   const from = play.startSeconds - params.marginSeconds
   const to = play.endSeconds + params.marginSeconds
-  const span = []
+  const span: { i: number; hash: string; s: number }[] = []
   setFingerprints.forEach((fp, i) => {
     if (fp.position >= from && fp.position < to) span.push({ i, hash: String(fp.hash), s: fp.position })
   })
   if (span.length === 0) return null
-  const rows = await mirror.queryRowsAsync(sql`
+  const rows = await mirror.queryRowsAsync<{ store__track_preview_id: number | string; hash: string; position: number }>(sql`
     SELECT store__track_preview_id, store__track_preview_fingerprint_hash::TEXT AS hash
          , store__track_preview_fingerprint_position AS position
     FROM store__track_preview_fingerprint
     WHERE store__track_preview_id = ANY(${play.previewIds}::BIGINT[])
       AND store__track_preview_fingerprint_hash = ANY(${[...new Set(span.map((f) => f.hash))]}::BIGINT[])`)
-  let best = null
+  let best: { previewId: number; tempo: TempoResult; pairs: Pair[]; pairCount: number } | null = null
   for (const previewId of play.previewIds) {
-    const byHash = new Map()
+    const byHash = new Map<string, number[]>()
     for (const r of rows) {
       if (Number(r.store__track_preview_id) !== Number(previewId)) continue
       if (!byHash.has(r.hash)) byHash.set(r.hash, [])
-      byHash.get(r.hash).push(r.position)
+      byHash.get(r.hash)!.push(r.position)
     }
-    const pairs = span.flatMap((f) => (byHash.get(f.hash) || []).map((p) => ({ i: f.i, s: f.s, p })))
+    const pairs: Pair[] = span.flatMap((f) => (byHash.get(f.hash) || []).map((p) => ({ i: f.i, s: f.s, p })))
     const tempo = bestTempo(pairs, play.tempoFactor, params)
     if (!best || tempo.score > best.tempo.score) best = { previewId, tempo, pairs, pairCount: pairs.length }
   }
@@ -201,11 +269,11 @@ const refinePlay = async (mirror, setFingerprints, play, params) => {
 
 // log10 of the Poisson upper tail P(X ≥ k) for mean `lambda`, in log space
 // so strong peaks do not underflow to 0.
-const log10PoissonTail = (k, lambda) => {
+const log10PoissonTail = (k: number, lambda: number) => {
   if (k <= 0) return 0
   let logFactorial = 0
   for (let i = 2; i <= k; i++) logFactorial += Math.log(i)
-  const logs = []
+  const logs: number[] = []
   let logTerm = -lambda + k * Math.log(lambda) - logFactorial
   for (let i = k; i < k + 200; i++) {
     logs.push(logTerm)
@@ -220,16 +288,16 @@ const log10PoissonTail = (k, lambda) => {
 // the offsets they cover. Previews that share a lot of material with the set
 // (a common break, a sampled vocal) produce many pairs and so a high chance
 // level; a real play concentrates its pairs in one cell.
-const significance = (play, bucketSeconds) => {
+const significance = (play: RefinedPlay, bucketSeconds: number) => {
   const lambda = Math.max(1e-6, (play.pairCount * bucketSeconds) / Math.max(10, play.offsetRangeSeconds))
   return -log10PoissonTail(play.peak, lambda)
 }
 
-const overlapSeconds = (a, b) =>
+const overlapSeconds = (a: MatchPlay, b: MatchPlay) =>
   Math.max(0, Math.min(a.endSeconds, b.endSeconds) - Math.max(a.startSeconds, b.startSeconds))
 
 // Share of `play`'s span during which at least `limit` accepted plays sound.
-const crowdedShare = (play, accepted, limit) => {
+const crowdedShare = (play: MatchPlay, accepted: MatchPlay[], limit: number) => {
   const length = Math.max(1, play.endSeconds - play.startSeconds)
   let crowded = 0
   for (let t = play.startSeconds; t < play.endSeconds; t += 1) {
@@ -239,9 +307,14 @@ const crowdedShare = (play, accepted, limit) => {
   return crowded / length
 }
 
-module.exports.refine = async (mirror, setFingerprints, plays, options = {}) => {
+export const refine = async (
+  mirror: Pgrm,
+  setFingerprints: SetFingerprint[],
+  plays: MatchPlay[],
+  options: Partial<RefineParams> = {},
+) => {
   const params = { ...DEFAULTS, ...options }
-  const refined = []
+  const refined: RefinedPlay[] = []
   for (const play of plays) {
     const r = await refinePlay(mirror, setFingerprints, play, params)
     if (!r) continue
@@ -253,8 +326,8 @@ module.exports.refine = async (mirror, setFingerprints, plays, options = {}) => 
   // DJ-mix compilation version, an edit) and becomes an alternate. A play
   // that would be one track too many — more than a DJ plays at once — is a
   // shared sample, not a track.
-  refined.sort((a, b) => b.significance - a.significance)
-  const accepted = []
+  refined.sort((a, b) => (b.significance as number) - (a.significance as number))
+  const accepted: (RefinedPlay & { alternates: { trackId: number; previewId: number; score: number }[] })[] = []
   for (const play of refined) {
     const own = new Set(play.alignedIndexes)
     const parent = accepted.find((p) => {
@@ -275,7 +348,7 @@ module.exports.refine = async (mirror, setFingerprints, plays, options = {}) => 
     .sort((a, b) => a.startSeconds - b.startSeconds)
 }
 
-module.exports.REFINE_DEFAULTS = DEFAULTS
+export const REFINE_DEFAULTS = DEFAULTS
 
 // Exposed for unit tests.
-module.exports.internals = { bestTempo, log10PoissonTail, sequentialSegments, offsetClusters, placementsOf }
+export const internals = { bestTempo, log10PoissonTail, sequentialSegments, offsetClusters, placementsOf }

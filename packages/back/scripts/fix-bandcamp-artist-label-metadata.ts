@@ -26,30 +26,28 @@
 //
 // Always validate against a staging copy before running with --apply on prod.
 
-const BPromise = require('bluebird')
-const sql = require('sql-template-strings')
-const pg = require('fomoplayer_shared').db.pg
-const logger = require('fomoplayer_shared').logger(__filename)
-const { bandcampReleasesTransform } = require('fomoplayer_browser_extension/src/js/transforms/bandcamp')
+import BPromise = require('bluebird')
+import sql from 'sql-template-strings'
+import shared = require('fomoplayer_shared')
+const pg = shared.db.pg
+const logger = shared.logger(__filename)
+import { bandcampReleasesTransform } from 'fomoplayer_browser_extension/src/js/transforms/bandcamp'
+import bandcampApi = require('../routes/stores/bandcamp/bandcamp-api')
 const {
-  getReleaseAsync,
-  getLabelAsync,
   static: { isRateLimited, nameSubdomainSimilarity, getSubdomain },
-} = require('../routes/stores/bandcamp/bandcamp-api')
-const {
-  ensureArtistExists,
-  ensureReleaseExists,
-  ensureLabelExists,
-  addStoreTrack,
-} = require('../routes/shared/db/store')
-const { queryLabelForRelease } = require('../routes/shared/db/release')
-const { insertSource } = require('../jobs/watches/shared/db')
+} = bandcampApi
+// The promisified API is still inferred loosely from JavaScript; these are the shapes this script uses.
+const getReleaseAsync = bandcampApi.getReleaseAsync as unknown as (releaseUrl: string) => Promise<unknown>
+const getLabelAsync = bandcampApi.getLabelAsync as unknown as (url: string) => Promise<{ releaseUrls: string[] }>
+import { ensureArtistExists, ensureReleaseExists, ensureLabelExists, addStoreTrack } from '../routes/shared/db/store'
+import { queryLabelForRelease } from '../routes/shared/db/release'
+import { insertSource } from '../jobs/watches/shared/db'
 
 const STORE_URL = 'https://bandcamp.com'
 
 const args = process.argv.slice(2)
-const hasFlag = (name) => args.includes(`--${name}`)
-const flagValue = (name) => {
+const hasFlag = (name: string) => args.includes(`--${name}`)
+const flagValue = (name: string) => {
   const prefix = `--${name}=`
   const found = args.find((a) => a.startsWith(prefix))
   return found ? found.slice(prefix.length) : undefined
@@ -63,15 +61,29 @@ const explicitUrls = (flagValue('reimport') || '')
   .map((u) => u.trim())
   .filter(Boolean)
 
-const log = (...m) => console.log(...m)
+const log = (...m: unknown[]) => console.log(...m)
 
 const SIMILARITY_THRESHOLD = 0.5
 
 // store__artist rows whose URL is also a known label URL: the highest-confidence
 // signal that the "artist" is really a label page, and the magnet that merged
 // distinct artists together.
+interface CollisionRow {
+  storeArtistId: number
+  artistId: number
+  artistName: string
+  url: string
+  labelName: string
+}
+
+interface ReviewRow {
+  artistId: number
+  artistName: string
+  url: string
+}
+
 const queryCollisionRows = () =>
-  pg.queryRowsAsync(sql`-- fix-bandcamp collision rows
+  pg.queryRowsAsync<CollisionRow>(sql`-- fix-bandcamp collision rows
     SELECT sa.store__artist_id AS "storeArtistId"
          , sa.artist_id        AS "artistId"
          , a.artist_name       AS "artistName"
@@ -90,7 +102,7 @@ const queryCollisionRows = () =>
 // name. Often a magnet (artist keyed to a label page) but also legitimately a
 // vanity handle, so this is reported for human review, never auto-fixed.
 const queryReviewRows = () =>
-  pg.queryRowsAsync(sql`-- fix-bandcamp review rows
+  pg.queryRowsAsync<ReviewRow>(sql`-- fix-bandcamp review rows
     SELECT sa.artist_id AS "artistId", a.artist_name AS "artistName", sa.store__artist_url AS url
     FROM
       store__artist sa
@@ -98,9 +110,9 @@ const queryReviewRows = () =>
       JOIN artist a ON a.artist_id = sa.artist_id
     WHERE sa.store__artist_url ~ '^https?://[^/]+\\.bandcamp\\.com/?$'`)
 
-const queryArtistCounts = (artistId) =>
+const queryArtistCounts = (artistId: number) =>
   pg
-    .queryRowsAsync(sql`-- fix-bandcamp artist counts
+    .queryRowsAsync<{ tracks: string; releases: string }>(sql`-- fix-bandcamp artist counts
       SELECT COUNT(DISTINCT ta.track_id)   AS tracks
            , COUNT(DISTINCT rt.release_id) AS releases
       FROM
@@ -109,9 +121,9 @@ const queryArtistCounts = (artistId) =>
       WHERE ta.artist_id = ${artistId}`)
     .then(([r]) => r)
 
-const queryAffectedReleaseUrls = (artistIds) =>
+const queryAffectedReleaseUrls = (artistIds: number[]) =>
   pg
-    .queryRowsAsync(sql`-- fix-bandcamp affected releases
+    .queryRowsAsync<{ url: string }>(sql`-- fix-bandcamp affected releases
       SELECT DISTINCT sr.store__release_url AS url
       FROM
         track__artist ta
@@ -121,7 +133,7 @@ const queryAffectedReleaseUrls = (artistIds) =>
       WHERE ta.artist_id = ANY (${artistIds})`)
     .then((rows) => rows.map((r) => r.url))
 
-const stripBogusUrls = (storeArtistIds) =>
+const stripBogusUrls = (storeArtistIds: number[]) =>
   pg.queryAsync(sql`-- fix-bandcamp strip bogus urls
     UPDATE store__artist
     SET store__artist_url = NULL, store__artist_store_id = NULL
@@ -130,9 +142,9 @@ const stripBogusUrls = (storeArtistIds) =>
 // Re-fetch one release through the fixed scraper/transform and re-attribute its
 // tracks. Mirrors addStoreTrackToUsers' global half, then removes the stale
 // links that still point at the magnet artists.
-const reimportRelease = async (releaseUrl, badArtistIds, sourceId) => {
+const reimportRelease = async (releaseUrl: string, badArtistIds: number[], sourceId: number) => {
   const release = await getReleaseAsync(releaseUrl)
-  const tracks = bandcampReleasesTransform([release])
+  const tracks = bandcampReleasesTransform([release as Parameters<typeof bandcampReleasesTransform>[0][number]])
   if (tracks.length === 0) {
     log(`  - ${releaseUrl}: no playable tracks, skipping`)
     return { tracks: 0, repointed: 0 }
@@ -143,7 +155,7 @@ const reimportRelease = async (releaseUrl, badArtistIds, sourceId) => {
     for (const track of tracks) {
       const labelId = track.label ? (await ensureLabelExists(tx, STORE_URL, track.label, sourceId)).labelId : undefined
 
-      const correctArtists = []
+      const correctArtists: Awaited<ReturnType<typeof ensureArtistExists>>[] = []
       for (const artist of track.artists) {
         correctArtists.push(await ensureArtistExists(tx, STORE_URL, artist, sourceId))
       }
@@ -167,9 +179,9 @@ const reimportRelease = async (releaseUrl, badArtistIds, sourceId) => {
   })
 }
 
-const deleteOrphanArtists = (artistIds) =>
+const deleteOrphanArtists = (artistIds: number[]) =>
   BPromise.using(pg.getTransaction(), async (tx) => {
-    const orphans = await tx.queryRowsAsync(sql`-- fix-bandcamp find orphans
+    const orphans = await tx.queryRowsAsync<{ artistId: number; artistName: string }>(sql`-- fix-bandcamp find orphans
       SELECT a.artist_id AS "artistId", a.artist_name AS "artistName"
       FROM artist a
       WHERE a.artist_id = ANY (${artistIds})
@@ -229,7 +241,7 @@ const main = async () => {
       releaseUrls = await queryAffectedReleaseUrls(badArtistIds)
     }
     // Allow passing label/artist page URLs: expand them to release URLs.
-    const expanded = []
+    const expanded: string[] = []
     for (const url of releaseUrls) {
       if (/\/(album|track)\//.test(url)) {
         expanded.push(url)
@@ -238,7 +250,7 @@ const main = async () => {
           const { releaseUrls: urls } = await getLabelAsync(url)
           expanded.push(...urls)
         } catch (e) {
-          log(`  ! could not expand ${url}: ${e.message}`)
+          log(`  ! could not expand ${url}: ${(e as Error).message}`)
         }
       }
     }
@@ -256,7 +268,7 @@ const main = async () => {
         repointedTotal += repointed
         log(`  - ${url}: ${tracks} tracks, ${repointed} stale link(s) removed`)
       } catch (e) {
-        log(`  ! ${url}: ${e.message}`)
+        log(`  ! ${url}: ${(e as Error).message}`)
       }
     }
     log(`Phase B: removed ${repointedTotal} stale artist link(s).`)

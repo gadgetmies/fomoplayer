@@ -16,14 +16,34 @@ const DEFAULTS = {
   minTotalScore: 8, // and the summed peak counts must reach this
 }
 
-const median = (values) => {
+const median = (values: number[]) => {
   const sorted = [...values].sort((a, b) => a - b)
   const mid = Math.floor(sorted.length / 2)
   return sorted.length % 2 ? sorted[mid] : (sorted[mid - 1] + sorted[mid]) / 2
 }
 
+export interface MatchWindow {
+  startSeconds: number
+  endSeconds: number
+  rows: MatchRow[]
+}
+
+interface Detection {
+  previewId: number
+  trackId: number
+  tempoFactor: number
+  anchorSeconds: number
+  score: number
+  windowStart: number
+  windowEnd: number
+}
+
+import type { MatchPlay as Play, MatchRow } from './types'
+
+type StitchParams = typeof DEFAULTS
+
 // windows: [{ startSeconds, endSeconds, rows: [matcher rows] }]
-const detectionsFromWindows = (windows) =>
+const detectionsFromWindows = (windows: MatchWindow[]): Detection[] =>
   windows.flatMap((w) =>
     w.rows.map((row) => ({
       previewId: Number(row.store__track_preview_id),
@@ -37,9 +57,12 @@ const detectionsFromWindows = (windows) =>
   )
 
 // Groups one preview's detections into plays.
-const clusterPreview = (detections, { anchorToleranceSeconds, tempoTolerance }) => {
+const clusterPreview = (
+  detections: Detection[],
+  { anchorToleranceSeconds, tempoTolerance }: StitchParams,
+) => {
   const sorted = [...detections].sort((a, b) => a.anchorSeconds - b.anchorSeconds)
-  const clusters = []
+  const clusters: Detection[][] = []
   for (const d of sorted) {
     const cluster = clusters.find(
       (c) =>
@@ -52,7 +75,7 @@ const clusterPreview = (detections, { anchorToleranceSeconds, tempoTolerance }) 
   return clusters
 }
 
-const playFromCluster = (cluster) => {
+const playFromCluster = (cluster: Detection[]): Play => {
   const windowStarts = [...new Set(cluster.map((d) => d.windowStart))]
   return {
     trackId: cluster[0].trackId,
@@ -67,24 +90,24 @@ const playFromCluster = (cluster) => {
   }
 }
 
-const accepted = (play, { minWindows, minSingleWindowScore, minTotalScore }) =>
+const accepted = (play: Play, { minWindows, minSingleWindowScore, minTotalScore }: StitchParams) =>
   play.score >= minTotalScore && (play.windows >= minWindows || play.maxWindowScore >= minSingleWindowScore)
 
 // The same recording is often released several times (one preview each);
 // plays of one track that overlap in the set are one play.
-const mergeSameTrack = (plays) => {
-  const byTrack = new Map()
+const mergeSameTrack = (plays: Play[]) => {
+  const byTrack = new Map<number, Play[]>()
   for (const play of plays) {
     if (!byTrack.has(play.trackId)) byTrack.set(play.trackId, [])
-    byTrack.get(play.trackId).push(play)
+    byTrack.get(play.trackId)!.push(play)
   }
-  const merged = []
+  const merged: Play[] = []
   for (const trackPlays of byTrack.values()) {
     trackPlays.sort((a, b) => a.startSeconds - b.startSeconds)
-    let current = null
+    let current: Play | null = null
     for (const play of trackPlays) {
       if (current && play.startSeconds <= current.endSeconds) {
-        const best = play.score > current.score ? play : current
+        const best: Play = play.score > current.score ? play : current
         current = {
           ...best,
           previewIds: [...new Set([...current.previewIds, ...play.previewIds])],
@@ -99,17 +122,17 @@ const mergeSameTrack = (plays) => {
         current = play
       }
     }
-    merged.push(current)
+    merged.push(current as Play)
   }
   return merged
 }
 
-module.exports.stitch = (windows, options = {}) => {
+export const stitch = (windows: MatchWindow[], options: Partial<StitchParams> = {}) => {
   const params = { ...DEFAULTS, ...options }
-  const byPreview = new Map()
+  const byPreview = new Map<number, Detection[]>()
   for (const d of detectionsFromWindows(windows)) {
     if (!byPreview.has(d.previewId)) byPreview.set(d.previewId, [])
-    byPreview.get(d.previewId).push(d)
+    byPreview.get(d.previewId)!.push(d)
   }
   const plays = [...byPreview.values()]
     .flatMap((detections) => clusterPreview(detections, params))
@@ -118,4 +141,4 @@ module.exports.stitch = (windows, options = {}) => {
   return mergeSameTrack(plays).sort((a, b) => a.startSeconds - b.startSeconds)
 }
 
-module.exports.STITCH_DEFAULTS = DEFAULTS
+export const STITCH_DEFAULTS = DEFAULTS

@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 
-// Scores a tracklist (tracklist.js) against ground truth (truth-from-akin.js).
+// Scores a tracklist (tracklist.ts) against ground truth (truth-from-akin.ts).
 //
 // - A tracklist play names a track and its alternates; either may match.
 // - Recall counts the truth plays that are recognisable at all: the played
@@ -23,34 +23,61 @@
 //   per-window details (the other deck's level in every matcher window) as JSON.
 //
 // Usage:
-//   node scripts/dj-set/evaluate.js --tracklist=set.tracklist.json --truth=set.truth.json \
+//   node --import tsx scripts/dj-set/evaluate.ts --tracklist=set.tracklist.json --truth=set.truth.json \
 //     [--min-overlap=10] [--json] [--report=<file>]
 
-const fs = require('fs')
-const { parseArgs } = require('./lib/args')
+import fs = require('fs')
+import { parseArgs } from './lib/args'
+import type { Lane, Tracklist, TracklistPlay, Truth, TruthPlay, TruthTransition } from './lib/types'
+
+interface TransitionResult {
+  index: number
+  crossoverSeconds: number
+  base: string
+  runInBars: number
+  tailBars: number
+  soloSeconds: number | null
+  soloTargetSeconds: number | null
+  outgoingFound: boolean
+  incomingFound: boolean
+  errorBeats: number | null
+  errorBeatsTruthTempo: number | null
+  errorSeconds: number | null
+  status: string
+  outgoingTempoError?: number
+  incomingTempoError?: number
+}
 
 // A play names its track plus alternates — other releases of the same audio
 // (a remaster, a DJ-mix compilation version) the matcher could not tell apart.
-const playTrackIds = (play) => [play.trackId, ...(play.alternates || []).map((a) => a.trackId)]
-const matches = (play, truthPlay) => playTrackIds(play).some((id) => truthPlay.trackIds.includes(id))
+const playTrackIds = (play: TracklistPlay) => [play.trackId, ...(play.alternates || []).map((a) => a.trackId)]
+const matches = (play: TracklistPlay, truthPlay: TruthPlay) => playTrackIds(play).some((id) => truthPlay.trackIds.includes(id))
 
-const overlaps = (a, b, slack) => a.startSeconds < b.endSeconds + slack && b.startSeconds < a.endSeconds + slack
+const overlaps = (
+  a: { startSeconds: number; endSeconds: number },
+  b: { startSeconds: number; endSeconds: number },
+  slack: number,
+) => a.startSeconds < b.endSeconds + slack && b.startSeconds < a.endSeconds + slack
 
 // Where preview position 0 of `preview` plays in the set, per the truth.
-const truthAnchor = (play, preview) =>
-  play.startSeconds + (preview.startSeconds - play.nativeStartSeconds) / play.tempoFactor
+const truthAnchor = (play: TruthPlay, preview: { startSeconds: number | null }) =>
+  play.startSeconds + ((preview.startSeconds as number) - play.nativeStartSeconds) / play.tempoFactor
 
-const median = (values) => {
+const median = (values: number[]) => {
   if (values.length === 0) return null
   const sorted = [...values].sort((a, b) => a - b)
   const mid = Math.floor(sorted.length / 2)
   return sorted.length % 2 ? sorted[mid] : (sorted[mid - 1] + sorted[mid]) / 2
 }
 
-const evaluate = (tracklist, truth, { minOverlapSeconds = 10, slackSeconds = 15 } = {}) => {
-  const lines = []
-  const anchorErrors = []
-  const tempoErrors = []
+const evaluate = (
+  tracklist: Tracklist,
+  truth: Truth,
+  { minOverlapSeconds = 10, slackSeconds = 15 }: { minOverlapSeconds?: number; slackSeconds?: number } = {},
+) => {
+  const lines: string[] = []
+  const anchorErrors: number[] = []
+  const tempoErrors: number[] = []
   let recognisable = 0
   let found = 0
   for (const t of truth.plays) {
@@ -121,8 +148,8 @@ const evaluate = (tracklist, truth, { minOverlapSeconds = 10, slackSeconds = 15 
         transitionsFound: foundTransitions.length,
         transitionsAligned: aligned.length,
         alignedShare: transitions.length ? aligned.length / transitions.length : null,
-        medianAbsAlignBeats: median(foundTransitions.map((t) => Math.abs(t.errorBeats))),
-        medianAbsAlignBeatsTruthTempo: median(foundTransitions.map((t) => Math.abs(t.errorBeatsTruthTempo))),
+        medianAbsAlignBeats: median(foundTransitions.map((t) => Math.abs(t.errorBeats as number))),
+        medianAbsAlignBeatsTruthTempo: median(foundTransitions.map((t) => Math.abs(t.errorBeatsTruthTempo as number))),
       }),
     },
     transitions,
@@ -133,7 +160,7 @@ const evaluate = (tracklist, truth, { minOverlapSeconds = 10, slackSeconds = 15 
 // --- pairwise alignment (synthetic sets with a `transitions` list) ----------
 
 // Lane value at normalised time t (flat outside the points).
-const laneValue = (points, t) => {
+const laneValue = (points: Lane | undefined, t: number) => {
   if (!points || points.length === 0) return null
   if (t <= points[0][0]) return points[0][1]
   for (let i = 1; i < points.length; i++) {
@@ -145,7 +172,7 @@ const laneValue = (points, t) => {
 }
 
 // The deck levels (0..1) of a transition at set time t: A = outgoing, B = incoming.
-const transitionLevels = (tr, t) => {
+const transitionLevels = (tr: TruthTransition, t: number) => {
   const frac = (t - tr.windowStartSeconds) / tr.windowSeconds
   return { a: laneValue(tr.lanes.volA, frac), b: laneValue(tr.lanes.volB, frac) }
 }
@@ -154,25 +181,25 @@ const transitionLevels = (tr, t) => {
 // strongest when several do. The play need not cover the crossover: a track
 // mixed in quietly is only matched once it is loud enough, but its anchor and
 // tempo still say where its file start lies, so the pair can be scored.
-const playOf = (tracklist, trackId, truthPlay, slack) =>
+const playOf = (tracklist: Tracklist, trackId: number, truthPlay: TruthPlay, slack: number) =>
   tracklist.plays
     .filter((p) => playTrackIds(p).includes(trackId) && overlaps(p, truthPlay, slack))
     .sort((a, b) => b.score - a.score)[0] || null
 
 // Where the file's start lands in the set: the fine (median-residual) anchor
 // when the refinement produced one, else the bucketed anchor.
-const anchorOf = (play) => (play.fineAnchorSeconds === undefined ? play.anchorSeconds : play.fineAnchorSeconds)
+const anchorOf = (play: TracklistPlay) => (play.fineAnchorSeconds === undefined ? play.anchorSeconds : play.fineAnchorSeconds)
 
 // File seconds of a recognised play at set time t (the whole file is its preview).
-const recognisedNative = (play, t, tempoFactor = play.tempoFactor) => (t - anchorOf(play)) * tempoFactor
+const recognisedNative = (play: TracklistPlay, t: number, tempoFactor = play.tempoFactor) => (t - anchorOf(play)) * tempoFactor
 
-const alignTransitions = (tracklist, truth, { slackSeconds }) =>
-  truth.transitions.map((tr) => {
+const alignTransitions = (tracklist: Tracklist, truth: Truth, { slackSeconds }: { slackSeconds: number }) =>
+  (truth.transitions as TruthTransition[]).map((tr): TransitionResult => {
     const truthOut = truth.plays[tr.outgoingRow]
     const truthIn = truth.plays[tr.incomingRow]
     const out = playOf(tracklist, tr.outgoingTrackId, truthOut, slackSeconds)
     const inc = playOf(tracklist, tr.incomingTrackId, truthIn, slackSeconds)
-    const result = {
+    const result: TransitionResult = {
       index: tr.index,
       crossoverSeconds: tr.crossoverSeconds,
       base: tr.base,
@@ -213,10 +240,11 @@ const alignTransitions = (tracklist, truth, { slackSeconds }) =>
 // level and the other deck's level over the window (mean and max, sampled per
 // second from the transition lanes; 1 and 0 while the track plays alone), and
 // the window's match score for that track.
-const windowLabels = (tracklist, truth) => {
-  const labels = []
-  const byIn = new Map(truth.transitions.map((tr) => [tr.incomingRow, tr]))
-  const byOut = new Map(truth.transitions.map((tr) => [tr.outgoingRow, tr]))
+const windowLabels = (tracklist: Tracklist, truth: Truth) => {
+  const labels: Record<string, unknown>[] = []
+  const transitions = truth.transitions as TruthTransition[]
+  const byIn = new Map<number | string, TruthTransition>(transitions.map((tr) => [tr.incomingRow, tr]))
+  const byOut = new Map<number | string, TruthTransition>(transitions.map((tr) => [tr.outgoingRow, tr]))
   for (const t of truth.plays) {
     const into = byIn.get(t.row)
     const outOf = byOut.get(t.row)
@@ -224,25 +252,25 @@ const windowLabels = (tracklist, truth) => {
       const from = Math.max(w.startSeconds, t.startSeconds)
       const to = Math.min(w.endSeconds, t.endSeconds)
       if (to - from < 1) continue
-      const own = []
-      const other = []
+      const own: number[] = []
+      const other: number[] = []
       for (let s = from; s < to; s += 1) {
         let o = 1
         let x = 0
         if (into && s < into.windowStartSeconds + into.windowSeconds) {
           const l = transitionLevels(into, s)
-          o = l.b
-          x = Math.max(x, l.a)
+          o = l.b as number
+          x = Math.max(x, l.a as number)
         }
         if (outOf && s >= outOf.windowStartSeconds) {
           const l = transitionLevels(outOf, s)
-          o = Math.min(o, l.a)
-          x = Math.max(x, l.b)
+          o = Math.min(o, l.a as number)
+          x = Math.max(x, l.b as number)
         }
         own.push(o)
         other.push(x)
       }
-      const mean = (xs) => xs.reduce((a, b) => a + b, 0) / xs.length
+      const mean = (xs: number[]) => xs.reduce((a, b) => a + b, 0) / xs.length
       const row = (w.rows || []).find((r) => t.trackIds.includes(Number(r.track_id)))
       labels.push({
         row: t.row,
@@ -260,27 +288,27 @@ const windowLabels = (tracklist, truth) => {
   return labels
 }
 
-module.exports.evaluate = evaluate
+export { evaluate }
 
 if (require.main === module) {
   const args = parseArgs(process.argv.slice(2))
   if (!args.tracklist || !args.truth) {
-    console.error('usage: evaluate.js --tracklist=<file> --truth=<file> [--min-overlap=10] [--json]')
+    console.error('usage: evaluate.ts --tracklist=<file> --truth=<file> [--min-overlap=10] [--json]')
     process.exit(1)
   }
   const { lines, metrics, transitions, windowLabels: labels } = evaluate(
-    JSON.parse(fs.readFileSync(args.tracklist, 'utf8')),
-    JSON.parse(fs.readFileSync(args.truth, 'utf8')),
+    JSON.parse(fs.readFileSync(args.tracklist as string, 'utf8')),
+    JSON.parse(fs.readFileSync(args.truth as string, 'utf8')),
     { minOverlapSeconds: args['min-overlap'] === undefined ? 10 : Number(args['min-overlap']) },
   )
   if (args.report) {
-    fs.writeFileSync(args.report, JSON.stringify({ metrics, lines, transitions, windowLabels: labels }, null, 1))
+    fs.writeFileSync(args.report as string, JSON.stringify({ metrics, lines, transitions, windowLabels: labels }, null, 1))
   }
   if (args.json) {
     console.log(JSON.stringify(metrics))
   } else {
     lines.forEach((l) => console.log(l))
-    const pct = (v) => (v === null ? '—' : `${(v * 100).toFixed(0)} %`)
+    const pct = (v: number | null | undefined) => (v === null ? '—' : `${((v as number) * 100).toFixed(0)} %`)
     console.log(
       `\nrecall ${metrics.found}/${metrics.recognisable} (${pct(metrics.recall)})  ` +
         `precision ${metrics.correct}/${metrics.reported} (${pct(metrics.precision)})  ` +

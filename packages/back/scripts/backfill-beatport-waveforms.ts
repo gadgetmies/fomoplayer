@@ -26,19 +26,20 @@
 // Needs the backend env (DATABASE_URL, STATEMENT_TIMEOUT, BEATPORT_USERNAME,
 // BEATPORT_PASSWORD), e.g. `npx dotenv -e .env.development -- node scripts/...`.
 
-const BPromise = require('bluebird')
-const sql = require('sql-template-strings')
-const pg = require('fomoplayer_shared').db.pg
-const { storeUrl: STORE_URL } = require('../routes/stores/beatport/logic')
-const { beatportTrackTransform } = require('fomoplayer_browser_extension/src/js/transforms/beatport')
-const { refreshTrackDetails } = require('../routes/shared/db/store')
-const { insertSource } = require('../jobs/watches/shared/db')
-const { fetchTracks } = require('./lib/beatport-v4-fetch')
+import BPromise = require('bluebird')
+import sql from 'sql-template-strings'
+import shared = require('fomoplayer_shared')
+const pg = shared.db.pg
+import { storeUrl as STORE_URL } from '../routes/stores/beatport/logic'
+import { beatportTrackTransform } from 'fomoplayer_browser_extension/src/js/transforms/beatport'
+import { refreshTrackDetails } from '../routes/shared/db/store'
+import { insertSource } from '../jobs/watches/shared/db'
+import { fetchTracks } from './lib/beatport-v4-fetch'
 
 const MAX_PARALLEL_URL_CHECKS = 16
 
 // true: loads, false: definitely gone, null: could not tell (left alone)
-const checkWaveformUrl = async (url) => {
+const checkWaveformUrl = async (url: string) => {
   try {
     const res = await fetch(url, { headers: { Range: 'bytes=0-0' } })
     await res.body?.cancel()
@@ -52,8 +53,28 @@ const checkWaveformUrl = async (url) => {
 // Keyset pagination on store__track_id so the walk is stable whether or not
 // rows drop out of the candidate set as they are fixed. Without verifyExisting
 // only store tracks with a preview lacking a non-empty waveform URL are read.
-const queryCandidates = ({ verifyExisting, trackIds }, afterStoreTrackId, count) =>
-  pg.queryRowsAsync(sql`-- backfillBeatportWaveforms candidates
+interface PreviewUrls {
+  previewId: number
+  urls: string[]
+}
+
+interface Candidate {
+  storeTrackDbId: number
+  trackId: number
+  storeTrackId: string
+  previews: PreviewUrls[]
+}
+
+interface MissingCandidate extends Candidate {
+  targets: { previewId: number; brokenUrls: string[] }[]
+}
+
+const queryCandidates = (
+  { verifyExisting, trackIds }: { verifyExisting: boolean; trackIds?: number[] },
+  afterStoreTrackId: number,
+  count: number,
+) =>
+  pg.queryRowsAsync<Candidate>(sql`-- backfillBeatportWaveforms candidates
 SELECT st.store__track_id       AS "storeTrackDbId"
      , st.track_id              AS "trackId"
      , st.store__track_store_id AS "storeTrackId"
@@ -85,7 +106,7 @@ LIMIT ${count}
 `)
 
 const queryWaveformCountsTotal = () =>
-  pg.queryRowsAsync(sql`-- backfillBeatportWaveforms summary
+  pg.queryRowsAsync<{ beatportPreviews: number; withoutWaveform: number }>(sql`-- backfillBeatportWaveforms summary
 SELECT COUNT(*)::INT AS "beatportPreviews"
      , (COUNT(*) FILTER (WHERE NOT EXISTS (SELECT 1
                                           FROM store__track_preview_waveform w
@@ -100,13 +121,20 @@ WHERE s.store_url = ${STORE_URL}
 
 // Marks each stored URL as working or broken. Without verifyExisting every
 // stored non-empty URL counts as working.
-const findPreviewsWithoutWorkingWaveform = async (candidates, { verifyExisting, checkUrl, stats }) => {
-  const urlStatus = new Map()
+const findPreviewsWithoutWorkingWaveform = async (
+  candidates: Candidate[],
+  {
+    verifyExisting,
+    checkUrl,
+    stats,
+  }: { verifyExisting: boolean; checkUrl: (url: string) => Promise<boolean | null>; stats: Stats },
+): Promise<MissingCandidate[]> => {
+  const urlStatus = new Map<string, boolean | null>()
   if (verifyExisting) {
     const urls = [...new Set(candidates.flatMap(({ previews }) => previews.flatMap(({ urls }) => urls)))]
     await BPromise.map(
       urls,
-      async (url) => {
+      async (url: string) => {
         const status = await checkUrl(url)
         stats.urlsChecked++
         if (status === false) stats.brokenUrls++
@@ -130,7 +158,11 @@ const findPreviewsWithoutWorkingWaveform = async (candidates, { verifyExisting, 
 
 // Replaces the empty, NULL and broken waveform rows of the target previews
 // with the upstream waveform. Previews that already have the URL keep it.
-const writeWaveforms = (sourceId, { trackId, targets }, waveformUrl) =>
+const writeWaveforms = (
+  sourceId: number | null,
+  { trackId, targets }: MissingCandidate,
+  waveformUrl: string,
+) =>
   BPromise.using(pg.getTransaction(), async (tx) => {
     const previewIds = targets.map(({ previewId }) => previewId)
     const brokenUrls = targets.flatMap(({ brokenUrls }) => brokenUrls).filter((url) => url !== waveformUrl)
@@ -152,7 +184,22 @@ ON CONFLICT ON CONSTRAINT store__track_preview_waveform_store__track_preview_id_
     await refreshTrackDetails(tx, [trackId])
   })
 
-const backfillBeatportWaveforms = (module.exports.backfillBeatportWaveforms = async ({
+interface Stats {
+  candidates: number
+  storeTracksMissing: number
+  previewsMissing: number
+  urlsChecked: number
+  brokenUrls: number
+  urlCheckErrors: number
+  notFound: number
+  noUpstreamWaveform: number
+  upstreamUnchanged: number
+  updated: number
+  previewsUpdated: number
+  failed: number
+}
+
+export const backfillBeatportWaveforms = async ({
   apply = false,
   verifyExisting = false,
   limit = Infinity,
@@ -161,6 +208,15 @@ const backfillBeatportWaveforms = (module.exports.backfillBeatportWaveforms = as
   concurrency = 1,
   checkUrl = checkWaveformUrl,
   log = console.log,
+}: {
+  apply?: boolean
+  verifyExisting?: boolean
+  limit?: number
+  batchSize?: number
+  trackIds?: number[]
+  concurrency?: number
+  checkUrl?: (url: string) => Promise<boolean | null>
+  log?: (message: string) => void
 } = {}) => {
   log(
     `Beatport waveform backfill (${apply ? 'APPLY' : 'DRY-RUN'}${verifyExisting ? ', verifying stored URLs' : ''})`,
@@ -168,7 +224,7 @@ const backfillBeatportWaveforms = (module.exports.backfillBeatportWaveforms = as
   const [before] = await queryWaveformCountsTotal()
   log(`Beatport previews: ${before.beatportPreviews}, without waveform: ${before.withoutWaveform}\n`)
 
-  const stats = {
+  const stats: Stats = {
     candidates: 0,
     storeTracksMissing: 0,
     previewsMissing: 0,
@@ -208,7 +264,7 @@ const backfillBeatportWaveforms = (module.exports.backfillBeatportWaveforms = as
       log,
     )
 
-    const toWrite = []
+    const toWrite: { candidate: MissingCandidate; waveformUrl: string }[] = []
     for (const candidate of missing) {
       const { trackId, storeTrackId, targets } = candidate
       const raw = fetched.get(storeTrackId)
@@ -246,12 +302,12 @@ const backfillBeatportWaveforms = (module.exports.backfillBeatportWaveforms = as
           stats.previewsUpdated += candidate.targets.length
         } catch (e) {
           stats.failed++
-          log(`  track#${candidate.trackId} (bp ${candidate.storeTrackId}) failed: ${e.message}`)
+          log(`  track#${candidate.trackId} (bp ${candidate.storeTrackId}) failed: ${(e as Error).message}`)
         }
       },
       { concurrency },
     )
-    const seconds = (ms) => (ms / 1000).toFixed(1)
+    const seconds = (ms: number) => (ms / 1000).toFixed(1)
     log(
       `Processed ${stats.candidates} candidates (last store__track_id ${afterStoreTrackId}; ` +
         `fetch ${seconds(writeStart - fetchStart)}s, ${toWrite.length} writes ${seconds(Date.now() - writeStart)}s)`,
@@ -275,12 +331,12 @@ const backfillBeatportWaveforms = (module.exports.backfillBeatportWaveforms = as
     log('\nDry run: pass --apply to write the waveforms.')
   }
   return stats
-})
+}
 
 if (require.main === module) {
   const args = process.argv.slice(2)
-  const hasFlag = (name) => args.includes(`--${name}`)
-  const flagValue = (name) => {
+  const hasFlag = (name: string) => args.includes(`--${name}`)
+  const flagValue = (name: string) => {
     const prefix = `--${name}=`
     const found = args.find((a) => a.startsWith(prefix))
     return found ? found.slice(prefix.length) : undefined
@@ -289,7 +345,7 @@ if (require.main === module) {
   backfillBeatportWaveforms({
     apply: hasFlag('apply'),
     verifyExisting: hasFlag('verify-existing'),
-    limit: flagValue('limit') ? parseInt(flagValue('limit'), 10) : Infinity,
+    limit: flagValue('limit') ? parseInt(flagValue('limit') as string, 10) : Infinity,
     batchSize: Math.min(parseInt(flagValue('batch-size') ?? '50', 10), 100),
     trackIds: flagValue('track-ids')
       ?.split(',')
