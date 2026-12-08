@@ -46,11 +46,20 @@ router.get('/tracks/:id', ({ user: { id: userId }, params: { id } }, res) => {
   res.send(JSON.stringify({}))
 })
 
-// Track search, in the same envelope as the user's track lists: { tracks, page, meta }. Cart search (cart:~<uuid>)
-// options: k (number of groups), newArtistsOnly and misses (comma-separated "Not this" track ids of the session).
-router.get('/tracks/', async ({ query: { q, store: stores }, user: { id: userId }, query: options }, res) => {
+// Track search, in the same envelope as the user's track lists: { tracks, page, meta }. onlyNew=true leaves heard
+// tracks out. Track similarity search (track:~<id>) also takes newArtistsOnly. Cart search (cart:~<uuid>) options:
+// k (number of groups), newArtistsOnly, onlyNew (on unless 'false') and misses (comma-separated "Not this" track ids
+// of the session).
+router.get('/tracks/', async (req, res) => {
+  const {
+    query: { q, store: stores },
+    user: { id: userId },
+    query: options,
+  } = req
   const page = parsePage(options, { defaultLimit: 100, maxLimit: 500 })
-  res.send(await searchForTracksResponse(q, { ...options, ...page, stores, userId }))
+  const response = await searchForTracksResponse(q, { ...options, ...page, stores, userId })
+  // The request timeout may already have answered a slow search.
+  if (!req.timedout) res.send(response)
 })
 
 router.get('/artists/:id', async ({ params: { id }, query: { store: stores } }, res) => {

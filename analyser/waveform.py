@@ -8,7 +8,6 @@ import numpy
 import os
 import tempfile
 import uuid
-from minio import Minio
 import urllib.request
 import sys
 from audio_decode import to_wav
@@ -22,25 +21,12 @@ from auth import auth_header, get_api_url, resolve_url, stored_audio_query
 import bandcamp
 import datetime
 import prefetch
+import waveform_storage
 
-waveform_storage_url = os.getenv("WAVEFORM_STORAGE_HOST")
-access_key = os.getenv("WAVEFORM_STORAGE_BUCKET_ACCESS_KEY")
-secret_key = os.getenv("WAVEFORM_STORAGE_BUCKET_SECRET_KEY")
-
-# Railway buckets want region "auto"; a MinIO server needs none.
-waveform_storage_region = os.getenv("WAVEFORM_STORAGE_REGION") or None
-
-waveform_storage_client = Minio(waveform_storage_url,
-                                access_key=access_key,
-                                secret_key=secret_key,
-                                region=waveform_storage_region,
-                                )
-
-waveform_storage_bucket = os.getenv("WAVEFORM_STORAGE_BUCKET_NAME")
-
-found = waveform_storage_client.bucket_exists(waveform_storage_bucket)
-if not found:
-    sys.exit("Waveform storage bucket does not exist!")
+try:
+    waveform_storage_client, waveform_storage_bucket = waveform_storage.connect()
+except waveform_storage.WaveformStorageError as e:
+    sys.exit(f"Waveform storage: {e}")
 
 
 # A preview whose download or decoding keeps failing for other reasons than a

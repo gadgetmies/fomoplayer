@@ -57,6 +57,22 @@ ORDER BY MAX(track__cart_added) DESC NULLS LAST, track_id DESC`,
     )
   ).map(({ track_id, embedding }) => ({ trackId: track_id, embedding: parseVector(embedding) }))
 
+// What the cart holds, in short: its track count and the time of the newest addition. A background search result is
+// used only when this has not changed since the search started.
+module.exports.queryCartVersion = async (userId, cartUuid) => {
+  if (!/^[0-9a-f-]{36}$/i.test(String(cartUuid))) return null
+  const [{ version }] = await pg.queryRowsAsync(
+    // language=PostgreSQL
+    sql`-- queryCartVersion
+SELECT COUNT(tc.track_id) || ':' || COALESCE(MAX(tc.track__cart_added)::TEXT, '') AS version
+FROM cart c
+       LEFT JOIN track__cart tc USING (cart_id)
+WHERE c.cart_uuid = ${cartUuid}::UUID
+  AND c.meta_account_user_id = ${userId}`,
+  )
+  return version
+}
+
 // Track counts shown next to the search: all tracks in the cart and those with an embedding.
 module.exports.queryCartTrackCounts = async (cartId) => {
   const [{ total, analysed }] = await pg.queryRowsAsync(
