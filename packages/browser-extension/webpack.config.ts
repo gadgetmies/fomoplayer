@@ -1,12 +1,13 @@
-const { DefinePlugin, EnvironmentPlugin } = require('webpack')
-const path = require('path')
-const fs = require('fs')
-const CleanWebpackPlugin = require('clean-webpack-plugin').CleanWebpackPlugin
-const CopyWebpackPlugin = require('copy-webpack-plugin')
-const HtmlWebpackPlugin = require('html-webpack-plugin')
+import { Configuration, DefinePlugin, EnvironmentPlugin } from 'webpack'
+import path = require('path')
+import fs = require('fs')
+import { CleanWebpackPlugin } from 'clean-webpack-plugin'
+import CopyWebpackPlugin = require('copy-webpack-plugin')
+import HtmlWebpackPlugin = require('html-webpack-plugin')
+import createSharedConfig = require('fomoplayer_shared/config')
 
-const config = require('./utils/config.js')
-const pkg = require('./package.json')
+import config = require('./utils/config')
+import pkg = require('./package.json')
 
 const SUPPORTED_BROWSERS = ['chrome', 'firefox', 'safari']
 const browser = process.env.BROWSER || 'chrome'
@@ -15,7 +16,7 @@ if (!SUPPORTED_BROWSERS.includes(browser)) {
 }
 
 const nodeEnv = process.env.NODE_ENV || 'development'
-const sharedConfig = require('fomoplayer_shared/config')(nodeEnv).config
+const sharedConfig = createSharedConfig(nodeEnv).config
 
 const sharedConfigForEnv = Object.fromEntries(
   Object.entries(sharedConfig).filter(([, value]) => value !== undefined && value !== null),
@@ -23,11 +24,11 @@ const sharedConfigForEnv = Object.fromEntries(
 
 const fileExtensions = ['jpg', 'jpeg', 'png', 'gif', 'eot', 'otf', 'svg', 'ttf', 'woff', 'woff2']
 
-const buildManifest = (baseContent) => {
+const buildManifest = (baseContent: Buffer) => {
   const base = JSON.parse(baseContent.toString())
   const overlayPath = path.join(__dirname, 'src', `manifest.${browser}.json`)
   const overlay = JSON.parse(fs.readFileSync(overlayPath, 'utf8'))
-  const merged = deepMerge(base, overlay)
+  const merged = deepMerge(base, overlay) as Record<string, unknown>
   return Buffer.from(
     JSON.stringify(
       {
@@ -42,10 +43,10 @@ const buildManifest = (baseContent) => {
   )
 }
 
-const deepMerge = (a, b) => {
+const deepMerge = (a: unknown, b: unknown): unknown => {
   if (Array.isArray(a) && Array.isArray(b)) return [...a, ...b]
   if (isPlainObject(a) && isPlainObject(b)) {
-    const out = { ...a }
+    const out: Record<string, unknown> = { ...a }
     for (const [key, value] of Object.entries(b)) {
       out[key] = key in a ? deepMerge(a[key], value) : value
     }
@@ -54,10 +55,10 @@ const deepMerge = (a, b) => {
   return b
 }
 
-const isPlainObject = (value) =>
+const isPlainObject = (value: unknown): value is Record<string, unknown> =>
   typeof value === 'object' && value !== null && Object.getPrototypeOf(value) === Object.prototype
 
-const options = {
+const options: Configuration = {
   mode: nodeEnv === 'development' ? 'development' : 'production',
   entry: {
     popup: path.join(__dirname, 'src', 'js', 'popup.ts'),
@@ -164,4 +165,4 @@ if (nodeEnv === 'development') {
   options.devtool = 'cheap-module-source-map'
 }
 
-module.exports = options
+export = options

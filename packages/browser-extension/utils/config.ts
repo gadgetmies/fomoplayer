@@ -1,5 +1,7 @@
+import createSharedConfig = require('fomoplayer_shared/config')
+
 const nodeEnv = process.env.NODE_ENV || 'development'
-const sharedConfig = require('fomoplayer_shared/config')(nodeEnv).config
+const sharedConfig = createSharedConfig(nodeEnv).config
 
 // Per repo CLAUDE.md: deployment URLs must come from the environment. The
 // extension bakes its backend URL into the bundle at build time, so this is
@@ -13,7 +15,7 @@ if (!defaultAppUrl) {
 }
 const apiUrl = sharedConfig.RAW_API_URL || `${defaultAppUrl}/api`
 
-module.exports = {
+export = {
   PLAYER_API_URL: JSON.stringify(apiUrl),
   PLAYER_UI_URL: JSON.stringify(defaultAppUrl),
   DEFAULT_APP_URL: JSON.stringify(defaultAppUrl),

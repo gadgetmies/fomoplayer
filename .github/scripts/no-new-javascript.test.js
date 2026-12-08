@@ -12,11 +12,6 @@ const root = path.resolve(__dirname, '../..')
 const ALLOWED = [
   // Database migrations are loaded by db-migrate, which does not run TypeScript.
   'packages/back/migrations/',
-  // Tool configuration and lint rules, loaded by ESLint and webpack.
-  'packages/back/eslint.config.js',
-  'packages/back/eslint-rules/',
-  'packages/browser-extension/webpack.config.js',
-  'packages/browser-extension/utils/',
   // The Safari app wrapper's page script, copied into the Xcode project as is.
   'packages/browser-extension/Fomo Player/',
   // npm bin entries: plain node shims that register tsx and load the TypeScript source.

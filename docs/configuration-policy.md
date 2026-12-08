@@ -18,7 +18,7 @@ it from configuration.
   `packages/front/vite.config.mts`); the code reads them as `import.meta.env.REACT_APP_*`.
 - **Browser extension:** the user-configured `appUrl` in
   `browser.storage.local`, falling back to `DEFAULT_APP_URL`, which the build
-  bakes in from `FRONTEND_URL` (`packages/browser-extension/utils/config.js`,
+  bakes in from `FRONTEND_URL` (`packages/browser-extension/utils/config.ts`,
   injected with webpack's `DefinePlugin`). The build throws when `FRONTEND_URL`
   is unset. Keep it that way: a silent fallback once shipped a production build
   that pointed at `localhost`.

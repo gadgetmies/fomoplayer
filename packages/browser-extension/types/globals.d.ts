@@ -1,5 +1,5 @@
-// Build-time constants injected by webpack's DefinePlugin (see utils/config.js
-// and webpack.config.js).
+// Build-time constants injected by webpack's DefinePlugin (see utils/config.ts
+// and webpack.config.ts).
 declare const DEFAULT_APP_URL: string
 declare const PLAYER_API_URL: string
 declare const PLAYER_UI_URL: string
