@@ -5,7 +5,14 @@ import './CartSearchControls.css'
  * The filters of a similarity search ("Find similar" on a track or a cart): Unheard only and New artists only.
  * `testIdPrefix` names the checkboxes `<prefix>-unheard-only` and `<prefix>-new-only`.
  */
-const SimilarityFilters = ({ onlyNew, newArtistsOnly, onChange, testIdPrefix }) => (
+export interface SimilarityFiltersProps {
+  onlyNew?: boolean
+  newArtistsOnly?: boolean
+  onChange: (changes: { onlyNew?: boolean; newArtistsOnly?: boolean }) => unknown
+  testIdPrefix: string
+}
+
+const SimilarityFilters = ({ onlyNew, newArtistsOnly, onChange, testIdPrefix }: SimilarityFiltersProps) => (
   <span className="similarity-filters" role="group" aria-label="Filters">
     <label className="cart-search-control" title="Leave out tracks you have already listened to">
       <input

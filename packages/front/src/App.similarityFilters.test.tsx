@@ -16,24 +16,26 @@ const CART_UUID = '0b8f5a52-3d1e-4c55-9f3a-1d2e3f4a5b6c'
 const similarTerm = { type: 'track', value: 'track:~42', id: 42, similar: true, name: 'Seed' }
 const cartTerm = { type: 'cart', value: `cart:~${CART_UUID}`, id: CART_UUID, similar: true, name: 'Picks' }
 
-let app
-let requests
+// The App is driven without rendering, so its state and setState are replaced by hand.
+// (any: test double of the App instance)
+let app: any
+let requests: string[]
 
-const lastRequest = () => new URLSearchParams(requests.at(-1).split('?')[1])
+const lastRequest = () => new URLSearchParams(requests.at(-1)!.split('?')[1])
 
 beforeEach(() => {
   browserHistory.replace('/tracks/new')
   requests = []
-  requestWithCredentials.mockImplementation(async ({ path }) => {
+  ;(requestWithCredentials as jest.Mock).mockImplementation(async ({ path }: { path: string }) => {
     requests.push(path)
     return { json: async () => ({ tracks: [], page: { offset: 0, limit: 100, total: 0 } }) }
   })
-  requestJSONwithCredentials.mockImplementation(async ({ path }) => {
+  ;(requestJSONwithCredentials as jest.Mock).mockImplementation(async ({ path }: { path: string }) => {
     requests.push(path)
     return { tracks: [], page: { offset: 0, limit: 0, total: 0 }, meta: { cartSearch: null } }
   })
   app = new App({})
-  app.setState = (update) => {
+  app.setState = (update: unknown) => {
     const partial = typeof update === 'function' ? update(app.state) : update
     if (partial) app.state = { ...app.state, ...partial }
   }
