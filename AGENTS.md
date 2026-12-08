@@ -83,7 +83,7 @@ Use the `user_notification_audio_sample*` and `store__track*` tables as models.
 On Bandcamp, a "preview" (in transforms, payloads and `tracks.previews`) streams
 the whole track, and its `duration` and `end_ms` equal the track length. Treat
 the preview window as the full track, so no 30-second skip logic. Mark a track
-heard when playback starts, as `onPlay` in `packages/front/src/Preview.js`
+heard when playback starts, as `onPlay` in `packages/front/src/Preview.tsx`
 does.
 
 ## Time-stretched audio as model input
