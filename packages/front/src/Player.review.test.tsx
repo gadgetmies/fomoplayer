@@ -1,10 +1,11 @@
-import Player from './Player'
-import { emptyCartReview } from './cartReview'
+import Player, { type PlayerProps } from './Player'
+import { emptyCartReview, type ReviewState } from './cartReview'
 
 // The player while the user reviews a cart: deciding the playing track moves on to the next track still to review,
 // and next / auto-advance step over decided tracks. Player is used without rendering; its callbacks are the boundary.
 
-const track = (id) => ({ id, previews: [{ store: 'beatport' }], stores: [{ name: 'Beatport' }] })
+// A minimal track: Player is used without rendering, so the test rows hold only what the player reads.
+const track = (id: number) => ({ id, previews: [{ store: 'beatport' }], stores: [{ name: 'Beatport' }] })
 const T1 = track(1)
 const T2 = track(2)
 const T3 = track(3)
@@ -18,8 +19,24 @@ const makePlayer = ({
   states = {},
   source = cartSource,
   reviewFilter = 'all',
+}: {
+  currentTrack?: ReturnType<typeof track>
+  enabled?: boolean
+  states?: Record<number, ReviewState>
+  source?: { key: string; label: string; path: string }
+  reviewFilter?: string
 } = {}) => {
-  const props = {
+  const cartReview = {
+    ...emptyCartReview,
+    cartUuid: 'cart-1',
+    cartId: 11,
+    available: true,
+    enabled,
+    reviewFilter,
+    states: { 1: null, 2: null, 3: null, 4: null, ...states } as Record<number, ReviewState>,
+  }
+  // The test sets further callbacks on it (onLoadMoreCartTracks), so it is a plain record.
+  const props: Record<string, any> = {
     mode: 'app',
     listState: 'new',
     tracks: { new: [], recentlyAdded: [] },
@@ -28,21 +45,13 @@ const makePlayer = ({
     stores: [{ storeName: 'Beatport' }],
     currentTrack,
     playingFrom: { source, tracks: cartTracks },
-    cartReview: {
-      ...emptyCartReview,
-      cartUuid: 'cart-1',
-      cartId: 11,
-      available: true,
-      enabled,
-      reviewFilter,
-      states: { 1: null, 2: null, 3: null, 4: null, ...states },
-    },
+    cartReview,
     onSetCurrentTrack: jest.fn(),
-    onDecideCartTrack: jest.fn(async (trackId) => props.cartReview.states[trackId]),
+    onDecideCartTrack: jest.fn(async (trackId: number): Promise<ReviewState> => cartReview.states[trackId]),
     onShowNotice: jest.fn(),
     onUpdateTracksClicked: jest.fn(),
   }
-  return { player: new Player(props), props }
+  return { player: new Player(props as unknown as PlayerProps), props }
 }
 
 describe('deciding the playing track of the cart under review', () => {
@@ -105,7 +114,7 @@ describe('stepping through the cart under review', () => {
 })
 
 describe('stepping through a review tab of the cart under review', () => {
-  const decided = { 1: 'accepted', 2: null, 3: 'rejected', 4: 'accepted' }
+  const decided: Record<number, ReviewState> = { 1: 'accepted', 2: null, 3: 'rejected', 4: 'accepted' }
 
   it('next on the Accepted tab plays the next accepted track', async () => {
     const { player, props } = makePlayer({ reviewFilter: 'accepted', states: decided })
@@ -148,11 +157,11 @@ describe('stepping through a review tab of the cart under review', () => {
 describe('stepping past the loaded tracks of the cart under review', () => {
   const T5 = { ...track(5), reviewState: 'accepted' }
   const T6 = { ...track(6), reviewState: null }
-  const allDecided = { 2: 'accepted', 3: 'rejected', 4: 'accepted' }
-  const withPages = (player, props, pages) => {
+  const allDecided: Record<number, ReviewState> = { 2: 'accepted', 3: 'rejected', 4: 'accepted' }
+  const withPages = (player: Player, props: Record<string, any>, pages: unknown[][]) => {
     props.onLoadMoreCartTracks = jest.fn(async () => (pages.length ? pages.shift() : null))
     const preview = { setPlaying: jest.fn() }
-    player.preview = { current: preview }
+    player.preview = { current: preview } as unknown as typeof player.preview
     return preview
   }
 
@@ -165,7 +174,7 @@ describe('stepping past the loaded tracks of the cart under review', () => {
     expect(props.onSetCurrentTrack).toHaveBeenCalledTimes(1)
     const [played, playingFrom] = props.onSetCurrentTrack.mock.calls[0]
     expect(played).toBe(T6)
-    expect(playingFrom.tracks.map(({ id }) => id)).toEqual([1, 2, 3, 4, 5, 6])
+    expect(playingFrom.tracks.map(({ id }: { id: number }) => id)).toEqual([1, 2, 3, 4, 5, 6])
   })
 
   it('next stops at the end of the cart when no page has a track to review', async () => {

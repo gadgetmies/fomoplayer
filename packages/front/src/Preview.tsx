@@ -3,7 +3,7 @@ import * as R from 'ramda'
 import { FontAwesomeIcon } from '@fortawesome/react-fontawesome'
 import * as L from 'partial.lenses'
 import './Preview.css'
-import Progress from './Progress.jsx'
+import Progress from './Progress'
 import WaveformGenerator from 'waveform-generator-web'
 import { requestWithCredentials } from './request-json-with-credentials'
 import Collection from './Collection'
@@ -14,7 +14,7 @@ import { entityNamesToUrlParam } from './searchTerms'
 import { getWaveformTimeline } from './waveformTimeline'
 import CopyToClipboardButton from './CopyToClipboardButton'
 import ShareLink from './ShareLink'
-import { CartDropDownButton } from './CartDropDownButton'
+import { CartDropDownButton as CartDropDownButtonComponent } from './CartDropDownButton'
 import Popup from './Popup'
 import { apiURL, serviceURL } from './config'
 import { search } from './events'
@@ -24,11 +24,172 @@ import { isSample } from './playQueue'
 import { formatDuration } from './duration'
 import { hasAlignment } from './abTiming'
 import ReviewButtons from './ReviewButtons'
+import type { ReviewState } from './cartReview'
+import type { AlignmentPair } from './abTiming'
+import type { CartRecord } from './App'
+import type { Cart } from 'fomoplayer_shared/types'
+import type { FollowsLike, EntityClickHandler } from './trackFunctions'
+import type { PlaySource } from './playQueue'
+import type {
+  StoreAuthorization,
+  StoreDetails,
+  TrackArtist,
+  TrackGenre,
+  TrackKey,
+  TrackLabel,
+  TrackRelease,
+  TrackStore,
+} from 'fomoplayer_shared/types'
 
-const safePropEq = (prop, value) => R.pipe(R.defaultTo({}), R.propEq(value, prop))
+// TODO(types): CartDropDownButton is still JavaScript, so TypeScript infers every prop as required; remove the cast when
+// it is typed.
+const CartDropDownButton = CartDropDownButtonComponent as unknown as React.ComponentType<Record<string, unknown>>
 
-class Preview extends Component {
-  constructor(props) {
+// What the waveform draws: see getWaveformTimeline.
+interface Timeline {
+  waveform: string | undefined
+  totalDuration: number
+  startOffset: number
+  endPosition: number | undefined
+  shouldSkip: boolean | undefined
+  toPositionPercent: (position: number) => number
+}
+
+// What the render methods share of the playing track and its cart state.
+interface PreviewCtx {
+  currentTrack: PreviewTrack | undefined
+  previews: PreviewItem[]
+  fullTracks: PreviewItem[] | undefined
+  processingCart?: boolean
+  inCart?: unknown
+  removeLabel: string
+  addLabel: string
+  trackId: number | string | undefined
+  currentCartId: number | string | undefined
+  cartFilter: string
+  onCartFilterChange: (cartFilter: string) => void
+  onClearCartFilter: () => void
+  shareLabel: string
+  shareContent: string
+  shareLink: string
+  currentTrackStores: TrackStore[] | undefined
+  searchString: string
+}
+
+// A preview of the playing item: a store's preview of a track, or the audio of an uploaded sample (store 'sample').
+export interface PreviewItem {
+  id: number | string
+  format: string
+  store: string
+  url: string | null
+  waveforms: string[]
+  start_ms: number | null
+  end_ms: number | null
+  length_ms?: number | null
+}
+
+// What the player reads of the item it plays: a track of the lists, or an uploaded sample (see sampleAsTrack in
+// playQueue.ts); a sample match also says which sample and preview it matched and where.
+export interface PreviewTrack {
+  id: number | string
+  title: string
+  version?: string | null
+  artists: TrackArtist[]
+  remixers: TrackArtist[]
+  labels: TrackLabel[]
+  releases?: TrackRelease[]
+  genres: TrackGenre[]
+  keys: TrackKey[]
+  stores: TrackStore[]
+  previews: PreviewItem[]
+  duration?: number | string | null
+  released: string | null
+  published: string | null
+  abPair?: AlignmentPair & { sampleId?: number | string; previewId?: number | string }
+}
+
+// The cart controls of the review of the playing track.
+export interface ReviewControls {
+  state: ReviewState
+  onDecide: (state: ReviewState) => void
+}
+
+export interface PreviewProps {
+  carts: CartRecord[]
+  currentTrack?: PreviewTrack
+  follows?: FollowsLike
+  inCarts: { id: number }[]
+  defaultCartId?: number
+  inDefaultCart?: boolean
+  inCurrentCart?: unknown
+  selectedCartId?: number
+  listState: string
+  mode?: string
+  newTracks: number | null
+  processingCart?: boolean
+  processingTrack?: number | string | null
+  selectedCart?: CartRecord
+  selectedCartIsPurchased?: boolean
+  showHint?: boolean
+  stores: StoreDetails[]
+  togglingCurrentInCart?: boolean
+  totalTracks: number | null
+  isMobile?: boolean
+  nextTrack?: PreviewTrack
+  markHeard: (id: number | string) => unknown
+  onCartButtonClick?: (trackId: number | string, cartId: number, inCart: boolean) => unknown
+  onCreateCartClick?: (name: string) => Promise<Cart | undefined>
+  onFollowClicked: () => void
+  onHelpButtonClicked?: () => void
+  onIgnoreClicked: (track: PreviewTrack | undefined) => void
+  onMarkAllHeardClicked?: unknown
+  onMarkPurchasedButtonClick?: (trackId: number) => unknown
+  onNext: () => unknown
+  onPlaybackFailed?: (track: PreviewTrack) => unknown
+  onPlaybackStarted?: (track: PreviewTrack | undefined) => void
+  onPlayPauseToggle: (playing: boolean, source?: string) => unknown
+  onPrevious: () => unknown
+  onToggleCurrentInCart?: unknown
+  onAddEntityToSearch?: EntityClickHandler
+  docked?: boolean
+  playingFrom?: PlaySource | null
+  reviewControls?: ReviewControls | null
+}
+
+interface PreviewState {
+  playing: boolean
+  position: number
+  mp3Preview: PreviewItem | undefined
+  waveform: string | undefined
+  totalDuration: number | undefined
+  previewUrl: string | undefined
+  volume: number
+  newCartName: string
+  preferFullTracks: boolean
+  nextDoubleClickStarted: boolean
+  previousDoubleClickStarted: boolean
+  cartFilter: string
+  embeddingMissing: boolean
+  dockedExpanded: boolean
+  loading?: boolean
+  mediaDurationMs?: number
+  streamRefreshed?: boolean
+  // TODO(types): nothing sets `authorizations`, so the Spotify full-track check in render never finds one.
+  authorizations?: StoreAuthorization[]
+}
+
+const safePropEq = (prop: string, value: unknown) => R.pipe(R.defaultTo({}), R.propEq(value, prop))
+
+class Preview extends Component<PreviewProps, PreviewState> {
+  _playPauseSource: string | undefined
+  // Seconds to seek to once the newly loaded source can play (where a sample match starts)
+  _pendingSeek: number | null
+  failedPreviewIds: Set<number | string>
+  audioContext?: AudioContext
+  previewCandidates: PreviewItem[] = []
+  previewElement: HTMLDivElement | null = null
+
+  constructor(props: PreviewProps) {
     super(props)
 
     this.state = {
@@ -58,18 +219,18 @@ class Preview extends Component {
 
     this.setVolume = this.setVolume.bind(this)
 
-    const actionHandlers = [
+    const actionHandlers: [MediaSessionAction, MediaSessionActionHandler][] = [
       ['play', () => this.setPlaying(true, 'media')],
       ['pause', () => this.setPlaying(false, 'media')],
       ['previoustrack', this.handlePreviousClick.bind(this)],
       ['nexttrack', this.handleNextClick.bind(this)],
       ['stop', () => this.setPlaying(false, 'media')],
-      ['seekbackward', ({ seekOffset }) => this.scan.bind(this, -seekOffset)],
-      ['seekforward', ({ seekOffset }) => this.scan.bind(this, seekOffset)],
+      ['seekbackward', ({ seekOffset }: MediaSessionActionDetails) => this.scan.bind(this, -seekOffset!)],
+      ['seekforward', ({ seekOffset }: MediaSessionActionDetails) => this.scan.bind(this, seekOffset!)],
       [
         'seekto',
-        ({ seekTime }) => {
-          this.getPlayer().currentTime = seekTime
+        ({ seekTime }: MediaSessionActionDetails) => {
+          this.getPlayer().currentTime = seekTime!
         },
       ],
     ]
@@ -83,7 +244,7 @@ class Preview extends Component {
     }
   }
 
-  setPlaying(playing, source) {
+  setPlaying(playing: boolean, source?: string) {
     const sourceToUse = source || this._playPauseSource
     this._playPauseSource = undefined
 
@@ -93,16 +254,16 @@ class Preview extends Component {
     this.props.onPlayPauseToggle(playing, sourceToUse)
   }
 
-  togglePlaying(source) {
+  togglePlaying(source?: string) {
     this._playPauseSource = source
     this.setState({ playing: !this.state.playing })
   }
 
   getPlayer() {
-    return this.refs['player0']
+    return this.refs['player0'] as HTMLAudioElement
   }
 
-  async updateTrack(track, preview) {
+  async updateTrack(track: PreviewTrack, preview: PreviewItem) {
     this.setState({
       position: 0,
       waveform: undefined,
@@ -113,7 +274,7 @@ class Preview extends Component {
       streamRefreshed: false,
     })
 
-    let url = preview.url
+    let url = preview.url as string
     if (!url) {
       url = await this.fetchPreviewUrl(preview)
     }
@@ -129,7 +290,7 @@ class Preview extends Component {
 
   // refresh: the URL we got could not be played, so the backend looks it up again from the store.
   // prefetch: asked ahead for the next track, so it does not take priority over a listener's request.
-  async fetchPreviewUrl(preview, { refresh = false, prefetch = false } = {}) {
+  async fetchPreviewUrl(preview: PreviewItem, { refresh = false, prefetch = false } = {}) {
     const query = [refresh && 'refresh=true', prefetch && 'prefetch=true'].filter(Boolean).join('&')
     const res = await requestWithCredentials({
       path: `/stores/${preview.store}/previews/${preview.id}${query ? `?${query}` : ''}`,
@@ -138,7 +299,7 @@ class Preview extends Component {
     return url
   }
 
-  async prefetchTrack(track) {
+  async prefetchTrack(track: PreviewTrack | undefined) {
     if (!track) return
     const previews = this.getMp3Previews(track, this.state.preferFullTracks)
     for (const preview of previews) {
@@ -151,7 +312,7 @@ class Preview extends Component {
       }
     }
   }
-  async componentDidUpdate(prevProps, prevState) {
+  async componentDidUpdate(prevProps: PreviewProps, prevState: PreviewState) {
     // Leaving Settings hides the docked bar: collapse it, so it comes back collapsed
     if (prevProps.docked && !this.props.docked) this.setDockedExpanded(false)
 
@@ -172,17 +333,17 @@ class Preview extends Component {
     }
 
     // The same track played as a sample match is a different item to play
-    const playbackKey = (track) => (track ? `${track.id}|${track.abPair?.sampleId ?? ''}` : null)
+    const playbackKey = (track: PreviewTrack | undefined) => (track ? `${track.id}|${track.abPair?.sampleId ?? ''}` : null)
     if (playbackKey(prevProps.currentTrack) !== playbackKey(this.props.currentTrack)) {
       const nextTrack = this.props.currentTrack
       if (!nextTrack) return
       this.setState({ loading: true, embeddingMissing: true })
       const abPair = nextTrack.abPair
-      this._pendingSeek = hasAlignment(abPair) ? abPair.offsetSeconds : null
+      this._pendingSeek = hasAlignment(abPair) ? abPair!.offsetSeconds! : null
       if (abPair) {
         // Commit an empty source first: when the match is the preview already loaded, setting the same URL again would not
         // reload the audio and the seek to the matched spot would never run
-        await new Promise((resolve) => this.setState({ previewUrl: undefined }, resolve))
+        await new Promise((resolve) => this.setState({ previewUrl: undefined }, resolve as () => void))
       }
       const candidates = this.getMp3Previews(nextTrack, this.state.preferFullTracks)
       // The match's offset is relative to the preview the sample matched, so play that preview
@@ -218,7 +379,7 @@ class Preview extends Component {
   // Try the track's previews in order, skipping ones that already failed for
   // this track. When none of them plays, report the failure so the player can
   // flag the track and move on to the next one.
-  async playFirstWorkingPreview(track) {
+  async playFirstWorkingPreview(track: PreviewTrack) {
     this.setState({ loading: true })
     for (const preview of this.previewCandidates) {
       if (this.failedPreviewIds.has(preview.id)) continue
@@ -239,50 +400,50 @@ class Preview extends Component {
     await this.props.onPlaybackFailed?.(track)
   }
 
-  getMp3Previews(track, preferFullTracks = false) {
+  getMp3Previews(track: PreviewTrack, preferFullTracks = false): PreviewItem[] {
     const storeSlugs = this.props.stores.map(({ storeName }) => storeName.toLowerCase())
     return L.collect(
       [
         'previews',
         L.choices(
           [
-            L.normalize(R.sortBy(L.get(['length_ms', (l) => (preferFullTracks ? -l : l)]))),
+            L.normalize(R.sortBy(L.get(['length_ms', (l: number) => (preferFullTracks ? -l : l)]))),
             L.ifElse(R.isEmpty, L.zero, []),
           ],
           [],
         ),
         L.satisfying(safePropEq('format', 'mp3')),
-        L.satisfying((preview) => preview && (preview.store === 'sample' || storeSlugs.includes(preview.store))),
+        L.satisfying((preview: PreviewItem) => preview && (preview.store === 'sample' || storeSlugs.includes(preview.store))),
       ],
       track,
     )
   }
 
-  getFirstMp3Preview(track, preferFullTracks = false) {
+  getFirstMp3Preview(track: PreviewTrack, preferFullTracks = false): PreviewItem | undefined {
     const storeSlugs = this.props.stores.map(({ storeName }) => storeName.toLowerCase())
     return L.get(
       [
         'previews',
         L.choices(
           [
-            L.filter(({ store }) => (preferFullTracks ? store === 'bandcamp' : store !== 'bandcamp')),
+            L.filter(({ store }: PreviewItem) => (preferFullTracks ? store === 'bandcamp' : store !== 'bandcamp')),
             L.ifElse(R.isEmpty, L.zero, []),
           ],
           [],
         ),
         L.satisfying(safePropEq('format', 'mp3')),
-        L.satisfying((preview) => preview && (preview.store === 'sample' || storeSlugs.includes(preview.store))),
+        L.satisfying((preview: PreviewItem) => preview && (preview.store === 'sample' || storeSlugs.includes(preview.store))),
       ],
       track,
     )
   }
 
-  getWaveform(track) {
+  getWaveform(track: PreviewTrack) {
     const preview = this.getFirstMp3Preview(track, this.state.preferFullTracks)
     return preview?.waveforms?.[0]
   }
 
-  async updateWaveform(previewUrl) {
+  async updateWaveform(previewUrl: string) {
     try {
       const blob = await fetch(previewUrl).then((r) => r.blob())
       const fileArrayBuffer = await blob.arrayBuffer()
@@ -291,21 +452,21 @@ class Preview extends Component {
         waveformWidth: 1024,
         waveformHeight: 170,
         waveformColor: '#cbcbcb',
-      })
+      } as Parameters<WaveformGenerator['getWaveform']>[0])
 
-      const audioBuffer = await this.audioContext.decodeAudioData(fileArrayBuffer)
+      const audioBuffer = await this.audioContext!.decodeAudioData(fileArrayBuffer)
       this.setState({ waveform: pngWaveformURL, totalDuration: audioBuffer.duration * 1000 })
     } catch (e) {
       console.error(e)
     }
   }
 
-  setVolume(volume) {
+  setVolume(volume: number) {
     this.setState({ volume: volume * 100 })
     this.getPlayer().volume = volume
   }
 
-  scan(step) {
+  scan(step: number) {
     this.getPlayer().currentTime = this.getPlayer().currentTime + step
   }
 
@@ -315,8 +476,8 @@ class Preview extends Component {
     navigator.mediaSession.metadata = null
     navigator.mediaSession.playbackState = 'playing'
     navigator.mediaSession.metadata = new MediaMetadata({
-      artist: `${namesToString(this.props.currentTrack.artists)}`,
-      title: this.props.currentTrack.title,
+      artist: `${namesToString(this.props.currentTrack!.artists)}`,
+      title: this.props.currentTrack!.title,
     })
   }
 
@@ -374,7 +535,7 @@ class Preview extends Component {
     const mp3Preview = this.state.mp3Preview
     // A sample is the user's own clip: it is played whole, however long it is
     if (mp3Preview?.store === 'sample') return false
-    const isLongPreview = mp3Preview && mp3Preview.end_ms - mp3Preview.start_ms > 130000
+    const isLongPreview = mp3Preview && mp3Preview.end_ms! - mp3Preview.start_ms! > 130000
     return !this.state.preferFullTracks && isLongPreview
   }
 
@@ -382,9 +543,9 @@ class Preview extends Component {
     return this.state.mp3Preview
       ? this.getShouldSkip()
         ? {
-            length_ms: this.state.mp3Preview.length_ms * 0.4,
-            start_ms: Math.max(this.state.mp3Preview.start_ms, this.state.mp3Preview.length_ms * 0.3),
-            end_ms: Math.min(this.state.mp3Preview.end_ms, this.state.mp3Preview.length_ms * 0.7),
+            length_ms: this.state.mp3Preview.length_ms! * 0.4,
+            start_ms: Math.max(this.state.mp3Preview.start_ms!, this.state.mp3Preview.length_ms! * 0.3),
+            end_ms: Math.min(this.state.mp3Preview.end_ms!, this.state.mp3Preview.length_ms! * 0.7),
           }
         : {
             length_ms: this.state.mp3Preview.length_ms,
@@ -398,10 +559,10 @@ class Preview extends Component {
     if (!this.props.currentTrack) return -1
     const previewDetails = this.getPreviewDetails()
 
-    return ((previewDetails ? previewDetails.length_ms : this.props.currentTrack.duration) / 5 / 1000) | 7
+    return ((previewDetails ? (previewDetails.length_ms as number) : (this.props.currentTrack!.duration as number)) / 5 / 1000) | 7
   }
 
-  onCartFilterChange(cartFilter) {
+  onCartFilterChange(cartFilter: string) {
     this.setState({ cartFilter })
   }
 
@@ -413,13 +574,13 @@ class Preview extends Component {
   renderTrackTitle() {
     const currentTrack = this.props.currentTrack
     return isSample(currentTrack)
-      ? artistsAndTitle('Your sample', currentTrack.title)
-      : trackArtistsAndTitle(currentTrack, this.props.follows, this.props.onAddEntityToSearch)
+      ? artistsAndTitle('Your sample', currentTrack!.title)
+      : trackArtistsAndTitle(currentTrack!, this.props.follows, this.props.onAddEntityToSearch)
   }
 
   // The track's labels (with follow links) after a caption: "Labels:" in the panel's details, "On:" in the docked bar
   renderLabelsDetail(caption = 'Labels:') {
-    const labels = this.props.currentTrack.labels
+    const labels = this.props.currentTrack!.labels
     return (
       <>
         <span className="preview_label">{caption}</span>{' '}
@@ -469,7 +630,22 @@ class Preview extends Component {
   // The waveform with its loading overlay, the embedding strip under it and Preview / Listen on its ends: the panel's
   // and the docked bar's, so the two stay alike. children holds what only one copy has (the panel's audio element);
   // placement keeps their radio ids apart.
-  renderWaveform(ctx, { placement, timeline, children = null, className = '', testId }) {
+  renderWaveform(
+    ctx: PreviewCtx,
+    {
+      placement,
+      timeline,
+      children = null,
+      className = '',
+      testId,
+    }: {
+      placement: string
+      timeline: Timeline
+      children?: React.ReactNode
+      className?: string
+      testId?: string
+    },
+  ) {
     const { waveform, totalDuration, startOffset, endPosition, shouldSkip, toPositionPercent } = timeline
     const { currentTrack } = ctx
     return (
@@ -525,13 +701,16 @@ class Preview extends Component {
   }
 
   // Seeks to the clicked spot of a waveform that spans the timeline (the panel's waveform or the docked bar's).
-  seekFromWaveformClick(e, { totalDuration, startOffset, endPosition }) {
+  seekFromWaveformClick(
+    e: React.MouseEvent<HTMLElement>,
+    { totalDuration, startOffset, endPosition }: Pick<Timeline, 'totalDuration' | 'startOffset' | 'endPosition'>,
+  ) {
     // Nothing to map the click onto before the length of the audio is known
     if (e.button !== 0 || !totalDuration) return
     const boundingRect = e.currentTarget.getBoundingClientRect()
     const trackPositionPercent = (e.clientX - boundingRect.left) / e.currentTarget.clientWidth
     const clickedPosition = totalDuration * trackPositionPercent
-    if (clickedPosition > endPosition || clickedPosition < startOffset) {
+    if (clickedPosition > endPosition! || clickedPosition < startOffset) {
       if (this.getShouldSkip()) {
         this.setState({ preferFullTracks: true })
       } else {
@@ -543,7 +722,14 @@ class Preview extends Component {
   }
 
   // The waveform with the played part highlighted and the parts outside the preview dimmed, sized by its container
-  renderWaveformLayers({ waveform, toPositionPercent, shouldSkip, startOffset, endPosition, totalDuration }) {
+  renderWaveformLayers({
+    waveform,
+    toPositionPercent,
+    shouldSkip,
+    startOffset,
+    endPosition,
+    totalDuration,
+  }: Timeline) {
     const edgeOverlayClass = shouldSkip ? 'waveform_clip-edge-overlay-skip' : 'waveform_clip-edge-overlay'
     return (
       <>
@@ -572,7 +758,7 @@ class Preview extends Component {
         />
         <div
           className={edgeOverlayClass}
-          style={{ width: `${100 - (100 * endPosition) / totalDuration}%`, right: 0 }}
+          style={{ width: `${100 - (100 * endPosition!) / totalDuration}%`, right: 0 }}
         />
       </>
     )
@@ -581,7 +767,14 @@ class Preview extends Component {
   // The track's actions (cart, find similar, follow, ignore, share): in the panel's button row, and split between the
   // docked bar ('buttons') and the popup above it ('share'). popupAbove opens their popups upwards, for the bar at the
   // bottom of the viewport.
-  renderTrackActions(ctx, { popupAbove, include = 'all', sharePopupClassName = 'popup_content-left' }) {
+  renderTrackActions(
+    ctx: PreviewCtx,
+    {
+      popupAbove,
+      include = 'all',
+      sharePopupClassName = 'popup_content-left',
+    }: { popupAbove: boolean; include?: 'all' | 'buttons' | 'share'; sharePopupClassName?: string },
+  ) {
     const {
       currentTrack,
       processingCart,
@@ -786,7 +979,7 @@ class Preview extends Component {
 
   // Preview / Listen and the store whose audio plays, on the ends of a waveform: the panel's and the docked bar's.
   // placement keeps the radio ids and groups of the two copies apart.
-  renderSourceSelect(ctx, placement) {
+  renderSourceSelect(ctx: PreviewCtx, placement: string) {
     const { previews, fullTracks } = ctx
     return (
       <>
@@ -819,7 +1012,7 @@ class Preview extends Component {
           {previews.length > 0 && (
             <div className="preview-icons-container select-icon--container" style={{ left: 2 }}>
               {previews
-                ?.reduce((acc, cur) => (acc.some(({ store }) => store === cur.store) ? acc : [...acc, cur]), [])
+                ?.reduce<PreviewItem[]>((acc, cur) => (acc.some(({ store }) => store === cur.store) ? acc : [...acc, cur]), [])
                 .map(({ id, store }) => (
                   <span key={id} onMouseDown={(e) => e.stopPropagation()}>
                     <input
@@ -864,10 +1057,10 @@ class Preview extends Component {
           >
             Listen
           </label>{' '}
-          {fullTracks?.length > 0 && (
+          {fullTracks && fullTracks.length > 0 && (
             <div className="preview-icons-container select-icon--container">
               {fullTracks
-                ?.reduce((acc, cur) => (acc.some(({ store }) => store === cur.store) ? acc : [...acc, cur]), [])
+                ?.reduce<PreviewItem[]>((acc, cur) => (acc.some(({ store }) => store === cur.store) ? acc : [...acc, cur]), [])
                 .map(({ id, store }) => (
                   <span key={id} onMouseDown={(e) => e.stopPropagation()}>
                     <input
@@ -890,7 +1083,7 @@ class Preview extends Component {
   }
 
   // Open the track in a store or search for it
-  renderStoreLinks(ctx) {
+  renderStoreLinks(ctx: PreviewCtx) {
     const { currentTrackStores, searchString } = ctx
     return (
       <div className="preview_links_container">
@@ -901,8 +1094,8 @@ class Preview extends Component {
           <div className="available_on_list">
             {currentTrackStores?.map(({ name, url, release: { url: releaseUrl } }) => (
               <a
-                key={url || releaseUrl}
-                href={url || releaseUrl}
+                key={url || releaseUrl!}
+                href={url || releaseUrl || undefined}
                 target="_blank"
                 rel="noopener noreferrer"
                 className={'pill pill-small pill-link pill-link-large preview-pill_link pill-link-expand'}
@@ -920,7 +1113,7 @@ class Preview extends Component {
             <span className="preview_actions_title">Search</span>
             <div style={{ display: 'flex', gap: 4 }} className="search_from_list">
               {this.props.stores
-                ?.filter(({ storeName }) => currentTrackStores.every(({ name }) => storeName !== name))
+                ?.filter(({ storeName }) => currentTrackStores!.every(({ name }) => storeName !== name))
                 .map(({ storeName, searchUrl }) => {
                   if (!searchUrl) return null
                   return (
@@ -970,7 +1163,7 @@ class Preview extends Component {
 
   // The docked bar's expand button: on wider screens it opens a popup above the bar's right end; on phones it swaps the
   // bar for the full player panel the track lists show.
-  setDockedExpanded(open) {
+  setDockedExpanded(open: boolean) {
     if (open === this.state.dockedExpanded) return
     this.setState({ dockedExpanded: open })
     if (open) {
@@ -987,11 +1180,11 @@ class Preview extends Component {
   }
 
   // A press outside the player (and outside the popups its controls open, which live inside it) closes the controls
-  onDocumentMouseDownWhileDockedExpanded = (e) => {
-    if (this.previewElement && !this.previewElement.contains(e.target)) this.setDockedExpanded(false)
+  onDocumentMouseDownWhileDockedExpanded = (e: MouseEvent) => {
+    if (this.previewElement && !this.previewElement.contains(e.target as Node)) this.setDockedExpanded(false)
   }
 
-  onKeyDownWhileDockedExpanded = (e) => {
+  onKeyDownWhileDockedExpanded = (e: KeyboardEvent) => {
     if (e.key === 'Escape') this.setDockedExpanded(false)
   }
 
@@ -1000,7 +1193,7 @@ class Preview extends Component {
   }
 
   // Behind the bar's expand button on wider screens, in a popup at its right end: share, then the store links
-  renderDockedMore(ctx) {
+  renderDockedMore(ctx: PreviewCtx) {
     return (
       <>
         <div className="preview_actions_wrapper docked-player_share">
@@ -1018,7 +1211,15 @@ class Preview extends Component {
 
   // The player on pages without a track list (Settings): a bar docked to the bottom of the viewport. The full panel,
   // with the one audio element, stays mounted but hidden so playback continues; on phones the expand button shows it.
-  renderDockedBar({ waveform, totalDuration, startOffset, endPosition, shouldSkip, toPositionPercent, ctx }) {
+  renderDockedBar({
+    waveform,
+    totalDuration,
+    startOffset,
+    endPosition,
+    shouldSkip,
+    toPositionPercent,
+    ctx,
+  }: Timeline & { ctx: PreviewCtx }) {
     const currentTrack = this.props.currentTrack
     const expanded = this.state.dockedExpanded
     return (
@@ -1053,7 +1254,7 @@ class Preview extends Component {
             {this.renderPlaybackButtons()}
             <div className="docked-player_info">
               <span className="docked-player_title">{this.renderTrackTitle()}</span>
-              {currentTrack.labels?.length ? (
+              {currentTrack!.labels?.length ? (
                 <div className="docked-player_labels">{this.renderLabelsDetail('On:')}</div>
               ) : null}
               {this.renderPlayingFrom()}
@@ -1101,7 +1302,7 @@ class Preview extends Component {
       previewDetails: currentTrack ? previewDetails : null,
       // A sample without a waveform rendered at upload has no stored duration: use the audio's own until the player
       // has generated the waveform
-      trackDuration: currentTrack?.duration ?? (isSample(currentTrack) ? this.state.mediaDurationMs : undefined),
+      trackDuration: (currentTrack?.duration as number | undefined) ?? (isSample(currentTrack) ? this.state.mediaDurationMs : undefined),
       generatedWaveformDuration: this.state.totalDuration,
       shouldSkip,
     })
@@ -1117,10 +1318,10 @@ class Preview extends Component {
       : ''
 
     const selectedCart = this.props.selectedCart
-    const cartLink = new URL(`/carts/${selectedCart?.uuid}`, window.location).toString()
+    const cartLink = new URL(`/carts/${selectedCart?.uuid}`, window.location.href).toString()
     const cartName = selectedCart?.name
 
-    const artistsAndRemixers = R.uniq([currentTrack?.artists, currentTrack?.remixers].flat())
+    const artistsAndRemixers = R.uniq([currentTrack?.artists, currentTrack?.remixers].flat()) as TrackArtist[]
     const title = `${currentTrack?.title} ${currentTrack?.version ? `(${currentTrack?.version})` : ''}`
 
     const [shareLabel, shareContent, shareLink] =
@@ -1130,7 +1331,7 @@ class Preview extends Component {
             `Listen to "${namesToString(
               artistsAndRemixers,
             )} - ${title}" in "${cartName}" on Fomo Player: ${`${cartLink}#${
-              this.props.selectedCart?.tracks?.findIndex(({ id }) => id === currentTrack?.id) + 1
+              (this.props.selectedCart?.tracks?.findIndex(({ id }) => id === currentTrack?.id) as number) + 1
             }`}`,
             serviceURL,
           ]
@@ -1143,11 +1344,16 @@ class Preview extends Component {
           ]
 
     const previews =
-      currentTrack?.previews?.filter(({ store }) => store !== 'bandcamp' && this.props.stores.includes(store)) || []
-    const spotifyAuthorization = this.state.authorizations?.find(R.propEq('Spotify', 'store_name'))
+      currentTrack?.previews?.filter(
+        // TODO(types): `stores` holds store objects, not store codes, so this never matches and `previews` is always empty
+        ({ store }) => store !== 'bandcamp' && (this.props.stores as unknown as string[]).includes(store),
+      ) || []
+    const spotifyAuthorization = this.state.authorizations?.find(R.propEq('Spotify' as string, 'store_name'))
     const fullTracks = currentTrack?.previews?.filter(
       ({ store }) =>
-        ['bandcamp', ...[spotifyAuthorization ? ['spotify'] : []]].includes(store) && this.props.stores.includes(store),
+        // TODO(types): as above, `stores` holds objects, so this never matches either
+        ['bandcamp', ...[spotifyAuthorization ? ['spotify'] : []]].includes(store) &&
+        (this.props.stores as unknown as string[]).includes(store),
     )
 
     const trackId = currentTrack?.id
@@ -1180,7 +1386,7 @@ class Preview extends Component {
         }}
         onPlay={async () => {
           this.props.onPlaybackStarted?.(currentTrack)
-          await this.props.markHeard(currentTrack.id)
+          await this.props.markHeard(currentTrack!.id)
         }}
         onPlaying={() => {
           if (!shouldSkip && this.state.position === 0) {
@@ -1203,9 +1409,9 @@ class Preview extends Component {
           }
           if (shouldSkip && this.state.position === 0) {
             this.setState({
-              position: previewDetails.start_ms,
+              position: previewDetails!.start_ms!,
             })
-            this.getPlayer().currentTime = (previewDetails.start_ms - mp3Preview.start_ms) / 1000
+            this.getPlayer().currentTime = (previewDetails!.start_ms! - mp3Preview!.start_ms!) / 1000
           }
           this.play()
         }}
@@ -1214,19 +1420,19 @@ class Preview extends Component {
           const { currentTime } = currentTarget
           this.setState({ position: currentTime * 1000 })
           try {
-            mp3Preview.length_ms &&
+            mp3Preview!.length_ms &&
               currentTime &&
-              currentTime < mp3Preview.length_ms / 1000 &&
+              currentTime < mp3Preview!.length_ms / 1000 &&
               navigator.mediaSession.setPositionState({
-                duration: mp3Preview.length_ms / 1000,
+                duration: mp3Preview!.length_ms / 1000,
                 playbackRate: 1,
                 position: currentTime,
               })
-            if (this.getShouldSkip() && currentTime * 1000 > previewDetails.end_ms) {
+            if (this.getShouldSkip() && currentTime * 1000 > previewDetails!.end_ms!) {
               this.props.onNext()
             }
           } catch (e) {
-            console.error(e, currentTime, mp3Preview.length_ms)
+            console.error(e, currentTime, mp3Preview!.length_ms)
           }
         }}
         onError={async (e) => {
@@ -1259,7 +1465,7 @@ class Preview extends Component {
         src={this.state.previewUrl}
       />
     )
-    const ctx = {
+    const ctx: PreviewCtx = {
       currentTrack,
       previews,
       fullTracks,
@@ -1328,7 +1534,7 @@ class Preview extends Component {
                           ? null
                           : followableNameLinks(
                               currentTrack.releases,
-                              [],
+                              [] as unknown as FollowsLike,
                               'release',
                               ', ',
                               ' & ',
@@ -1344,14 +1550,15 @@ class Preview extends Component {
                       <br />
                       <span className="preview_label">BPM:</span>{' '}
                       <span className="preview_detail">
-                        {currentTrackStores.map(R.prop('bpm')).filter(R.identity).map(Math.round).join(', ') || '-'}
+                        {(currentTrackStores!.map(R.prop('bpm')).filter(R.identity) as number[]).map(Math.round).join(', ') || '-'}
                       </span>
                       <br />
                       <span className="preview_label">Key:</span>{' '}
                       <span className="preview_detail">
+                        {/* TODO(types): keys have no `id` (they are `{ system, key }`), so every key lands in one group */}
                         {currentTrack.keys?.length
-                          ? Object.entries(R.groupBy(R.prop('id'), currentTrack.keys))
-                              .map(([_id, keys]) => keys.map(R.prop('key')).join('/'))
+                          ? Object.entries(R.groupBy(R.prop('id') as unknown as (key: TrackKey) => string, currentTrack.keys))
+                              .map(([_id, keys]) => keys!.map(R.prop('key')).join('/'))
                               .join(', ')
                           : '-'}
                       </span>
@@ -1407,12 +1614,12 @@ class Preview extends Component {
     )
   }
 
-  async onPreviewStoreClicked(id) {
+  async onPreviewStoreClicked(id: number | string) {
     this.setState({ loading: true })
     try {
-      const preview = this.props.currentTrack.previews.find(R.propEq(id, 'id'))
+      const preview = this.props.currentTrack!.previews.find(R.propEq(id, 'id'))!
 
-      await this.updateTrack(this.props.currentTrack, preview)
+      await this.updateTrack(this.props.currentTrack!, preview)
       this.setState({ mp3Preview: preview, position: 0, loading: false })
     } catch (e) {
       console.error(e)

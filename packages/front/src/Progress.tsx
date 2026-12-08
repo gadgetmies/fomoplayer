@@ -1,6 +1,14 @@
 import React from 'react'
 
-export default function ({ percent, height, barColor, bgColor, vertical, ...props }) {
+interface ProgressProps extends React.HTMLAttributes<HTMLDivElement> {
+  percent: number
+  height?: number | string
+  barColor?: string
+  bgColor?: string
+  vertical?: boolean
+}
+
+export default function ({ percent, height, barColor, bgColor, vertical, ...props }: ProgressProps) {
   return (
     <div
       {...props}
