@@ -898,7 +898,7 @@ marking it missing.
 ### Fixture fingerprint re-extraction
 
 The backend's hermetic regression test
-(`packages/back/test/tests/admin/sample-matching-regression.js`)
+(`packages/back/test/tests/admin/sample-matching-regression.ts`)
 reads fingerprints from `packages/back/test/fixtures/sample-matching/`
 so CI does not need Panako installed. Re-extract those fixtures from
 this directory whenever the analyser's Panako config changes:
