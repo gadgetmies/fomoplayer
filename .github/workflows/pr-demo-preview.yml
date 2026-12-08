@@ -64,7 +64,7 @@ jobs:
       # committed browser test relative to packages/back/, e.g.:
       #
       #   ```demo-preview
-      #   test/browser/playback.js
+      #   test/browser/playback.ts
       #   ```
       - name: Extract test file from PR body
         id: demo
@@ -127,7 +127,9 @@ jobs:
           cd packages/back
           TEST_FILE="${{ steps.demo.outputs.test_file }}"
           TEST_DIR=$(dirname "$TEST_FILE")
-          TEST_REGEX="$(basename "$TEST_FILE" | sed 's/\./\\./g')$"
+          # Match the test by its name without the extension: a PR body written before the tests became TypeScript still
+          # names the .js file.
+          TEST_REGEX="$(basename "$TEST_FILE" | sed -E 's/\.(js|ts)$//; s/\./\\./g')\.(js|ts)$"
           yarn ci:demo "$TEST_DIR" --regex "$TEST_REGEX"
 
       # Guard against a regression of the zero-byte-video bug: Playwright only
@@ -159,7 +161,7 @@ jobs:
       # test failure so a failing run's trace is still safe to inspect.
       - name: Redact trace
         if: always()
-        run: node --import tsx packages/back/test/lib/redact-trace.js "${{ github.workspace }}/demo-output"
+        run: node --import tsx packages/back/test/lib/redact-trace.ts "${{ github.workspace }}/demo-output"
         # OIDC_TOKEN is already in env from step 4 (used as a literal to scrub).
 
       # ── 6c. Publish the redacted trace to gh-pages for one-click viewing ──

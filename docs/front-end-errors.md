@@ -45,5 +45,5 @@ when it cannot continue otherwise.
   in `frontErrors.test.js`.
 - `?crashTest=<part>` makes a part fail until it has been restored once. `?crashTest=<part>:2` makes it fail twice, so
   it ends up on the "could not be shown" message. `?crashTest=1` still crashes the whole page.
-- The browser test `packages/back/test/browser/front-errors.js` and the demo tests `front-errors-local.js` /
-  `front-errors-preview.js` use these hooks.
+- The browser test `packages/back/test/browser/front-errors.ts` and the demo tests `front-errors-local.ts` /
+  `front-errors-preview.ts` use these hooks.

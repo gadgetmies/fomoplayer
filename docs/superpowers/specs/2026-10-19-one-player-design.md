@@ -92,7 +92,7 @@ Under the title: `Playing from <link to source.path>source.label</link>`.
 
 - Jest: `playQueue.test.js` (sources, live vs snapshot, stepping, skipping
   unplayable tracks).
-- Demo tests (paired, shared steps in `test/lib/one-player-steps.js`):
+- Demo tests (paired, shared steps in `test/lib/one-player-steps.ts`):
   `one-player-local.js` / `one-player-preview.js` — play a track from Recent,
   open Settings: the docked player shows it with "Playing from Discover ·
   Recent" and keeps playing; next on the docked player advances within Recent;
