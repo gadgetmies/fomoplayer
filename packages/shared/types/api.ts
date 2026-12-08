@@ -28,7 +28,7 @@ export interface UserTrackListResponse extends UserTrackListPage {
   meta: UserTracksMeta
 }
 
-/** GET /api/tracks?q=: `searchForTracks` in back/routes/shared/db/search.js. */
+/** GET /api/tracks?q=: `searchForTracks` in back/routes/shared/db/search.ts. */
 export interface SearchTracksResponse {
   tracks: Track[]
   total: number

@@ -72,7 +72,7 @@ const startOnce = async ({ env: envOverrides = {} } = {}) => {
   const deadline = Date.now() + 30000
 
   return new Promise((resolve, reject) => {
-    const server = spawn('node', ['index.js'], {
+    const server = spawn('node', ['index.ts'], {
       cwd: BACKEND_ROOT,
       env: {
         ...process.env,
