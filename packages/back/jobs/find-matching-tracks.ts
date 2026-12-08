@@ -1,22 +1,29 @@
-const pg = require('fomoplayer_shared').db.pg
-const sql = require('sql-template-strings')
-const R = require('ramda')
-const { insertSource } = require('./watches/shared/db.js')
-const { addStoreTracksToUsers, getUsersFollowingLabel } = require('../routes/shared/tracks.js')
-const logger = require('fomoplayer_shared').logger(__filename)
+import shared = require('fomoplayer_shared')
+const pg = shared.db.pg
+import sql from 'sql-template-strings'
+import R = require('ramda')
+import { insertSource } from './watches/shared/db'
+import { addStoreTracksToUsers, getUsersFollowingLabel } from '../routes/shared/tracks'
+const logger = shared.logger(__filename)
 
-const beatportModule = require('../routes/stores/beatport/logic')
-const spotifyModule = require('../routes/stores/spotify/logic')
+import beatportModule = require('../routes/stores/beatport/logic')
+import spotifyModule = require('../routes/stores/spotify/logic')
 
-async function processMissingBeatportTracks(missingFromBeatport, sourceId) {
+interface MissingTrack {
+  id: number
+  isrc: string
+  stores: { id: number; name: string }[]
+}
+
+async function processMissingBeatportTracks(missingFromBeatport: MissingTrack[] | undefined, sourceId: number) {
   logger.debug('Prosessing missing Beatport tracks', { missingFromBeatport })
-  let beatportTracks = []
+  let beatportTracks: any[] = [] // Beatport API tracks (JS module, shape not typed yet)
   try {
     beatportTracks = missingFromBeatport
       ? await beatportModule.getTracksForISRCs(missingFromBeatport.map(R.prop('isrc')))
       : []
     logger.debug('Beatport tracks for ISRCs', { beatportTracks })
-    const beatportLabelTracks = R.groupBy(R.path(['label', 'id']))(beatportTracks)
+    const beatportLabelTracks = R.groupBy(R.path(['label', 'id']) as (track: any) => string)(beatportTracks)
     for (const [labelId, tracks] of Object.entries(beatportLabelTracks)) {
       // TODO: optimise to use only one query
       if (labelId === undefined) {
@@ -27,16 +34,16 @@ async function processMissingBeatportTracks(missingFromBeatport, sourceId) {
       await addStoreTracksToUsers(beatportModule.storeUrl, tracks, users, sourceId, false)
     }
     logger.debug('Beatport tracks added to users', { beatportTracks })
-    return { errors: [] }
+    return { errors: [] as { message: string; stack?: string }[] }
   } catch (e) {
     logger.error('Beatport ISRC search failed', e)
-    return { errors: [{ message: e.message, stack: e.stack }] }
+    return { errors: [{ message: (e as Error).message, stack: (e as Error).stack }] }
   }
 }
 
-async function processMissingSpotifyTracks(missingFromSpotify, sourceId) {
+async function processMissingSpotifyTracks(missingFromSpotify: MissingTrack[] | undefined, sourceId: number) {
   logger.debug('Prosessing missing Spotify tracks', { missingFromSpotify })
-  let spotifyTracks = []
+  let spotifyTracks: any[] = [] // Spotify API tracks (JS module, shape not typed yet)
   try {
     spotifyTracks = missingFromSpotify
       ? await spotifyModule.getTracksForISRCs(missingFromSpotify.map(R.prop('isrc')))
@@ -44,18 +51,18 @@ async function processMissingSpotifyTracks(missingFromSpotify, sourceId) {
     logger.debug('Spotify tracks for ISRCs', { spotifyTracks })
     await addStoreTracksToUsers(spotifyModule.storeUrl, spotifyTracks, [], sourceId, false)
     logger.debug('Spotify tracks added to users', { spotifyTracks })
-    return { errors: [] }
+    return { errors: [] as { message: string; stack?: string }[] }
   } catch (e) {
     logger.error('Spotify ISRC search failed', e)
-    return { errors: [{ message: e.message, stack: e.stack }] }
+    return { errors: [{ message: (e as Error).message, stack: (e as Error).stack }] }
   }
 }
 
-module.exports.findMatchingTracks = async (jobDetails) => {
+export const findMatchingTracks = async (jobDetails: unknown) => {
   logger.debug('findMatchingTracks', { jobDetails })
   const sourceId = await insertSource({ operation: 'findMatchingTracks', jobDetails })
 
-  const missingFromOneStore = await pg.queryRowsAsync(sql`
+  const missingFromOneStore = await pg.queryRowsAsync<MissingTrack>(sql`
     -- findMatchingTracks
     SELECT track_id                                                         AS id
          , track_isrc                                                       AS isrc
@@ -78,7 +85,7 @@ module.exports.findMatchingTracks = async (jobDetails) => {
   `)
 
   // TODO: move to SQL
-  const missing = Object.values(R.groupBy(R.path(['stores', 0, 'id']))(missingFromOneStore))
+  const missing = Object.values(R.groupBy(R.path(['stores', 0, 'id']) as (track: MissingTrack) => string)(missingFromOneStore))
   const missingFromBeatport = missing.find(R.pathEq('Spotify', ['0', 'stores', 0, 'name']))
   const missingFromSpotify = missing.find(R.pathEq('Beatport', ['0', 'stores', 0, 'name']))
 

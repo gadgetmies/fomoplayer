@@ -1,16 +1,53 @@
-const { updatePlaylistTracks, updateLabelTracks, updateArtistTracks } = require('../../../routes/shared/tracks')
-const {
-  getArtistFollowDetails,
-  getLabelFollowDetails,
-  getPlaylistFollowDetails,
-  insertSource,
-  updateSourceDetails,
-} = require('./db')
-const { setArtistFetchFailed, setLabelFetchFailed, setPlaylistFetchFailed } = require('../../../routes/shared/db/watch')
-const logger = require('fomoplayer_shared').logger(__filename)
+import { updatePlaylistTracks, updateLabelTracks, updateArtistTracks } from '../../../routes/shared/tracks'
+import { getArtistFollowDetails, getLabelFollowDetails, getPlaylistFollowDetails, insertSource, updateSourceDetails } from './db'
+import { setArtistFetchFailed, setLabelFetchFailed, setPlaylistFetchFailed } from '../../../routes/shared/db/watch'
+import shared = require('fomoplayer_shared')
+const logger = shared.logger(__filename)
 
-const isRateLimitError = (error) => {
-  return Array.isArray(error) && error[1] && (error[1].isRateLimit === true || error[1].requestCount !== undefined)
+// A failed entity fetch is either an error pair `[message, cause]` or whatever the store logic reports.
+type EntityError = unknown
+
+interface RateLimit {
+  isRateLimit?: boolean
+  requestCount?: number
+  retryAfter?: string | number | Date
+}
+
+interface FetchMetrics {
+  skipped?: number
+  totalReleases?: number
+}
+
+interface EntityFetchArgs<Entity> {
+  kind: { singular: string; plural: string }
+  storeUrl: string
+  jobDetails: unknown
+  entities: Entity[]
+  describe: (details: Entity) => string
+  update: (storeUrl: string, details: Entity, sourceId: number, metrics: FetchMetrics) => PromiseLike<EntityError[]>
+  recordFailure: (details: Entity) => PromiseLike<unknown>
+  recordMetrics: boolean
+}
+
+interface EntityFetchDeps {
+  insertSource: (details: unknown) => Promise<number>
+  updateSourceDetails: (sourceId: number, patch: Record<string, unknown>) => PromiseLike<unknown>
+}
+
+interface EntityFetchResult {
+  errors: EntityError[]
+  processed: number
+  total: number
+  rateLimited: { retryAfter: string | number | Date | null; requestCount: number | null } | null
+  stoppedAfterFailures: boolean
+}
+
+type FetchOptions = Record<string, unknown>
+
+const isRateLimitError = (error: EntityError): error is [unknown, RateLimit] => {
+  return Boolean(
+    Array.isArray(error) && error[1] && (error[1].isRateLimit === true || error[1].requestCount !== undefined),
+  )
 }
 
 // After this many entities fail in a row, the failure is more likely the
@@ -18,7 +55,7 @@ const isRateLimitError = (error) => {
 // too; the run stops and the next scheduled run tries again.
 const CONSECUTIVE_FAILURE_LIMIT = 3
 
-const defaultDeps = { insertSource, updateSourceDetails }
+const defaultDeps: EntityFetchDeps = { insertSource, updateSourceDetails }
 
 // Runs one store's batch of followed entities (artists, labels or playlists).
 //
@@ -28,20 +65,20 @@ const defaultDeps = { insertSource, updateSourceDetails }
 // - Any other failure belongs to that entity: it is recorded, the entity's
 //   next attempt is postponed (recordFailure), and the run continues.
 // - CONSECUTIVE_FAILURE_LIMIT failures in a row stop the run.
-const runEntityFetches = async (
-  { kind, storeUrl, jobDetails, entities, describe, update, recordFailure, recordMetrics },
-  deps = defaultDeps,
-) => {
-  const errors = []
-  let rateLimited = null
+const runEntityFetches = async <Entity>(
+  { kind, storeUrl, jobDetails, entities, describe, update, recordFailure, recordMetrics }: EntityFetchArgs<Entity>,
+  deps: EntityFetchDeps = defaultDeps,
+): Promise<EntityFetchResult> => {
+  const errors: EntityError[] = []
+  let rateLimited: RateLimit | null = null
   let stoppedAfterFailures = false
   let consecutiveFailures = 0
   let processed = 0
 
   for (const details of entities) {
     processed++
-    let sourceId
-    let entityErrors = []
+    let sourceId: number | undefined
+    let entityErrors: EntityError[] = []
     try {
       sourceId = await deps.insertSource({
         operation: `${storeUrl}, fetch${kind.plural[0].toUpperCase()}${kind.plural.slice(1)}`,
@@ -50,12 +87,12 @@ const runEntityFetches = async (
       })
       logger.info(`Fetching tracks for ${kind.plural} ${processed}/${entities.length}: ${describe(details)}`)
 
-      const metrics = {}
+      const metrics: FetchMetrics = {}
       entityErrors = await update(storeUrl, details, sourceId, metrics)
       const rateLimitError = entityErrors.find(isRateLimitError)
       if (rateLimitError) {
         rateLimited = rateLimitError[1]
-        entityErrors = entityErrors.filter((error) => !isRateLimitError(error))
+        entityErrors = entityErrors.filter((error: EntityError) => !isRateLimitError(error))
       }
       await deps.updateSourceDetails(sourceId, {
         ...(recordMetrics ? { skipped: metrics.skipped || 0, totalReleases: metrics.totalReleases || 0 } : {}),
@@ -63,14 +100,15 @@ const runEntityFetches = async (
         ...(rateLimited?.requestCount ? { requestCount: rateLimited.requestCount } : {}),
       })
     } catch (e) {
+      const err = e as Error & RateLimit
       if (sourceId) {
-        await deps.updateSourceDetails(sourceId, { rateLimited: Boolean(e.isRateLimit) }).catch(() => {})
+        await Promise.resolve(deps.updateSourceDetails(sourceId, { rateLimited: Boolean(err.isRateLimit) })).catch(() => {})
       }
-      if (e.isRateLimit) {
-        rateLimited = e
+      if (err.isRateLimit) {
+        rateLimited = err
       } else {
-        const error = [`Failed to fetch ${kind.singular} ${describe(details)}: ${e.message || e}`, e]
-        logger.error(error[0], { stack: e.stack })
+        const error: [string, unknown] = [`Failed to fetch ${kind.singular} ${describe(details)}: ${err.message || e}`, e]
+        logger.error(error[0], { stack: err.stack })
         entityErrors = [error]
       }
     }
@@ -78,7 +116,7 @@ const runEntityFetches = async (
     if (entityErrors.length > 0) {
       errors.push(...entityErrors)
       consecutiveFailures++
-      await recordFailure(details).catch((e) =>
+      await Promise.resolve(recordFailure(details)).catch((e: Error) =>
         logger.error(`Could not postpone ${kind.singular} ${describe(details)} after a failed fetch: ${e.message}`),
       )
     } else if (!rateLimited) {
@@ -116,7 +154,7 @@ const runEntityFetches = async (
   }
 }
 
-module.exports.playlistFetchJob = (storeUrl, options = {}) => async (jobDetails) =>
+export const playlistFetchJob = (storeUrl: string, options: FetchOptions = {}) => async (jobDetails: unknown) =>
   runEntityFetches({
     kind: { singular: 'playlist', plural: 'playlists' },
     storeUrl,
@@ -128,7 +166,7 @@ module.exports.playlistFetchJob = (storeUrl, options = {}) => async (jobDetails)
     recordMetrics: false,
   })
 
-module.exports.artistFetchJob = (storeUrl, options = {}) => async (jobDetails) =>
+export const artistFetchJob = (storeUrl: string, options: FetchOptions = {}) => async (jobDetails: unknown) =>
   runEntityFetches({
     kind: { singular: 'artist', plural: 'artists' },
     storeUrl,
@@ -140,7 +178,7 @@ module.exports.artistFetchJob = (storeUrl, options = {}) => async (jobDetails) =
     recordMetrics: true,
   })
 
-module.exports.labelFetchJob = (storeUrl, options = {}) => async (jobDetails) =>
+export const labelFetchJob = (storeUrl: string, options: FetchOptions = {}) => async (jobDetails: unknown) =>
   runEntityFetches({
     kind: { singular: 'label', plural: 'labels' },
     storeUrl,
@@ -156,10 +194,12 @@ module.exports.labelFetchJob = (storeUrl, options = {}) => async (jobDetails) =>
 // one stops the rest too, since they hit the same store. A rate-limited run is
 // a planned pause, not a failure: the job succeeds with `rateLimited` in its
 // result. It fails only when fetches actually failed.
-module.exports.fetchJobs = (jobs) => async (jobId) => {
-  const errors = []
-  const runs = {}
-  let rateLimited = null
+export const fetchJobs =
+  (jobs: Record<string, (job: { name: string; jobId: unknown }) => Promise<EntityFetchResult>>) =>
+  async (jobId: unknown) => {
+  const errors: EntityError[] = []
+  const runs: Record<string, { skipped?: string; processed?: number; total?: number; errors?: number; stoppedAfterFailures?: boolean }> = {}
+  let rateLimited: EntityFetchResult['rateLimited'] = null
 
   for (const [name, fn] of Object.entries(jobs)) {
     if (rateLimited) {
@@ -179,5 +219,5 @@ module.exports.fetchJobs = (jobs) => async (jobId) => {
   return { success: errors.length === 0, result }
 }
 
-module.exports.runEntityFetches = runEntityFetches
-module.exports.CONSECUTIVE_FAILURE_LIMIT = CONSECUTIVE_FAILURE_LIMIT
+export { runEntityFetches }
+export { CONSECUTIVE_FAILURE_LIMIT }

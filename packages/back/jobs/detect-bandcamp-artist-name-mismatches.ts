@@ -1,14 +1,15 @@
-const logger = require('fomoplayer_shared').logger(__filename)
+import shared = require('fomoplayer_shared')
+const logger = shared.logger(__filename)
 const {
   static: { nameSubdomainSimilarity, getSubdomain, nameSubdomainSimilarityThreshold },
 } = require('../routes/stores/bandcamp/bandcamp-api.js')
-const { getBandcampArtistMappings, flagArtistNameMismatch } = require('../routes/stores/bandcamp/db.js')
+import { getBandcampArtistMappings, flagArtistNameMismatch } from '../routes/stores/bandcamp/db'
 
 // Flag Bandcamp artist mappings whose subdomain does not resemble the linked
 // artist name (e.g. subdomain "machinedrum" linked to artist "VIER"), which
 // means tracks from that page are credited to the wrong artist. Detection only;
 // repair is admin-driven so legitimate stage names are not changed blindly.
-module.exports = async () => {
+export = async () => {
   const mappings = await getBandcampArtistMappings()
   let flagged = 0
 

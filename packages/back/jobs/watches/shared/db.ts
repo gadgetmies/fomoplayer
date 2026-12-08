@@ -1,14 +1,41 @@
-const pg = require('fomoplayer_shared').db.pg
-const sql = require('sql-template-strings')
+import shared = require('fomoplayer_shared')
+const pg = shared.db.pg
+import sql from 'sql-template-strings'
 
 const DEFAULT_BATCH_SIZE = 20
 const DEFAULT_REFRESH_INTERVAL = '6 hours'
 
-module.exports.getPlaylistFollowDetails = async (
-  storeUrl,
-  { batchSize = DEFAULT_BATCH_SIZE, refreshInterval = DEFAULT_REFRESH_INTERVAL } = {},
+interface FollowDetailsOptions {
+  batchSize?: number
+  refreshInterval?: string
+}
+
+export interface PlaylistFollowDetails {
+  playlistId: number
+  playlistStoreId: string
+  type: string
+  lastUpdate: Date | null
+}
+
+export interface ArtistFollowDetails {
+  storeArtistId: number
+  artistStoreId: string
+  url: string
+  lastUpdate: Date | null
+}
+
+export interface LabelFollowDetails {
+  storeLabelId: number
+  labelStoreId: string
+  url: string
+  lastUpdate: Date | null
+}
+
+export const getPlaylistFollowDetails = async (
+  storeUrl: string,
+  { batchSize = DEFAULT_BATCH_SIZE, refreshInterval = DEFAULT_REFRESH_INTERVAL }: FollowDetailsOptions = {},
 ) =>
-  pg.queryRowsAsync(
+  pg.queryRowsAsync<PlaylistFollowDetails>(
     // language=PostgreSQL
     sql`-- getPlaylistFollowDetails
 SELECT
@@ -31,11 +58,11 @@ LIMIT ${batchSize}
 `,
   )
 
-module.exports.getArtistFollowDetails = async (
-  storeUrl,
-  { batchSize = DEFAULT_BATCH_SIZE, refreshInterval = DEFAULT_REFRESH_INTERVAL } = {},
+export const getArtistFollowDetails = async (
+  storeUrl: string,
+  { batchSize = DEFAULT_BATCH_SIZE, refreshInterval = DEFAULT_REFRESH_INTERVAL }: FollowDetailsOptions = {},
 ) =>
-  pg.queryRowsAsync(
+  pg.queryRowsAsync<ArtistFollowDetails>(
     // language=PostgreSQL
     sql`-- getArtistFollowDetails
 SELECT
@@ -61,11 +88,11 @@ LIMIT ${batchSize}
 `,
   )
 
-module.exports.getLabelFollowDetails = async (
-  storeUrl,
-  { batchSize = DEFAULT_BATCH_SIZE, refreshInterval = DEFAULT_REFRESH_INTERVAL } = {},
+export const getLabelFollowDetails = async (
+  storeUrl: string,
+  { batchSize = DEFAULT_BATCH_SIZE, refreshInterval = DEFAULT_REFRESH_INTERVAL }: FollowDetailsOptions = {},
 ) =>
-  pg.queryRowsAsync(
+  pg.queryRowsAsync<LabelFollowDetails>(
     // language=PostgreSQL
     sql`-- getLabelFollowDetails
 SELECT
@@ -90,8 +117,8 @@ LIMIT ${batchSize}
 `,
   )
 
-module.exports.insertSource = async (details) => {
-  const [{ source_id }] = await pg.queryRowsAsync(
+export const insertSource = async (details: unknown): Promise<number> => {
+  const [{ source_id }] = await pg.queryRowsAsync<{ source_id: number }>(
     // language=PostgreSQL
     sql`-- insertSource
 INSERT INTO source
@@ -104,7 +131,7 @@ RETURNING source_id
   return source_id
 }
 
-module.exports.updateSourceDetails = async (sourceId, patch) =>
+export const updateSourceDetails = async (sourceId: number, patch: Record<string, unknown>) =>
   pg.queryAsync(
     // language=PostgreSQL
     sql`-- updateSourceDetails
@@ -114,5 +141,5 @@ UPDATE source
 `,
   )
 
-module.exports.DEFAULT_BATCH_SIZE = DEFAULT_BATCH_SIZE
-module.exports.DEFAULT_REFRESH_INTERVAL = DEFAULT_REFRESH_INTERVAL
+export { DEFAULT_BATCH_SIZE }
+export { DEFAULT_REFRESH_INTERVAL }

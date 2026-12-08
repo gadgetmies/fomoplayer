@@ -1,24 +1,12 @@
-const crypto = require('crypto')
-const { getMinioClient, getBucketName } = require('../routes/shared/minio')
-const bandcampApi = require('../routes/stores/bandcamp/bandcamp-api')
-const {
-  queryStoredStreamUrl,
-  refreshReleaseStreamUrls,
-  findStreamUrl,
-} = require('../routes/stores/bandcamp/stream-urls')
-const { markPreviewsMissing } = require('../routes/admin/db')
-const {
-  OBJECT_KEY_PREFIX,
-  MAX_FAILED_ATTEMPTS,
-  queryPreviewsToPrefetch,
-  countStoredPreviewAudio,
-  recordStoredPreviewAudio,
-  recordPreviewAudioFailure,
-  recordPreviewAudioTooLarge,
-  releaseAnalysedPreviewAudio,
-} = require('../routes/admin/preview-audio')
-const config = require('../config')
-const logger = require('fomoplayer_shared').logger(__filename)
+import crypto = require('crypto')
+import { getMinioClient, getBucketName } from '../routes/shared/minio'
+import bandcampApi = require('../routes/stores/bandcamp/bandcamp-api')
+import { queryStoredStreamUrl, refreshReleaseStreamUrls, findStreamUrl } from '../routes/stores/bandcamp/stream-urls'
+import { markPreviewsMissing } from '../routes/admin/db'
+import { OBJECT_KEY_PREFIX, MAX_FAILED_ATTEMPTS, queryPreviewsToPrefetch, countStoredPreviewAudio, recordStoredPreviewAudio, recordPreviewAudioFailure, recordPreviewAudioTooLarge, releaseAnalysedPreviewAudio } from '../routes/admin/preview-audio'
+import config = require('../config')
+import shared = require('fomoplayer_shared')
+const logger = shared.logger(__filename)
 
 // Downloads the audio of Bandcamp and Beatport previews that still need an analysis into the storage bucket, so the
 // analyser workers (waveform, fingerprint, embedding) read it from there instead of each downloading it from the
@@ -35,7 +23,28 @@ const logger = require('fomoplayer_shared').logger(__filename)
 //
 // The backend releases the audio once every analysis of the preview is done.
 
-const numberFromEnv = (name, fallback) => {
+// What the prefetch reads off an error: where the failed request went and why (Node's fetch, the Bandcamp client).
+interface PrefetchError extends Error {
+  url?: string
+  bytes?: number
+  isRateLimit?: boolean
+  statusCode?: number
+  cause?: { code?: string; message?: string; name?: string }
+}
+
+interface PreviewToPrefetch {
+  preview_id: number
+  store_name: string
+  store_track_id: string
+  url: string
+  release_url: string
+}
+
+type MinioClient = NonNullable<ReturnType<typeof getMinioClient>>
+type Request = (url: string, init?: RequestInit) => Promise<Response>
+type PauseStore = ReturnType<typeof createPauses>
+
+const numberFromEnv = (name: string, fallback: number) => {
   const value = Number(process.env[name])
   return Number.isFinite(value) && value >= 0 ? value : fallback
 }
@@ -60,7 +69,9 @@ const MAX_PAUSE_MS = 60 * 60 * 1000
 class RateLimited extends Error {}
 class Gone extends Error {}
 class TooLarge extends Error {
-  constructor(bytes) {
+  bytes: number
+
+  constructor(bytes: number) {
     super(`Audio too large to prefetch (${bytes} bytes)`)
     this.bytes = bytes
   }
@@ -69,17 +80,17 @@ class StreamRefused extends Error {}
 
 // Per-store pause after a rate limit. Kept across runs: the scheduler starts a new run every 10 minutes.
 const createPauses = () => {
-  const stores = {}
-  const of = (store) => (stores[store] ??= { until: 0, pauseMs: PAUSE_MS })
+  const stores: Record<string, { until: number; pauseMs: number }> = {}
+  const of = (store: string) => (stores[store] ??= { until: 0, pauseMs: PAUSE_MS })
   return {
-    isPaused: (store, now) => of(store).until > now,
-    pause: (store, now) => {
+    isPaused: (store: string, now: number) => of(store).until > now,
+    pause: (store: string, now: number) => {
       const state = of(store)
       state.until = now + state.pauseMs
       state.pauseMs = Math.min(state.pauseMs * 2, MAX_PAUSE_MS)
       return state.until
     },
-    reset: (store) => {
+    reset: (store: string) => {
       of(store).pauseMs = PAUSE_MS
     },
   }
@@ -87,7 +98,7 @@ const createPauses = () => {
 const pauses = createPauses()
 
 // Resolves when the next download may start: intervalMs after the previous one started.
-const createThrottle = (intervalMs, { now, sleep }) => {
+const createThrottle = (intervalMs: number, { now, sleep }: { now: () => number; sleep: (ms: number) => Promise<unknown> }) => {
   let last = -Infinity
   return async () => {
     const wait = last + intervalMs - now()
@@ -98,7 +109,21 @@ const createThrottle = (intervalMs, { now, sleep }) => {
 
 // Downloads the audio at url and stores it in the bucket, returning its object key and size. request is fetch, or
 // the Bandcamp client's throttled fetchStream.
-const storeAudio = async ({ url, store, client, bucketName, request, maxBytes }) => {
+const storeAudio = async ({
+  url,
+  store,
+  client,
+  bucketName,
+  request,
+  maxBytes,
+}: {
+  url: string
+  store: string
+  client: MinioClient
+  bucketName: string
+  request: Request
+  maxBytes: number
+}) => {
   const res = await request(url, {
     headers: { 'User-Agent': bandcampApi.static.userAgent },
     signal: AbortSignal.timeout(DOWNLOAD_TIMEOUT_MS),
@@ -135,8 +160,8 @@ const storeAudio = async ({ url, store, client, bucketName, request, maxBytes })
 // reason, e.g. ENOTFOUND or ECONNRESET, in error.cause), and whether no connection could be made at all. Those
 // failures, and timeouts, are not the preview's fault: an unreachable host or a network outage must not get previews
 // marked missing.
-const describeFailure = (error) => {
-  let host = null
+const describeFailure = (error: PrefetchError) => {
+  let host: string | null = null
   try {
     host = error.url ? new URL(error.url).host : null
   } catch {
@@ -150,29 +175,49 @@ const describeFailure = (error) => {
   return { host, cause, connectionFailure }
 }
 
-module.exports.prefetchPreviewAudio = async (
-  _jobRun,
+interface PrefetchOptions {
+  client?: MinioClient | null
+  bucketName?: string
+  fetch?: Request
+  getRelease?: (releaseUrl: string) => ReturnType<typeof refreshReleaseStreamUrls>
+  getKnownStreamUrl?: (preview: PreviewToPrefetch) => PromiseLike<string | null | undefined>
+  fetchBandcampStream?: Request
+  suspendBandcamp?: (url: string, reason: string) => void
+  isBandcampRateLimited?: () => boolean
+  storePauses?: PauseStore
+  now?: () => number
+  sleep?: (ms: number) => Promise<unknown>
+  downloadIntervalMs?: number
+  maxRunMs?: number
+  maxStored?: number
+  batchSize?: number
+  maxBytes?: number
+  isPreviewEnv?: boolean
+}
+
+export const prefetchPreviewAudio = async (
+  _jobRun: unknown,
   {
     client = getMinioClient(),
     bucketName = getBucketName(),
     fetch = globalThis.fetch,
     // Looks a release up and stores the stream URLs of all its tracks.
-    getRelease = (releaseUrl) => refreshReleaseStreamUrls(releaseUrl),
+    getRelease = (releaseUrl: string) => refreshReleaseStreamUrls(releaseUrl),
     // The stream URL stored on the preview, by the watch job that added it or by an earlier lookup.
-    getKnownStreamUrl = (preview) => queryStoredStreamUrl(preview.preview_id),
+    getKnownStreamUrl = (preview: PreviewToPrefetch) => queryStoredStreamUrl(preview.preview_id),
     fetchBandcampStream = bandcampApi.fetchStream,
     suspendBandcamp = bandcampApi.suspendRequests,
     isBandcampRateLimited = bandcampApi.static.isRateLimited,
-    storePauses = pauses,
+    storePauses = pauses as PauseStore,
     now = Date.now,
-    sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms)),
+    sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms)),
     downloadIntervalMs = DOWNLOAD_INTERVAL_MS,
     maxRunMs = MAX_RUN_MS,
     maxStored = MAX_STORED,
     batchSize = BATCH_SIZE,
     maxBytes = MAX_AUDIO_BYTES,
     isPreviewEnv = config.isPreviewEnv,
-  } = {},
+  }: PrefetchOptions = {},
 ) => {
   // Pull-request previews run no analyser, so their downloads would only add to the stores' rate limits.
   if (isPreviewEnv) return { success: true, result: { skipped: 'Not run in preview environments' } }
@@ -187,7 +232,7 @@ module.exports.prefetchPreviewAudio = async (
     failed: 0,
     tooLarge: 0,
     lookups: 0,
-    rateLimited: [],
+    rateLimited: [] as string[],
     capReached: false,
   }
 
@@ -199,21 +244,21 @@ module.exports.prefetchPreviewAudio = async (
     return { success: true, result: { ...result, capReached: true } }
   }
 
-  const previews = await queryPreviewsToPrefetch(Math.min(batchSize, room), maxBytes)
+  const previews: PreviewToPrefetch[] = await queryPreviewsToPrefetch(Math.min(batchSize, room), maxBytes)
 
-  const markMissing = async (preview, reason) => {
+  const markMissing = async (preview: PreviewToPrefetch, reason: string) => {
     logger.info('Marking preview missing', { previewId: preview.preview_id, reason })
     await markPreviewsMissing([preview.preview_id])
     result.missing++
   }
 
-  const recordTooLarge = async (preview, error) => {
+  const recordTooLarge = async (preview: PreviewToPrefetch, error: TooLarge) => {
     logger.info('Preview audio is too large to prefetch', { previewId: preview.preview_id, bytes: error.bytes })
     await recordPreviewAudioTooLarge(preview.preview_id, error.bytes)
     result.tooLarge++
   }
 
-  const recordFailure = async (preview, error) => {
+  const recordFailure = async (preview: PreviewToPrefetch, error: PrefetchError) => {
     const { host, cause, connectionFailure } = describeFailure(error)
     const message =
       cause || host ? `${error.message} (${[cause, host && `from ${host}`].filter(Boolean).join(' ')})` : error.message
@@ -233,7 +278,7 @@ module.exports.prefetchPreviewAudio = async (
   }
 
   // Returns false when the store should not be asked for anything more in this run.
-  const canContinue = (store) => {
+  const canContinue = (store: string) => {
     if (room <= 0) {
       result.capReached = true
       return false
@@ -241,7 +286,7 @@ module.exports.prefetchPreviewAudio = async (
     return now() < deadline && !storePauses.isPaused(store, now())
   }
 
-  const stopForRateLimit = (store, error) => {
+  const stopForRateLimit = (store: string, error: Error) => {
     const until = storePauses.pause(store, now())
     logger.warn(`${store} rate limited the preview audio prefetch, pausing it`, {
       error: error.message,
@@ -250,7 +295,7 @@ module.exports.prefetchPreviewAudio = async (
     result.rateLimited.push(store)
   }
 
-  const download = async (preview, url, request) => {
+  const download = async (preview: PreviewToPrefetch, url: string, request: Request) => {
     const { objectKey, fileSize } = await storeAudio({
       url,
       store: preview.store_name,
@@ -258,7 +303,7 @@ module.exports.prefetchPreviewAudio = async (
       bucketName,
       request,
       maxBytes,
-    }).catch((error) => {
+    }).catch((error: PrefetchError) => {
       error.url ??= url
       throw error
     })
@@ -268,9 +313,9 @@ module.exports.prefetchPreviewAudio = async (
     result.stored++
   }
 
-  const prefetchBeatport = async (beatportPreviews) => {
+  const prefetchBeatport = async (beatportPreviews: PreviewToPrefetch[]) => {
     const throttle = createThrottle(downloadIntervalMs, { now, sleep })
-    const request = async (url, init) => {
+    const request: Request = async (url, init) => {
       await throttle()
       return fetch(url, init)
     }
@@ -282,13 +327,13 @@ module.exports.prefetchPreviewAudio = async (
         if (error instanceof RateLimited) return stopForRateLimit('Beatport', error)
         if (error instanceof Gone) await markMissing(preview, error.message)
         else if (error instanceof TooLarge) await recordTooLarge(preview, error)
-        else await recordFailure(preview, error)
+        else await recordFailure(preview, error as PrefetchError)
       }
     }
   }
 
-  const prefetchBandcamp = async (bandcampPreviews) => {
-    const releases = new Map()
+  const prefetchBandcamp = async (bandcampPreviews: PreviewToPrefetch[]) => {
+    const releases = new Map<string, PreviewToPrefetch[]>()
     for (const preview of bandcampPreviews) {
       releases.set(preview.release_url, [...(releases.get(preview.release_url) || []), preview])
     }
@@ -300,27 +345,28 @@ module.exports.prefetchPreviewAudio = async (
         result.rateLimited.push('Bandcamp')
         return
       }
-      let release = null
+      let release: Awaited<ReturnType<typeof getRelease>> | null = null
       const lookUp = async () => {
-        release = await getRelease(releaseUrl).catch((error) => {
+        release = await getRelease(releaseUrl).catch((error: PrefetchError) => {
           error.url ??= releaseUrl
           throw error
         })
         result.lookups++
       }
       // A fresh release has the newest stream URLs; without one, those known from before.
-      const known = new Map()
+      const known = new Map<number, string | null | undefined>()
       for (const preview of releasePreviews) known.set(preview.preview_id, await getKnownStreamUrl(preview))
-      const streamUrlOf = (preview) =>
+      const streamUrlOf = (preview: PreviewToPrefetch) =>
         release ? findStreamUrl(release, preview.store_track_id) : known.get(preview.preview_id)
 
       if (releasePreviews.some((preview) => !streamUrlOf(preview))) {
         try {
           await lookUp()
-        } catch (error) {
+        } catch (e) {
+          const error = e as PrefetchError
           if (error.isRateLimit) return stopForRateLimit('Bandcamp', error)
           for (const preview of releasePreviews) {
-            if ([404, 410].includes(error.statusCode)) await markMissing(preview, `release ${error.message}`)
+            if ([404, 410].includes(error.statusCode as number)) await markMissing(preview, `release ${error.message}`)
             else await recordFailure(preview, error)
           }
           continue
@@ -357,7 +403,8 @@ module.exports.prefetchPreviewAudio = async (
               await lookUp()
             }
           }
-        } catch (error) {
+        } catch (e) {
+          const error = e as PrefetchError
           if (error instanceof RateLimited || error.isRateLimit) return stopForRateLimit('Bandcamp', error)
           if (error instanceof TooLarge) await recordTooLarge(preview, error)
           else await recordFailure(preview, error)
@@ -376,4 +423,4 @@ module.exports.prefetchPreviewAudio = async (
   return { success: true, result }
 }
 
-module.exports.createPauses = createPauses
+export { createPauses }

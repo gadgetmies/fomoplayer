@@ -1,33 +1,47 @@
-const pg = require('fomoplayer_shared').db.pg
-const sql = require('sql-template-strings')
-const R = require('ramda')
-const { getTracksWithIds } = require('../routes/users/db')
-const { scheduleEmail } = require('../services/mailer')
-const { renderSampleMatchNotification } = require('../services/email-templates')
-const { frontendURL } = require('../config')
+import shared = require('fomoplayer_shared')
+const pg = shared.db.pg
+import sql from 'sql-template-strings'
+import R = require('ramda')
+import { getTracksWithIds } from '../routes/users/db'
+import { scheduleEmail } from '../services/mailer'
+import { renderSampleMatchNotification } from '../services/email-templates'
+import type { TrackDetails } from 'fomoplayer_shared/types'
+import config = require('../config')
+const { frontendURL } = config
 
-const logger = require('fomoplayer_shared').logger(__filename)
+const logger = shared.logger(__filename)
 
 // Tracks listed per sample in the email; the button opens the sample in the Notifications page's Samples tab.
 const MAX_TRACKS_PER_SAMPLE = 10
 
-const formatTrack = ({ artists, title, version }) =>
+const formatTrack = ({ artists, title, version }: { artists: { name: string }[]; title: string; version?: string | null }) =>
   `${artists.map(({ name }) => name).join(', ')} - ${title}${version ? ` (${version})` : ''}`
 
 // Email each user about fingerprint matches recorded since the last run, then
 // stamp the notified rows so the next run skips them. Matches of users without
 // a verified email stay pending until they verify.
-module.exports.notifySampleMatches = async () => {
-  const pending = await getPendingMatches()
-  const errors = []
+interface PendingMatch {
+  userId: number
+  email: string
+  sampleId: number
+  filename: string | null
+  previewId: number
+  trackId: number
+}
 
-  for (const userMatches of R.values(R.groupBy(R.prop('userId'), pending))) {
+export const notifySampleMatches = async () => {
+  const pending = await getPendingMatches()
+  const errors: string[] = []
+
+  for (const userMatches of R.values(R.groupBy((match: PendingMatch) => String(match.userId), pending)) as PendingMatch[][]) {
     const { userId, email } = userMatches[0]
     try {
-      const trackDetails = await getTracksWithIds(R.uniq(userMatches.map(R.prop('trackId'))))
-      const trackById = R.indexBy(({ track_id }) => String(track_id), trackDetails)
+      const trackDetails = (await getTracksWithIds(R.uniq(userMatches.map((match) => match.trackId)))) as TrackDetails[]
+      const trackById = R.indexBy(({ track_id }: TrackDetails) => String(track_id), trackDetails)
 
-      const samples = R.values(R.groupBy(R.prop('sampleId'), userMatches)).map((sampleMatches) => {
+      const samples = (
+        R.values(R.groupBy((match: PendingMatch) => String(match.sampleId), userMatches)) as PendingMatch[][]
+      ).map((sampleMatches) => {
         const { sampleId, filename } = sampleMatches[0]
         const tracks = R.uniq(sampleMatches.map(({ trackId }) => String(trackId)))
           .map((trackId) => trackById[trackId])
@@ -46,13 +60,13 @@ module.exports.notifySampleMatches = async () => {
         const { subject, contentHtml, text, category } = renderSampleMatchNotification({
           samples: samples.filter(({ tracks }) => tracks.length > 0),
         })
-        await scheduleEmail(process.env.NOTIFICATION_EMAIL_SENDER, email, subject, text, contentHtml, category)
+        await scheduleEmail(process.env.NOTIFICATION_EMAIL_SENDER as string, email, subject, text, contentHtml, category)
       }
 
       await markNotified(userMatches)
     } catch (e) {
-      logger.error('Failed to notify sample matches', { userId, error: e.message, stack: e.stack })
-      errors.push(e.toString())
+      logger.error('Failed to notify sample matches', { userId, error: (e as Error).message, stack: (e as Error).stack })
+      errors.push((e as Error).toString())
     }
   }
 
@@ -64,7 +78,7 @@ module.exports.notifySampleMatches = async () => {
 }
 
 const getPendingMatches = async () =>
-  pg.queryRowsAsync(
+  pg.queryRowsAsync<PendingMatch>(
     // language=PostgreSQL
     sql`-- getPendingSampleMatches
 SELECT meta_account_user_id                    AS "userId",
@@ -86,7 +100,7 @@ ORDER BY meta_account_user_id,
 `,
   )
 
-const markNotified = async (matches) =>
+const markNotified = async (matches: PendingMatch[]) =>
   pg.queryAsync(
     // language=PostgreSQL
     sql`-- markSampleMatchesNotified

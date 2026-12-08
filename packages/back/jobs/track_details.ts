@@ -1,8 +1,9 @@
-const pg = require('fomoplayer_shared').db.pg
-const sql = require('sql-template-strings')
-const BPromise = require('bluebird')
+import shared = require('fomoplayer_shared')
+const pg = shared.db.pg
+import sql from 'sql-template-strings'
+import BPromise = require('bluebird')
 
-module.exports.updateTrackDetails = async () => {
+export const updateTrackDetails = async () => {
   await BPromise.using(pg.getTransaction(), async (tx) => {
     await tx.queryAsync("SET statement_timeout TO '5min'")
     // Tracks stored before track_details existed, or whose row could not be built at the time, have no row, and

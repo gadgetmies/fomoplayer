@@ -1,7 +1,8 @@
-const { getArtistTracks, getLabelTracks, getPlaylistTracks, storeName } = require('../../routes/stores/beatport/logic')
-const logger = require('fomoplayer_shared').logger(__filename)
-const sql = require('sql-template-strings')
-const pg = require('fomoplayer_shared').db.pg
+import { getArtistTracks, getLabelTracks, getPlaylistTracks, storeName } from '../../routes/stores/beatport/logic'
+import shared = require('fomoplayer_shared')
+const logger = shared.logger(__filename)
+import sql from 'sql-template-strings'
+const pg = shared.db.pg
 
 // `track_number` is not checked: the v4 list endpoints (artist, label, top-100)
 // omit a track's position on its release; only the single-track route has it.
@@ -25,10 +26,10 @@ const requiredTrackProperties = [
 ]
 
 // Errors are stored in job_run_result as JSON, where an Error serialises to {}.
-const describeError = (e) => e?.toString?.() ?? String(e)
+const describeError = (e: unknown): string => (e as Error | undefined)?.toString?.() ?? String(e)
 
 async function getArtistDetails() {
-  const [details] = await pg.queryRowsAsync(sql`
+  const [details] = await pg.queryRowsAsync<{ artistStoreId: string; url: string }>(sql`
     -- Beatport integration test job get artist store id
     SELECT store__artist_store_id AS "artistStoreId", store__artist_url AS url
     FROM
@@ -42,7 +43,7 @@ async function getArtistDetails() {
 }
 
 async function getLabelDetails() {
-  const [details] = await pg.queryRowsAsync(sql`
+  const [details] = await pg.queryRowsAsync<{ labelStoreId: string; url: string }>(sql`
     -- Beatport integration test job get artist store id
     SELECT store__label_store_id AS "labelStoreId", store__label_url AS url
     FROM
@@ -55,20 +56,24 @@ async function getLabelDetails() {
   return details
 }
 
-module.exports = async () => {
+export = async () => {
   const artistDetails = await getArtistDetails()
   const labelDetails = await getLabelDetails()
 
   const bpTop100 = 'https://www.beatport.com/top-100'
   const bpGenreTop100 = 'https://www.beatport.com/genre/uk-garage-bassline/86/top-100'
-  const detailsAndFunctions = [
+  // The store logic generators are still JavaScript, so `details` is any.
+  const detailsAndFunctions: [
+    { url: string; playlistStoreId?: string },
+    (details: any) => AsyncGenerator<{ tracks: any[]; errors: unknown[] }, void, unknown>,
+  ][] = [
     [artistDetails, getArtistTracks],
     [labelDetails, getLabelTracks],
     [{ playlistStoreId: bpTop100, url: bpTop100 }, getPlaylistTracks],
     [{ playlistStoreId: bpGenreTop100, url: bpGenreTop100 }, getPlaylistTracks],
   ]
 
-  let combinedErrors = []
+  const combinedErrors: string[] = []
   for (const [details, fn] of detailsAndFunctions) {
     try {
       const generator = fn(details)
@@ -98,7 +103,7 @@ module.exports = async () => {
         }
       }
     } catch (e) {
-      logger.error(`Beatport integration test ${fn.name} failed: ${e.toString().substring(0, 100)}`)
+      logger.error(`Beatport integration test ${fn.name} failed: ${(e as Error).toString().substring(0, 100)}`)
       combinedErrors.push(`Fetching tracks for (${details.url}) failed: ${describeError(e)}`)
     }
   }

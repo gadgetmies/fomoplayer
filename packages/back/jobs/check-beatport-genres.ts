@@ -4,22 +4,23 @@
  * than fetched per request; this job fetches the live set and alerts when genres
  * are added or renamed so a developer can update the cached list.
  */
-const bpApi = require('../routes/stores/beatport/bp-api')
-const { genres: cachedGenres } = require('../routes/stores/beatport/genres')
-const { scheduleEmail } = require('../services/mailer')
-const logger = require('fomoplayer_shared').logger(__filename)
+import bpApi = require('../routes/stores/beatport/bp-api')
+import { genres as cachedGenres } from '../routes/stores/beatport/genres'
+import { scheduleEmail } from '../services/mailer'
+import shared = require('fomoplayer_shared')
+const logger = shared.logger(__filename)
 
-module.exports = async () => {
-  let liveGenres
+export = async () => {
+  let liveGenres: Awaited<ReturnType<typeof bpApi.getGenres>>
   try {
     liveGenres = await bpApi.getGenres()
   } catch (e) {
-    logger.error(`Failed to fetch Beatport genres: ${e.message}`)
-    return { success: false, result: { error: e.message } }
+    logger.error(`Failed to fetch Beatport genres: ${(e as Error).message}`)
+    return { success: false, result: { error: (e as Error).message } }
   }
 
   const cachedById = new Map(cachedGenres.map((genre) => [String(genre.id), genre]))
-  const pick = ({ id, name, slug }) => ({ id, name, slug })
+  const pick = ({ id, name, slug }: { id: number; name: string; slug: string }) => ({ id, name, slug })
 
   const added = liveGenres.filter((genre) => !cachedById.has(String(genre.id))).map(pick)
   const renamed = liveGenres
@@ -27,7 +28,7 @@ module.exports = async () => {
       const cached = cachedById.get(String(genre.id))
       return cached && (cached.name !== genre.name || cached.slug !== genre.slug)
     })
-    .map((genre) => ({ ...pick(genre), cached: pick(cachedById.get(String(genre.id))) }))
+    .map((genre) => ({ ...pick(genre), cached: pick(cachedById.get(String(genre.id))!) }))
 
   if (added.length === 0 && renamed.length === 0) {
     logger.info(`Beatport genre cache is up to date (${liveGenres.length} genres)`)

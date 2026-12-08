@@ -1,19 +1,39 @@
-const pg = require('fomoplayer_shared').db.pg
-const sql = require('sql-template-strings')
-const { getCartDetails, addTracksToCart, removeTracksFromCart } = require('../routes/shared/cart')
-const logger = require('fomoplayer_shared').logger(__filename)
-const R = require('ramda')
-const { getTracksForStoreIds, addStoreTracksToUsers } = require('../routes/shared/tracks')
-const { spotifyTracksTransform } = require('fomoplayer_browser_extension/src/js/transforms/spotify')
-const { addTracks } = require('../test/lib/tracks')
-const { storeUrl } = require('../routes/stores/spotify/logic')
-const { getSpotifyTrackUris, getApiForUser } = require('../routes/stores/spotify')
+import shared = require('fomoplayer_shared')
+const pg = shared.db.pg
+import sql from 'sql-template-strings'
+import { getCartDetails, addTracksToCart, removeTracksFromCart } from '../routes/shared/cart'
+const logger = shared.logger(__filename)
+import R = require('ramda')
+import { getTracksForStoreIds, addStoreTracksToUsers } from '../routes/shared/tracks'
+import { spotifyTracksTransform } from 'fomoplayer_browser_extension/src/js/transforms/spotify'
+import { addTracks } from '../test/lib/tracks'
+import { storeUrl } from '../routes/stores/spotify/logic'
+import spotifyStore = require('../routes/stores/spotify')
 
-module.exports.syncCarts = async () => {
-  let errors = []
+interface SpotifyPlaylist {
+  snapshot_id: string
+  tracks: { items: { track: { uri: string } }[] }
+}
+
+interface CartSyncRow {
+  userId: number
+  cartDetails: { cartId: number; cartStoreId: string; cartVersionId: string }[]
+}
+
+// TODO(types): `routes/stores/spotify` exports only `router` and `logic`, so these two are undefined at runtime
+// and syncCarts fails on its first cart. Left as it was.
+const { getSpotifyTrackUris, getApiForUser } = spotifyStore as unknown as {
+  getSpotifyTrackUris: (tracks: unknown) => string[]
+  getApiForUser: (userId: number) => Promise<{ getPlaylist: (playlistId: string) => Promise<SpotifyPlaylist> }>
+}
+
+export const syncCarts = async () => {
+  const errors: string[] = []
 
   try {
-    const cartsToUpdate = await pg.queryRowsAsync(
+    // TODO(types): the query returns `meta_account_user_id` and `cartdetails`, but the loop below reads `userId` and
+    // `cartDetails`, which are undefined. Left as it was.
+    const cartsToUpdate = await pg.queryRowsAsync<unknown>(
       // language=PostgreSQL
       sql`--syncCarts
       SELECT meta_account_user_id
@@ -30,11 +50,11 @@ module.exports.syncCarts = async () => {
       `,
     )
 
-    for (const { userId, cartDetails } of cartsToUpdate) {
+    for (const { userId, cartDetails } of cartsToUpdate as CartSyncRow[]) {
       const api = await getApiForUser(userId)
       for (const { cartId, cartStoreId, cartVersionId } of cartDetails) {
         try {
-          const { tracks } = await getCartDetails(userId, cartId, undefined, { all: true })
+          const { tracks } = (await getCartDetails(userId, cartId, undefined, { all: true }))!
           const playlist = await api.getPlaylist(cartStoreId)
 
           if (cartVersionId === playlist.snapshot_id) {
@@ -45,7 +65,7 @@ module.exports.syncCarts = async () => {
           const storeTrackUris = playlist.tracks.items.map(({ track: { uri } }) => uri)
           const dbTrackUris = getSpotifyTrackUris(tracks)
           const diff = R.symmetricDifference(storeTrackUris, dbTrackUris)
-          const [removed, added] = R.partition((u) => dbTrackUris.includes(u), diff)
+          const [removed, added] = R.partition((u: string) => dbTrackUris.includes(u), diff)
 
           const removedTracks = await getTracksForStoreIds('Spotify', removed)
           await removeTracksFromCart(userId, cartId, removedTracks)
@@ -55,10 +75,10 @@ module.exports.syncCarts = async () => {
           )
 
           const addedTracks = await addStoreTracksToUsers(storeUrl, newTrackInCart, [userId], null, false)
-          await addTracksToCart(userId, cartId, addedTracks.map((trackId) => ({ trackId })))
+          await addTracksToCart(userId, cartId, addedTracks.map((trackId: number) => ({ trackId })))
         } catch (e) {
           logger.error(`Updating cart ${cartId} to match playlist ${cartStoreId} failed`, e)
-          errors.push(e.toString())
+          errors.push((e as Error).toString())
         }
       }
     }

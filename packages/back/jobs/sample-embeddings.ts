@@ -1,18 +1,23 @@
-const sql = require('sql-template-strings')
-const pg = require('fomoplayer_shared').db.pg
-const logger = require('fomoplayer_shared').logger(__filename)
+import sql from 'sql-template-strings'
+import shared = require('fomoplayer_shared')
+const pg = shared.db.pg
+const logger = shared.logger(__filename)
 
-const config = require('../config')
-const { EMBEDDING_TYPE } = require('../routes/shared/db/cart-similarity')
-const { upsertNotificationAudioSampleEmbedding } = require('../routes/admin/db')
-const { getMinioClient, getBucketName } = require('../routes/shared/minio')
-const { readObject } = require('../routes/users/sample-waveforms')
+import config = require('../config')
+import { EMBEDDING_TYPE } from '../routes/shared/db/cart-similarity'
+import { upsertNotificationAudioSampleEmbedding } from '../routes/admin/db'
+import { getMinioClient, getBucketName } from '../routes/shared/minio'
+import { readObject } from '../routes/users/sample-waveforms'
 
 // A sample's audio is a few MB at most; the model takes seconds on CPU.
 const REQUEST_TIMEOUT_MS = 120 * 1000
 
 // fetch reports a connection failure as 'fetch failed' and keeps the reason (ECONNREFUSED, ENOTFOUND…) in cause
-const describeError = (error) => {
+interface ConnectionError extends Error {
+  cause?: { code?: string; message?: string }
+}
+
+const describeError = (error: ConnectionError) => {
   const cause = error.cause && (error.cause.code || error.cause.message)
   return cause ? `${error.message} (${cause})` : error.message
 }
@@ -30,11 +35,19 @@ const CONNECTION_ERROR_CODES = new Set([
   'EAI_AGAIN',
   'UND_ERR_SOCKET',
 ])
-const isConnectionError = (error) => Boolean(error.cause && CONNECTION_ERROR_CODES.has(error.cause.code))
-const wait = (ms) => new Promise((resolve) => setTimeout(resolve, ms))
+const isConnectionError = (error: ConnectionError) =>
+  Boolean(error.cause && CONNECTION_ERROR_CODES.has(error.cause.code as string))
+const wait = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms))
 
-const queryPendingSamples = (limit) =>
-  pg.queryRowsAsync(
+interface PendingSample {
+  id: number
+  objectKey: string
+  fileType: string | null
+  filename: string | null
+}
+
+const queryPendingSamples = (limit: number) =>
+  pg.queryRowsAsync<PendingSample>(
     // language=PostgreSQL
     sql`-- queryNotificationAudioSamplesWithoutEmbeddingOfType
 SELECT user_notification_audio_sample_id         AS id,
@@ -50,14 +63,26 @@ ORDER BY user_notification_audio_sample_created_at DESC, user_notification_audio
 LIMIT ${limit}`,
   )
 
-const requestEmbedding = async ({ fetchFn, serviceUrl, token, audio, fileType }) => {
+const requestEmbedding = async ({
+  fetchFn,
+  serviceUrl,
+  token,
+  audio,
+  fileType,
+}: {
+  fetchFn: typeof fetch
+  serviceUrl: string
+  token: string
+  audio: BodyInit
+  fileType: string | null
+}) => {
   const res = await fetchFn(`${serviceUrl.replace(/\/$/, '')}/embed`, {
     method: 'POST',
     headers: { Authorization: `Bearer ${token}`, 'Content-Type': fileType || 'application/octet-stream' },
     body: audio,
     signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
   })
-  const body = await res.json().catch(() => ({}))
+  const body: { error?: string; model?: string; embedding?: number[] } = await res.json().catch(() => ({}))
   if (!res.ok) throw new Error(`Embedding service answered ${res.status}${body.error ? `: ${body.error}` : ''}`)
   if (body.model !== EMBEDDING_TYPE) {
     throw new Error(`Embedding service used model ${body.model}, expected ${EMBEDDING_TYPE}`)
@@ -65,13 +90,16 @@ const requestEmbedding = async ({ fetchFn, serviceUrl, token, audio, fileType })
   if (!Array.isArray(body.embedding) || body.embedding.length === 0) {
     throw new Error('Embedding service returned no embedding')
   }
-  return body.embedding
+  return body.embedding as number[]
 }
 
 // Retries requestEmbedding while the service cannot be connected to. Once a sample has used up the waits without
 // connecting, `reach.reachable` is false and later samples in the run get a single try, so a service that is really
 // down does not stretch the run.
-const requestEmbeddingWhenAwake = async (request, { retryDelaysMs, sleep, reach }) => {
+const requestEmbeddingWhenAwake = async (
+  request: () => Promise<number[]>,
+  { retryDelaysMs, sleep, reach }: { retryDelaysMs: number[]; sleep: (ms: number) => Promise<unknown>; reach: { reachable: boolean } },
+) => {
   const delays = reach.reachable ? retryDelaysMs : []
   for (let attempt = 0; ; attempt++) {
     try {
@@ -79,7 +107,7 @@ const requestEmbeddingWhenAwake = async (request, { retryDelaysMs, sleep, reach 
       reach.reachable = true
       return embedding
     } catch (error) {
-      if (!isConnectionError(error)) throw error
+      if (!isConnectionError(error as ConnectionError)) throw error
       if (attempt >= delays.length) {
         reach.reachable = false
         throw error
@@ -100,12 +128,16 @@ const JOB_NAME = 'embedNotificationAudioSamples'
 // at once: the upload does not depend on the run, and when a run is already in progress no second one starts (the
 // scheduler skips it) and the sample is picked up by a later run. job-scheduling is required here, not at the top,
 // because it loads this module.
-module.exports.startEmbeddingAfterUpload = ({ runJob = require('../job-scheduling').runJob } = {}) => {
-  runJob(JOB_NAME).catch((error) => logger.warn('Could not start sample embedding after upload', { error: error.message }))
+export const startEmbeddingAfterUpload = ({
+  runJob = (require('../job-scheduling') as typeof import('../job-scheduling')).runJob,
+}: { runJob?: (jobName: string) => Promise<unknown> } = {}) => {
+  runJob(JOB_NAME).catch((error: Error) =>
+    logger.warn('Could not start sample embedding after upload', { error: error.message }),
+  )
 }
 
-module.exports.embedNotificationAudioSamples = async (
-  _jobRun,
+export const embedNotificationAudioSamples = async (
+  _jobRun: unknown,
   {
     serviceUrl = config.embeddingServiceURL,
     token = config.embeddingServiceToken,
@@ -115,6 +147,15 @@ module.exports.embedNotificationAudioSamples = async (
     fetchFn = fetch,
     retryDelaysMs = WAKE_RETRY_DELAYS_MS,
     sleep = wait,
+  }: {
+    serviceUrl?: string
+    token?: string
+    limit?: number
+    client?: ReturnType<typeof getMinioClient>
+    bucketName?: string
+    fetchFn?: typeof fetch
+    retryDelaysMs?: number[]
+    sleep?: (ms: number) => Promise<unknown>
   } = {},
 ) => {
   if (!serviceUrl || !token) {
@@ -123,8 +164,8 @@ module.exports.embedNotificationAudioSamples = async (
   if (!client || !bucketName) return { success: false, result: { error: 'Object storage is not configured' } }
 
   const pending = await queryPendingSamples(limit)
-  const embedded = []
-  const failed = []
+  const embedded: number[] = []
+  const failed: { id: number; filename: string | null; error: string }[] = []
   const reach = { reachable: true }
   for (const { id, objectKey, fileType, filename } of pending) {
     try {
@@ -136,8 +177,8 @@ module.exports.embedNotificationAudioSamples = async (
       await upsertNotificationAudioSampleEmbedding(id, EMBEDDING_TYPE, JSON.stringify(embedding))
       embedded.push(id)
     } catch (error) {
-      logger.warn('Could not embed an audio sample', { sampleId: id, error: describeError(error) })
-      failed.push({ id, filename, error: describeError(error) })
+      logger.warn('Could not embed an audio sample', { sampleId: id, error: describeError(error as ConnectionError) })
+      failed.push({ id, filename, error: describeError(error as ConnectionError) })
     }
   }
 

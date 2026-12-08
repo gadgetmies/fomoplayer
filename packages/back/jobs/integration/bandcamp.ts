@@ -1,5 +1,6 @@
-const { getPageReleaseTracks, getPlaylistTracks } = require('../../routes/stores/bandcamp/logic')
-const logger = require('fomoplayer_shared').logger(__filename)
+import { getPageReleaseTracks, getPlaylistTracks } from '../../routes/stores/bandcamp/logic'
+import shared = require('fomoplayer_shared')
+const logger = shared.logger(__filename)
 
 // Must be present AND non-null on every fetched track.
 const requiredTrackProperties = [
@@ -20,9 +21,9 @@ const requiredTrackProperties = [
 const nullableTrackProperties = ['version', 'label']
 
 // Errors are stored in job_run_result as JSON, where an Error serialises to {}.
-const describeError = (e) => (Array.isArray(e) ? e.map(describeError).join(': ') : (e?.toString?.() ?? String(e)))
+const describeError = (e: unknown): string => (Array.isArray(e) ? (e as unknown[]).map(describeError).join(': ') : ((e as Error | undefined)?.toString?.() ?? String(e)))
 
-const missingProperties = (track) =>
+const missingProperties = (track: Record<string, unknown>) =>
   requiredTrackProperties
     .filter((prop) => !track.hasOwnProperty(prop) || track[prop] === null)
     .concat(nullableTrackProperties.filter((prop) => !track.hasOwnProperty(prop)))
@@ -32,12 +33,12 @@ const missingProperties = (track) =>
 // every release of these pages, so they would yield no tracks at all. Exercise
 // the same scraping directly instead: list the page's releases and fetch the
 // newest one with the page context the watch job would use.
-const fetchFromPage = (entityType) => async (url) => getPageReleaseTracks(url, entityType)
+const fetchFromPage = (entityType: 'artist' | 'label') => async (url: string) => getPageReleaseTracks(url, entityType)
 
 // The tag playlist has no known-release filter. Stop at the first release that
 // yields tracks rather than scraping the whole discover listing.
-const fetchFromPlaylist = async (url) => {
-  const errors = []
+const fetchFromPlaylist = async (url: string) => {
+  const errors: unknown[] = []
   for await (const { tracks, errors: releaseErrors } of getPlaylistTracks({ playlistStoreId: url, type: 'tag' })) {
     errors.push(...(releaseErrors || []))
     if (tracks && tracks.length > 0) {
@@ -53,10 +54,10 @@ const checks = [
   { url: 'https://bandcamp.com/discover/electronic?tags=drum-bass', fetch: fetchFromPlaylist },
 ]
 
-module.exports = async () => {
-  const combinedErrors = []
+export = async () => {
+  const combinedErrors: string[] = []
   for (const { url, fetch } of checks) {
-    let result
+    let result: { tracks: any[]; errors: unknown[] } // scraped Bandcamp tracks (JS module, not typed yet)
     try {
       result = await fetch(url)
     } catch (e) {

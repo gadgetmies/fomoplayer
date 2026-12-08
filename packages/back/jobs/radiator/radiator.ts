@@ -1,14 +1,15 @@
-const { readFileSync, readdirSync } = require('fs')
-const { pg } = require('fomoplayer_shared').db
-const sql = require('sql-template-strings')
-const path = require('path')
-const logger = require('fomoplayer_shared').logger(__filename)
-const { runRadiatorQuery } = require('./run-query')
+import { readFileSync, readdirSync } from 'fs'
+import shared = require('fomoplayer_shared')
+const { pg } = shared.db
+import sql from 'sql-template-strings'
+import path = require('path')
+const logger = shared.logger(__filename)
+import { runRadiatorQuery } from './run-query'
 
 const queriesPath = `${__dirname}/queries/`
 const queryFiles = readdirSync(path.resolve(queriesPath))
 
-module.exports = Object.fromEntries(
+export = Object.fromEntries(
   queryFiles
     .map((file) => [file, readFileSync(`${queriesPath}/${file}`, 'utf8')])
     .map(([file, query]) => {

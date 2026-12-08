@@ -1,7 +1,8 @@
-const pg = require('fomoplayer_shared').db.pg
-const sql = require('sql-template-strings')
+import shared = require('fomoplayer_shared')
+const pg = shared.db.pg
+import sql from 'sql-template-strings'
 
-module.exports.removeOldSources = () =>
+export const removeOldSources = () =>
   pg.queryAsync(sql`-- removeOldSources
 DELETE
 FROM

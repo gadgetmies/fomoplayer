@@ -1,8 +1,9 @@
-const sql = require('sql-template-strings')
-const pg = require('fomoplayer_shared').db.pg
-const logger = require('fomoplayer_shared').logger(__filename)
+import sql from 'sql-template-strings'
+import shared = require('fomoplayer_shared')
+const pg = shared.db.pg
+const logger = shared.logger(__filename)
 
-module.exports.findDuplicates = async () => {
+export const findDuplicates = async () => {
   logger.info('Finding duplicate artists')
   await pg.queryAsync(sql`
     INSERT INTO suspected_duplicate_artist (artist_id_1, artist_id_2)

@@ -1,38 +1,39 @@
-const pg = require('fomoplayer_shared').db.pg
-const sql = require('sql-template-strings')
-const { scheduleEmail } = require('../services/mailer')
-const { renderInvite } = require('../services/email-templates')
-const { queryAccountCount } = require('../routes/db')
+import shared = require('fomoplayer_shared')
+const pg = shared.db.pg
+import sql from 'sql-template-strings'
+import { scheduleEmail } from '../services/mailer'
+import { renderInvite } from '../services/email-templates'
+import { queryAccountCount } from '../routes/db'
 
-const logger = require('fomoplayer_shared').logger(__filename)
-const config = require('../config.js')
+const logger = shared.logger(__filename)
+import config = require('../config')
 
-const sendInviteEmail = async (email, inviteCode) => {
+const sendInviteEmail = async (email: string, inviteCode: string) => {
   const inviteUrl = `${config.frontendURL}/login/google/?invite_code=${inviteCode}`
   const { subject, contentHtml, text, category } = renderInvite({ inviteUrl })
-  await scheduleEmail(process.env.INVITE_EMAIL_SENDER, email, subject, text, contentHtml, category)
+  await scheduleEmail(process.env.INVITE_EMAIL_SENDER as string, email, subject, text, contentHtml, category)
 }
 
-module.exports.sendInvites = async () => {
+export const sendInvites = async () => {
   const accountCount = await queryAccountCount()
   const availableSlots = accountCount < config.maxAccountCount ? config.maxAccountCount - accountCount : 0
-  let combinedErrors = []
-  
+  const combinedErrors: unknown[] = []
+
   const inviteEntries = await queryInviteEntries(availableSlots)
   for (const { email, inviteCode, waitingListId, inviteNumber } of inviteEntries) {
     try {
       await sendInviteEmail(email, inviteCode)
       await updateInviteSent(waitingListId, inviteNumber)
     } catch (e) {
-      logger.error(`Failed to send invite #${inviteNumber} to ${email}: ${e.message}`)
+      logger.error(`Failed to send invite #${inviteNumber} to ${email}: ${(e as Error).message}`)
       combinedErrors.push(e)
     }
   }
 
   if (combinedErrors.length !== 0) {
     await scheduleEmail(
-      process.env.ADMIN_EMAIL_SENDER,
-      process.env.ADMIN_EMAIL_RECIPIENT,
+      process.env.ADMIN_EMAIL_SENDER as string,
+      process.env.ADMIN_EMAIL_RECIPIENT as string,
       'URGENT! Invite sending failed!',
       `Errors: ${JSON.stringify(combinedErrors)}`,
       undefined,
@@ -43,8 +44,15 @@ module.exports.sendInvites = async () => {
   return { success: true }
 }
 
-const queryInviteEntries = async (availableSlots) =>
-  pg.queryRowsAsync(
+interface InviteEntry {
+  waitingListId: number
+  email: string
+  inviteCode: string
+  inviteNumber: number | null
+}
+
+const queryInviteEntries = async (availableSlots: number) =>
+  pg.queryRowsAsync<InviteEntry>(
     // language=PostgreSQL
     sql`-- queryInviteEntries
 SELECT 
@@ -67,7 +75,7 @@ LIMIT ${availableSlots}
 `,
   )
 
-const updateInviteSent = async (waitingListId, inviteNumber) =>
+const updateInviteSent = async (waitingListId: number, inviteNumber: number | null) =>
   pg.queryAsync(
     // language=PostgreSQL
     sql`-- updateInviteSent

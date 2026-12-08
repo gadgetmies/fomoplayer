@@ -1,7 +1,8 @@
-const pg = require('fomoplayer_shared').db.pg
-const sql = require('sql-template-strings')
+import shared = require('fomoplayer_shared')
+const pg = shared.db.pg
+import sql from 'sql-template-strings'
 
-module.exports.updateDateAddedScore = async () => {
+export const updateDateAddedScore = async () => {
   await pg.queryAsync(
     // language=PostgreSQL
     sql`-- updateDateAddedScore
@@ -12,7 +13,7 @@ module.exports.updateDateAddedScore = async () => {
   return { success: true }
 }
 
-module.exports.updateDateReleasedScore = async () => {
+export const updateDateReleasedScore = async () => {
   await pg.queryAsync(
     // language=PostgreSQL
     sql`--updateDateReleasedScore
@@ -23,7 +24,7 @@ module.exports.updateDateReleasedScore = async () => {
   return { success: true }
 }
 
-module.exports.updateDatePublishedScore = async () => {
+export const updateDatePublishedScore = async () => {
   await pg.queryAsync(
     // language=PostgreSQL
     sql`--updateDateReleasedScore
@@ -34,7 +35,7 @@ module.exports.updateDatePublishedScore = async () => {
   return { success: true }
 }
 
-module.exports.updatePurchasedScores = async () => {
+export const updatePurchasedScores = async () => {
   await pg.queryAsync(
     // language=PostgreSQL
     sql`--updateDateReleasedScore
@@ -51,7 +52,7 @@ module.exports.updatePurchasedScores = async () => {
   return { success: true }
 }
 
-module.exports.updateArtistCollaborationScores = async () => {
+export const updateArtistCollaborationScores = async () => {
   await pg.queryAsync(
     // language=PostgreSQL
     sql`-- updateArtistCollaborationScores
@@ -62,7 +63,7 @@ module.exports.updateArtistCollaborationScores = async () => {
   return { success: true }
 }
 
-module.exports.updateArtistLabelTrackCounts = async () => {
+export const updateArtistLabelTrackCounts = async () => {
   await pg.queryAsync(
     // language=PostgreSQL
     sql`-- updateArtistLabelTrackCounts

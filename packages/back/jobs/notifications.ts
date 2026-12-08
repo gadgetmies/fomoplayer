@@ -1,19 +1,33 @@
-const pg = require('fomoplayer_shared').db.pg
-const sql = require('sql-template-strings')
-const R = require('ramda')
-const { getTracksWithIds } = require('../routes/users/db')
-const { searchForTracks } = require('../routes/shared/db/search')
-const BPromise = require('bluebird')
-const { scheduleEmail } = require('../services/mailer')
-const { renderNotification } = require('../services/email-templates')
-const { queryEntityDetails } = require('../routes/shared/db/entities')
-const { frontendURL } = require('../config')
+import shared = require('fomoplayer_shared')
+const pg = shared.db.pg
+import sql from 'sql-template-strings'
+import R = require('ramda')
+import { getTracksWithIds } from '../routes/users/db'
+import { searchForTracks } from '../routes/shared/db/search'
+import BPromise = require('bluebird')
+import { scheduleEmail } from '../services/mailer'
+import { renderNotification } from '../services/email-templates'
+import { queryEntityDetails } from '../routes/shared/db/entities'
+import config = require('../config')
+const { frontendURL } = config
+import type { Connection } from 'pg-using-bluebird'
 
-const logger = require('fomoplayer_shared').logger(__filename)
+const logger = shared.logger(__filename)
 
-module.exports.updateNotifications = async () => {
+interface NotificationDetails {
+  userId: number
+  notificationId: number
+  text: string
+  email: string | null
+  emailVerified: boolean
+  lastUpdate: Date | null
+  storeIds: number[]
+  storeNames: string[]
+}
+
+export const updateNotifications = async () => {
   const notificationSearches = await getNotificationDetails()
-  const errors = []
+  const errors: string[] = []
 
   for (const { userId, notificationId, text, email, emailVerified, lastUpdate, storeIds, storeNames } of notificationSearches) {
     let followText = text
@@ -49,7 +63,7 @@ module.exports.updateNotifications = async () => {
           const trackDetails = await getTracksWithIds(searchResults.map(R.prop('track_id')))
           const root = frontendURL
           const newTracksDetails = trackDetails.map(
-            ({ artists, title, version }) =>
+            ({ artists, title, version }: { artists: { name: string }[]; title: string; version?: string | null }) =>
               `${artists.map(({ name }) => name).join(', ')} - ${title}${version ? ` (${version})` : ''}`,
           )
           const searchUrl = `${root}/search/?q=${uriEncoded}&sort=-added`
@@ -62,7 +76,7 @@ module.exports.updateNotifications = async () => {
             searchUrl,
             fromStores: from,
           })
-          await scheduleEmail(process.env.NOTIFICATION_EMAIL_SENDER, email, subject, text, contentHtml, category)
+          await scheduleEmail(process.env.NOTIFICATION_EMAIL_SENDER as string, email as string, subject, text, contentHtml, category)
         }
 
         await tx.queryAsync(
@@ -75,7 +89,7 @@ WHERE user_search_notification_id = ${notificationId}
         )
       })
     } catch (e) {
-      errors.push(e.toString())
+      errors.push((e as Error).toString())
     }
   }
 
@@ -88,7 +102,12 @@ WHERE user_search_notification_id = ${notificationId}
 
 // One unread event per found track; the unique index makes re-processing the
 // same window a no-op.
-const insertSearchNotificationEvents = (tx, userId, notificationId, trackIds) =>
+const insertSearchNotificationEvents = (
+  tx: Connection,
+  userId: number,
+  notificationId: number,
+  trackIds: number[],
+) =>
   tx.queryAsync(
     // language=PostgreSQL
     sql`-- insertSearchNotificationEvents
@@ -103,7 +122,7 @@ ON CONFLICT DO NOTHING
 // every owner gets notification events in the app, only verified owners get
 // the email.
 const getNotificationDetails = async () =>
-  pg.queryRowsAsync(
+  pg.queryRowsAsync<NotificationDetails>(
     // language=PostgreSQL
     sql`-- getNotificationDetails
 SELECT meta_account_user_id                  AS "userId",
