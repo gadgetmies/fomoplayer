@@ -64,7 +64,7 @@ jobs:
       # committed browser test relative to packages/back/, e.g.:
       #
       #   ```demo-preview
-      #   test/browser/playback.js
+      #   test/browser/playback.ts
       #   ```
       - name: Extract test file from PR body
         id: demo
