@@ -1,3 +1,4 @@
+import { vi } from 'vitest'
 import App from './App'
 import { searchTermsToQueryString } from './searchTerms'
 
@@ -6,9 +7,9 @@ import { searchTermsToQueryString } from './searchTerms'
 // entity with Shift keeps the current terms and does not reset the bar. The App is used without rendering; the
 // search it starts is the boundary.
 
-jest.mock('./request-json-with-credentials', () => ({
-  requestJSONwithCredentials: jest.fn(),
-  requestWithCredentials: jest.fn(),
+vi.mock('./request-json-with-credentials', () => ({
+  requestJSONwithCredentials: vi.fn(),
+  requestWithCredentials: vi.fn(),
 }))
 
 const previousTerms = [
@@ -26,7 +27,7 @@ beforeEach(() => {
     if (partial) app.state = { ...app.state, ...partial }
   }
   app.state = { ...app.state, listState: 'search', searchTerms: previousTerms, searchBarResetCount: 3 }
-  app.search = jest.fn(async () => {})
+  app.search = vi.fn(async () => {})
 })
 
 const searchedQuery = () => searchTermsToQueryString(app.search.mock.calls.at(-1)[0])

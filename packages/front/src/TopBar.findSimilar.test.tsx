@@ -1,3 +1,4 @@
+import { vi, type Mock } from 'vitest'
 import React from 'react'
 import { createRoot, type Root } from 'react-dom/client'
 import { act } from 'react-dom/test-utils'
@@ -15,17 +16,17 @@ import { requestJSONwithCredentials } from './request-json-with-credentials'
 library.add(fas)
 ;(globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true
 
-jest.mock('./request-json-with-credentials', () => ({
-  requestJSONwithCredentials: jest.fn(),
-  requestWithCredentials: jest.fn(),
+vi.mock('./request-json-with-credentials', () => ({
+  requestJSONwithCredentials: vi.fn(),
+  requestWithCredentials: vi.fn(),
 }))
 
 let container: HTMLDivElement
 let root: Root
 
 beforeEach(() => {
-  jest.useFakeTimers()
-  jest.mocked(requestJSONwithCredentials).mockImplementation(async ({ path = '' }: { path?: string }) => {
+  vi.useFakeTimers()
+  vi.mocked(requestJSONwithCredentials).mockImplementation(async ({ path = '' }: { path?: string }) => {
     if (path === '/genres') return []
     if (path.startsWith('/tracks/')) return { tracks: [{ id: 42, title: 'Similar Seed' }] }
     if (path.startsWith('/artists/')) return { name: 'Noisia' }
@@ -39,10 +40,10 @@ beforeEach(() => {
 afterEach(() => {
   act(() => root.unmount())
   container.remove()
-  jest.useRealTimers()
+  vi.useRealTimers()
 })
 
-const renderTopBar = (props: Partial<React.ComponentProps<typeof TopBar>> & { onSearch: jest.Mock }) =>
+const renderTopBar = (props: Partial<React.ComponentProps<typeof TopBar>> & { onSearch: Mock }) =>
   act(() => {
     root.render(
       <MemoryRouter>
@@ -71,7 +72,7 @@ const pillTexts = () => [...container.querySelectorAll('.search_pill')].map((pil
 const settle = async () => {
   for (let i = 0; i < 5; i++) {
     await act(async () => {
-      jest.runOnlyPendingTimers()
+      vi.runOnlyPendingTimers()
       await Promise.resolve()
     })
   }
@@ -91,7 +92,7 @@ test.each([
     ],
   ],
 ])('Find similar replaces %s in the search bar', async (_, previousTerms) => {
-  const onSearch = jest.fn()
+  const onSearch = vi.fn()
   renderTopBar({ searchTerms: previousTerms, searchBarResetCount: 0, onSearch })
   await settle()
   onSearch.mockClear()

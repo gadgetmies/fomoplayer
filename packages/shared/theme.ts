@@ -1,4 +1,3 @@
-// @ts-check
 // Fomo Player brand-primary token cluster.
 //
 // Mirror file: ./theme.css — keep these values and the CSS custom
@@ -9,11 +8,9 @@
 // extension (e.g. content/bandcamp/cart-button.js, inject.js) and
 // JS prop values that need a colour string (e.g. front/Preview.tsx's
 // `<Progress barColor=...>`). Use bare-specifier import:
-// `const { colors } = require('fomoplayer_shared/theme')` — plain
-// CommonJS so `babel-loader`'s `node_modules` exclude doesn't break
-// the extension build.
+// `import { colors } from 'fomoplayer_shared/theme'`.
 
-const colors = {
+export const colors = {
   brandPrimary: '#b40089',
   brandPrimaryHover: '#9f0076',
   brandPrimaryBorder: '#530059',
@@ -23,5 +20,3 @@ const colors = {
   brandPrimaryActiveRing: 'rgba(180, 0, 137, 0.25)',
   brandPrimaryActiveTint: 'rgba(180, 0, 137, 0.18)',
 }
-
-module.exports = { colors }

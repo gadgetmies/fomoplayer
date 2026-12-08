@@ -1,3 +1,4 @@
+import { vi } from 'vitest'
 import React from 'react'
 import { createRoot, type Root } from 'react-dom/client'
 import { act } from 'react'
@@ -33,7 +34,7 @@ const renderLinks = (onEntityClick: ((...args: unknown[]) => void) | null) =>
   })
 
 test('a searching entity link tells about Shift-click, and Shift-click adds to the search', () => {
-  const onEntityClick = jest.fn()
+  const onEntityClick = vi.fn()
   renderLinks(onEntityClick)
   const link = container.querySelector('a')
   expect(link!.title).toBe('Search for Noisia. Shift-click to add to the search.')

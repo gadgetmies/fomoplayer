@@ -1,15 +1,33 @@
 {
   "extends": "../../tsconfig.base.json",
   "compilerOptions": {
-    "lib": ["ES2023", "DOM", "DOM.Iterable"],
-    "module": "esnext",
+    "lib": [
+      "ES2023",
+      "DOM",
+      "DOM.Iterable"
+    ],
+    "module": "preserve",
     "moduleResolution": "bundler",
     "jsx": "react-jsx",
-    "types": ["node", "jest", "react", "react-dom"],
+    "types": [
+      "node",
+      "vitest/globals",
+      "vite/client",
+      "react",
+      "react-dom"
+    ],
     "paths": {
-      "react": ["../../node_modules/@types/react"],
-      "react/*": ["../../node_modules/@types/react/*"]
+      "react": [
+        "../../node_modules/@types/react"
+      ],
+      "react/*": [
+        "../../node_modules/@types/react/*"
+      ]
     }
   },
-  "include": ["src"]
+  "include": [
+    "src",
+    "scripts",
+    "vite.config.mts"
+  ]
 }

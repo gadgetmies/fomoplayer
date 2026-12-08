@@ -1,3 +1,4 @@
+import { vi } from 'vitest'
 import {
   acceptedStoreCounts,
   acceptedUrlsToOpen,
@@ -146,7 +147,7 @@ describe('opening accepted tracks', () => {
   })
 
   it('counts the tabs the browser blocked and says how to allow them', () => {
-    const open = jest.fn((url: string) => (url === 'bp/1' ? ({} as Window) : null))
+    const open = vi.fn((url: string) => (url === 'bp/1' ? ({} as Window) : null))
     const result = openInNewTabs(['bp/1', 'bp/2', 'bc/3'], open)
     expect(open).toHaveBeenCalledTimes(3)
     expect(result).toEqual({ opened: 1, blocked: 2 })
