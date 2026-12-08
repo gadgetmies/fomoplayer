@@ -64,10 +64,10 @@ assertions, waits — lives in one shared module that both entry files call.
 
 Factor a feature into three pieces:
 
-1. **`test/lib/<feature>-steps.js`** — all browser interactions and assertions,
+1. **`test/lib/<feature>-steps.ts`** — all browser interactions and assertions,
    environment-agnostic. Imported by both entry files. This is where the bulk
    of the code lives.
-2. **`test/lib/<feature>-seed.js`** (only if the feature needs custom state) —
+2. **`test/lib/<feature>-seed.ts`** (only if the feature needs custom state) —
    export a `seedViaUi(page)` / `seedViaApi(page)` used by *both*, and a
    `seedViaDb()` fallback used *only* by the local test when UI/API seeding is
    impractical.
@@ -81,8 +81,8 @@ Factor a feature into three pieces:
 The canonical example already in the tree is the admin Radiator pair —
 `admin-radiator-local.js` and `admin-radiator-preview.js` are each ~25 lines and
 differ only in `seedRadiatorPresets/runRadiatorJobs` `ViaDb` vs `ViaApi`; all
-steps live in `test/lib/admin-radiator-steps.js` and all seeding in
-`test/lib/radiator-mock.js`. Copy that shape.
+steps live in `test/lib/admin-radiator-steps.ts` and all seeding in
+`test/lib/radiator-mock.ts`. Copy that shape.
 
 ### State-setup policy
 
@@ -90,7 +90,7 @@ steps live in `test/lib/admin-radiator-steps.js` and all seeding in
   user-facing flow with clicks/typing where one exists. Where there is no UI for
   the setup, use the public/authenticated **API through the browser session**
   (`page.evaluate(() => fetch(...))` so the session cookie is sent — see
-  `radiator-mock.js`'s `postViaBrowser`). **Never** touch the DB here; the
+  `radiator-mock.ts`'s `postViaBrowser`). **Never** touch the DB here; the
   preview is remote and `pg` is unreachable.
 - **demo-test: prefer the same UI/API setup so it shares code with the preview
   test.** Only drop to direct DB seeding (`require('../lib/db').pg`) when
@@ -138,7 +138,7 @@ re-run-safe instead:
 
 ## Use the shared harness — it already handles both environments
 
-`test/lib/setup.js` branches on `isRemotePreview = Boolean(PREVIEW_URL)` for you.
+`test/lib/setup.ts` branches on `isRemotePreview = Boolean(PREVIEW_URL)` for you.
 Build on these so a test runs unchanged in both environments:
 
 - `getSharedContext()` → `{ page, ... }`, logged in (password locally, OIDC on
@@ -150,13 +150,13 @@ Build on these so a test runs unchanged in both environments:
 - `dismissOnboarding(page)`, `waitForWithTimeoutMessage(op, message)` — always
   wrap `waitFor`/`waitForSelector` with a descriptive message; the demo videos
   and failures read far better for it.
-- `seedTracks({ userIds })` and `resolveTestUserId()` (from `test/lib/seed.js` /
-  `test-user.js`) already branch on `PREVIEW_URL` (DB locally, `/api/me/tracks`
+- `seedTracks({ userIds })` and `resolveTestUserId()` (from `test/lib/seed.ts` /
+  `test-user.ts`) already branch on `PREVIEW_URL` (DB locally, `/api/me/tracks`
   + `/api/auth/me` on preview). Use them directly in both tests — do not
   re-implement track seeding per environment.
 
 Recording treatment (slow-mo `PW_SLOWMO=600`, cursor/click/keyboard overlay,
-1280×720 `.webm`) is applied automatically by `setup.js` whenever `VIDEO_DIR` or
+1280×720 `.webm`) is applied automatically by `setup.ts` whenever `VIDEO_DIR` or
 `PREVIEW_URL` is set. You do not configure recording in the test — just write
 clear, deliberate steps that look good slowed down.
 
@@ -258,7 +258,7 @@ context never closed (use `teardownSharedContext` as the suite `teardown`).
 
 ## Checklist before opening the PR
 
-- [ ] Shared steps/assertions in `test/lib/<feature>-steps.js`.
+- [ ] Shared steps/assertions in `test/lib/<feature>-steps.ts`.
 - [ ] `<feature>-local.js` and `<feature>-preview.js` differ only in seeding.
 - [ ] demo-preview seeds via UI/API only (no DB); demo-test reuses that, with
       `seedViaDb` only as a justified local fallback.

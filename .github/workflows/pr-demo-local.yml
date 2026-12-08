@@ -27,7 +27,7 @@ name: PR Demo (local)
 #            rest of the app switched to the merge commit's first parent: the
 #            master commit the PR merges onto. The two videos then differ only
 #            by the PR's changes. The run sets DEMO_PHASE=before, so a test
-#            written with demoTest (test/lib/demo-test.js) runs its
+#            written with demoTest (test/lib/demo-test.ts) runs its
 #            `casesBeforeChange`; it can also be a separate test file.
 #
 # Both videos are re-recorded on every push, including a force-push after a
@@ -121,7 +121,7 @@ jobs:
           cache: 'yarn'
 
       - name: Preinstall system dependencies
-        # zip/unzip are needed by redact-trace.js to rewrite the trace archive.
+        # zip/unzip are needed by redact-trace.ts to rewrite the trace archive.
         run: apt-get update && apt-get install -y git postgresql-client unzip zip
 
       # Switch everything but the tests to the merge commit's first parent (the
@@ -208,7 +208,7 @@ jobs:
       # behaviour uniform with the preview workflow and guards future changes.
       - name: Redact trace
         if: always()
-        run: node --import tsx packages/back/test/lib/redact-trace.js "$GITHUB_WORKSPACE/demo-output"
+        run: node --import tsx packages/back/test/lib/redact-trace.ts "$GITHUB_WORKSPACE/demo-output"
 
       # Publish the trace to gh-pages for one-click viewing. Requires GitHub
       # Pages to be enabled (Settings → Pages → Deploy from a branch → gh-pages).

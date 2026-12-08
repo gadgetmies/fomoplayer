@@ -6,5 +6,6 @@ declare module 'partial.lenses' {
   export function modify(optic: Lens, fn: (value: any) => any): (data: any) => any
   export function modify(optic: Lens): (fn: (value: any) => any, data: any) => any
   export const query: (...optics: Lens[]) => Lens
+  export const satisfying: (predicate: (value: any) => unknown) => Lens
   export const when: (predicate: (value: any) => unknown) => Lens
 }

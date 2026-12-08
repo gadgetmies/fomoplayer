@@ -786,7 +786,7 @@ await page.goto('/tracks/recent')
 
 ### Demo mode (slowMo + video + visual overlay)
 
-When `PREVIEW_URL` is set, `test/lib/setup.js` automatically enables:
+When `PREVIEW_URL` is set, `test/lib/setup.ts` automatically enables:
 - **slowMo** — defaults to 600 ms per action (override with `PW_SLOWMO`),
   making every interaction visible to a human reviewer.
 - **Video recording** — written to `VIDEO_DIR` when set; finalized when the
@@ -798,7 +798,7 @@ When `PREVIEW_URL` is set, `test/lib/setup.js` automatically enables:
 ### Test seeding in remote mode
 
 The existing browser tests seed fixture tracks via direct DB access locally.
-In remote mode (`PREVIEW_URL` set), `test/lib/seed.js` instead POSTs the
+In remote mode (`PREVIEW_URL` set), `test/lib/seed.ts` instead POSTs the
 same transformed fixture data to the existing `POST /api/me/tracks` endpoint
 (the same path the browser extension uses), so the bot user's track list is
 populated before assertions run. `test/lib/test-user.js` fetches the bot
