@@ -26,7 +26,7 @@ const ALLOWED = [
   'packages/browser-extension/Fomo Player/',
   // npm bin entries: plain node shims that register tsx and load the TypeScript source.
   'packages/cli/bin/fomoplayer.js',
-  'packages/cli/bin/mcp.js',
+  'packages/cli/bin/fomo-mcp-server.js',
   // Read by Create React App and the front-end dev server, which compile TypeScript only inside packages/front/src.
   'packages/shared/config.js',
   'packages/shared/config.ci.js',
