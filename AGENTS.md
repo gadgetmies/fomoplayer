@@ -32,6 +32,16 @@ the `SessionStart` hook says when it is missing. In short: during the work, make
 atomic commits and get the full suite green. Documentation-only changes skip
 the test run.
 
+## Code is TypeScript
+
+Write new code in TypeScript (`.ts`, `.tsx`), and run `yarn typecheck` before
+committing. JavaScript stays only in the files CI lists in
+`.github/scripts/no-new-javascript.test.js` (migrations, tool configuration, the
+`fomoplayer_shared` files the web app's build loads). Do not use `export default`
+in `back`, `cli` or `shared`. When types show a bug, leave the behaviour as it is
+and add a `// TODO(types):` comment. For the conversion rules and the pitfalls of
+running TypeScript through `tsx`, read [`docs/typescript.md`](docs/typescript.md).
+
 ## UI changes
 
 - **Reuse what the app already has.** Use the existing components
