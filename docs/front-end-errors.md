@@ -24,14 +24,14 @@ when it cannot continue otherwise.
 1. **Put new page parts inside a `RecoverableBoundary`.** Use `<RecoverableBoundary part="<test name>" label="The
    <part>">`. The boundaries live in `App.js` and `Player.js`. A new page or popup rendered beside the existing parts
    gets its own boundary; a component inside an existing part is already covered.
-2. **Report a failure you catch with the error notice.** Use `useErrorNotice()` from `ErrorNoticeContext.js` (or
+2. **Report a failure you catch with the error notice.** Use `useErrorNotice()` from `ErrorNoticeContext.ts` (or
    `static contextType = ErrorNoticeContext` in a class) and call `showErrorNotice({ message })` with a sentence the
    user understands ("Saving the cart failed."). Do not use `alert()`, and do not only log to the console. A failure
    that belongs to a specific control (the cart review's notice under the cart bar, a form field's message) can keep
    its local message.
 3. **Never reload to recover.** Call `window.location.reload()` only when the state can no longer be trusted or the page
    cannot go on:
-   - a new service worker version takes over (`registerServiceWorker.js`);
+   - a new service worker version takes over (`registerServiceWorker.ts`);
    - the admin database reset (`AdminDatabaseReset.js`).
 
    Anywhere else, offer the reload instead with `showErrorNotice({ message, offerReload: true })`.

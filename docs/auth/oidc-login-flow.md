@@ -62,7 +62,7 @@ The authoritative source of truth is the code:
 - `packages/cli/src/auth.js` — CLI loopback login + handoff exchange.
 - `packages/browser-extension/src/js/service_worker.js` — Extension PKCE
   login + token refresh.
-- `packages/front/src/UserLogin.js` + `packages/front/src/App.js` — Browser
+- `packages/front/src/UserLogin.js` + `packages/front/src/App.tsx` — Browser
   login link.
 
 > Stale references: `PREVIEW_DEPLOYMENT.md` describes an earlier JWKS / RS256
@@ -208,7 +208,7 @@ code change.
 
 ## Browser login flow (web app)
 
-`packages/front/src/App.js` builds the link the user clicks:
+`packages/front/src/App.tsx` builds the link the user clicks:
 
 ```js
 const googleLoginPath = `${config.apiURL}/auth/login/google?returnPath=${encodeURIComponent(buildLoginReturnPath())}`

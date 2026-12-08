@@ -1,9 +1,9 @@
 import React, { Component } from 'react'
-import { requestJSONwithCredentials, requestWithCredentials } from './request-json-with-credentials.js'
+import { requestJSONwithCredentials, requestWithCredentials } from './request-json-with-credentials'
 import Spinner from './Spinner'
 import SpinnerButton from './SpinnerButton'
 import ExternalLink from './ExternalLink'
-import config from './config.js'
+import config from './config'
 
 export default class Login extends Component {
   constructor(props) {

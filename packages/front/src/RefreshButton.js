@@ -1,5 +1,5 @@
 import React, { Component } from 'react'
-import { requestJSONwithCredentials } from './request-json-with-credentials.js'
+import { requestJSONwithCredentials } from './request-json-with-credentials'
 import SpinnerButton from './SpinnerButton.js'
 
 class RefreshButton extends Component {

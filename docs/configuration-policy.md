@@ -11,7 +11,7 @@ it from configuration.
 
 - **Backend:** `frontendURL`, `apiURL` and `apiOrigin` exported by
   `packages/back/config.js`, which builds them from `fomoplayer_shared/config`.
-- **Front-end:** `packages/front/src/config.js` (`serviceURL`, `apiURL`), built
+- **Front-end:** `packages/front/src/config.ts` (`serviceURL`, `apiURL`), built
   from `fomoplayer_shared/config`. The `start` and `build` scripts in
   `packages/front/package.json` pass `FRONTEND_URL` and `API_URL` to
   `react-scripts` as `REACT_APP_FRONTEND_URL` and `REACT_APP_API_URL`.
