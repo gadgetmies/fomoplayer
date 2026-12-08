@@ -1,14 +1,71 @@
-const { BatchInterceptor } = require('@mswjs/interceptors')
-const nodeInterceptors = require('@mswjs/interceptors/presets/node')
-const R = require('ramda')
-const logger = require('../logger')(__filename)
+import { BatchInterceptor } from '@mswjs/interceptors'
+import type { RequestController } from '@mswjs/interceptors'
+import nodeInterceptors = require('@mswjs/interceptors/presets/node')
+import R = require('ramda')
+import loggerFactory = require('../logger')
 
-async function makeRequestAndRespond({ request, controller, url = undefined, options = {} }) {
+const logger = loggerFactory(__filename)
+
+/** What the proxy and mock matchers get to look at. */
+export interface RequestDetails {
+  url: string
+  pathname: string
+  request: Request
+  body: string | undefined
+}
+
+export interface InterceptorProxy {
+  test: (details: RequestDetails) => unknown
+  url: (details: RequestDetails) => string
+}
+
+export interface MockResponse {
+  body: unknown
+  options?: ResponseInit
+}
+
+export interface InterceptorMock {
+  test: (details: RequestDetails) => unknown
+  getResponse: (details: RequestDetails) => MockResponse
+}
+
+export interface MockedRequest {
+  url: string
+  request: Request
+  body: string | undefined
+}
+
+export interface InterceptorApi {
+  clearMockedRequests: () => void
+  getMockedRequests: () => MockedRequest[]
+  dispose: () => void
+}
+
+export interface InterceptorInit {
+  proxies: InterceptorProxy[]
+  mocks: InterceptorMock[]
+  name: string
+  regex: RegExp
+  /** Extra fields (fixtures) that callers read from the init arguments; the returned api ignores them. */
+  [extra: string]: unknown
+}
+
+async function makeRequestAndRespond({
+  request,
+  controller,
+  url = undefined,
+  options = {},
+}: {
+  request: Request
+  controller: RequestController
+  url?: string
+  options?: RequestInit
+}) {
   options = {
     method: request.method,
-    duplex: request.duplex,
+    duplex: (request as Request & { duplex?: string }).duplex, // not in the DOM lib's Request type
     ...options,
-  }
+  } as RequestInit
 
   const res = await fetch(url || request.url, options)
   const body = await res.text()
@@ -30,9 +87,9 @@ async function makeRequestAndRespond({ request, controller, url = undefined, opt
 }
 
 // Store active interceptors to prevent duplicates
-const activeInterceptors = new Map()
+const activeInterceptors = new Map<string, { interceptor: { dispose: () => void }; publicApi: InterceptorApi }>()
 
-module.exports.init = function init({ proxies, mocks, name, regex }) {
+export function init({ proxies, mocks, name, regex }: InterceptorInit): InterceptorApi {
   // Remote-preview test runs (PREVIEW_URL set) drive a real deployed backend
   // and make real outbound HTTP from the test process (OIDC login, API seeding).
   // The msw passthrough path crashes on those, and there is nothing to mock
@@ -49,10 +106,10 @@ module.exports.init = function init({ proxies, mocks, name, regex }) {
     // and recreating here orphaned the caller's earlier reference (its
     // mockedRequests stayed empty) and churned msw mid-flight, breaking
     // interception. Callers that want a fresh interceptor dispose() first.
-    return activeInterceptors.get(name).publicApi
+    return activeInterceptors.get(name)!.publicApi
   }
 
-  let mockedRequests = []
+  let mockedRequests: MockedRequest[] = []
 
   logger.info(`Enabling development / test http request interceptors for ${name}`)
 
@@ -65,7 +122,7 @@ module.exports.init = function init({ proxies, mocks, name, regex }) {
 
   interceptor.apply()
   // Store the interceptor for cleanup
-  const publicApi = {
+  const publicApi: InterceptorApi = {
     clearMockedRequests: () => {
       mockedRequests = []
     },
@@ -102,7 +159,7 @@ module.exports.init = function init({ proxies, mocks, name, regex }) {
         const rewrittenUrl = proxy.url(requestDetails)
         logger.info(`Proxying request from ${url} to ${rewrittenUrl}`)
 
-        let headers = {}
+        const headers: Record<string, string> = {}
         request.headers.forEach((value, key) => (headers[key] = value))
 
         try {
@@ -117,7 +174,7 @@ module.exports.init = function init({ proxies, mocks, name, regex }) {
           })
           return result
         } catch (error) {
-          logger.error(`Failed to proxy request to ${rewrittenUrl}: ${error.message}`)
+          logger.error(`Failed to proxy request to ${rewrittenUrl}: ${(error as Error).message}`)
           throw error
         }
       } else if (mock !== undefined) {
@@ -127,11 +184,11 @@ module.exports.init = function init({ proxies, mocks, name, regex }) {
 
         try {
           const result = controller.respondWith(
-            new Response(body instanceof Object ? JSON.stringify(body) : body, options),
+            new Response((body instanceof Object ? JSON.stringify(body) : body) as ConstructorParameters<typeof Response>[0], options),
           )
           return result
         } catch (error) {
-          logger.error(`Failed to mock request ${url}: ${error.message}`)
+          logger.error(`Failed to mock request ${url}: ${(error as Error).message}`)
           throw error
         }
       }
@@ -142,7 +199,7 @@ module.exports.init = function init({ proxies, mocks, name, regex }) {
 }
 
 // Global cleanup function to dispose all interceptors
-module.exports.disposeAll = function disposeAll() {
+export function disposeAll() {
   logger.info('Disposing all active interceptors')
   for (const [name, { interceptor }] of activeInterceptors) {
     if (interceptor && typeof interceptor.dispose === 'function') {

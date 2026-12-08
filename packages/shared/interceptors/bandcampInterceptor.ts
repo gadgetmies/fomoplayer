@@ -1,9 +1,9 @@
-const interceptor = require('./interceptor.js')
-const { BandcampUrlRegex } = require('../integrations/bandcamp')
-const { readFileSync } = require('fs')
-const path = require('path')
+import * as interceptor from './interceptor'
+import { BandcampUrlRegex } from '../integrations/bandcamp'
+import { readFileSync } from 'fs'
+import path = require('path')
 
-const bandcampNoisiaSearchMock = require('./fixtures/bandcamp-noisia-search.json')
+import bandcampNoisiaSearchMock = require('./fixtures/bandcamp-noisia-search.json')
 const bandcampNoisiaMock = readFileSync(path.resolve(`${__dirname}/fixtures/bandcamp-noisia.html`)).toString('utf-8')
 const bandcampVisionMock = readFileSync(path.resolve(`${__dirname}/fixtures/bandcamp-vision.html`)).toString('utf-8')
 const bandcampF4kY00Mock = readFileSync(path.resolve(`${__dirname}/fixtures/bandcamp-f4k-y00.html`)).toString('utf-8')
@@ -17,12 +17,12 @@ const bandcampResonanceVIMock = readFileSync(path.resolve(`${__dirname}/fixtures
   'utf-8',
 )
 
-const bandcampDiscoverMock = require('./fixtures/bandcamp-discover.json')
+import bandcampDiscoverMock = require('./fixtures/bandcamp-discover.json')
 
 // Release details come from Bandcamp's JSON endpoint, keyed by the item id the
 // backend reads off the /music page tiles; these fixtures pair with the album
 // tiles in the HTML fixtures above.
-const bandcampTralbumMocks = {
+const bandcampTralbumMocks: Record<string, unknown> = {
   3222376539: require('./fixtures/bandcamp-tralbum-the-resonance-vi.json'),
   1144765497: require('./fixtures/bandcamp-tralbum-the-resonance-v.json'),
   3959806045: require('./fixtures/bandcamp-tralbum-f4k-y00.json'),
@@ -30,8 +30,8 @@ const bandcampTralbumMocks = {
 }
 
 const tralbumDetailsMock = {
-  test: ({ pathname }) => pathname === '/api/mobile/24/tralbum_details',
-  getResponse: ({ body }) => {
+  test: ({ pathname }: interceptor.RequestDetails) => pathname === '/api/mobile/24/tralbum_details',
+  getResponse: ({ body }: interceptor.RequestDetails) => {
     const { tralbum_id } = body ? JSON.parse(body) : {}
     const tralbum = bandcampTralbumMocks[tralbum_id]
     return {
@@ -42,7 +42,7 @@ const tralbumDetailsMock = {
 }
 
 const respondWith =
-  (body, contentType = 'application/json') =>
+  (body: unknown, contentType = 'application/json') =>
   () => ({
     body,
     options: {
@@ -52,25 +52,27 @@ const respondWith =
     },
   })
 
-const respondWithHTML = (html) => respondWith(html, 'text/html; charset=utf-8')
+const respondWithHTML = (html: string) => respondWith(html, 'text/html; charset=utf-8')
 
-const HTMLmock = ([urlToMatch, html]) => ({
-  test: ({ url }) => url === urlToMatch,
+const HTMLmock = ([urlToMatch, html]: [string, string]) => ({
+  test: ({ url }: interceptor.RequestDetails) => url === urlToMatch,
   getResponse: respondWithHTML(html),
 })
 
-const JSONmock = ([urlToMatch, json]) => ({
-  test: ({ url }) => url === urlToMatch,
+const JSONmock = ([urlToMatch, json]: [string, unknown]) => ({
+  test: ({ url }: interceptor.RequestDetails) => url === urlToMatch,
   getResponse: respondWith(json),
 })
 
-const getMocks = (urlResponsePairs) =>
+type UrlMatcher = string | ((details: interceptor.RequestDetails) => boolean)
+
+const getMocks = (urlResponsePairs: [UrlMatcher, unknown][]) =>
   urlResponsePairs.map(([matcher, response]) => ({
-    test: matcher instanceof Function ? matcher : ({ url: urlToMatch }) => matcher === urlToMatch,
+    test: matcher instanceof Function ? matcher : ({ url: urlToMatch }: interceptor.RequestDetails) => matcher === urlToMatch,
     getResponse: respondWith(response, response instanceof Object ? 'application/json' : 'text/html; charset=utf-8'),
   }))
 
-module.exports.init = () => {
+export const init = () => {
   const bandcampRedirect = process.env.BANDCAMP_API_REDIRECT
   const useMocks = process.env.BANDCAMP_API_MOCK
 
@@ -80,7 +82,7 @@ module.exports.init = () => {
         test: () => !useMocks,
         url: ({ url }) => {
           const u = new URL(url)
-          u.host = bandcampRedirect
+          u.host = bandcampRedirect as string // undefined when unset, as before
           return u.toString()
         },
       },

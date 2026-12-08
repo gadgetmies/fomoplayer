@@ -1,3 +1,5 @@
+// @ts-check
+/** @type {import('./config').EnvConfig} */
 module.exports = {
   // Define ip to enable access on local network
   IP: undefined,

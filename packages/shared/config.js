@@ -1,5 +1,19 @@
+// @ts-check
 const resolveServiceURL = require('./resolveServiceURL')
+/**
+ * @typedef {object} EnvConfig
+ * @property {string | undefined} IP
+ * @property {string | number | undefined} API_PORT
+ * @property {string | undefined} API_URL
+ * @property {string | number | undefined} FRONTEND_PORT
+ * @property {string | undefined} FRONTEND_URL
+ */
+
+/**
+ * @param {string} [nodeEnv]
+ */
 module.exports = (nodeEnv) => {
+  /** @type {EnvConfig} */
   const config = require(`./config.${nodeEnv || 'development'}.js`)
 
   return {
