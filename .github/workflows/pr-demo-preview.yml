@@ -127,7 +127,9 @@ jobs:
           cd packages/back
           TEST_FILE="${{ steps.demo.outputs.test_file }}"
           TEST_DIR=$(dirname "$TEST_FILE")
-          TEST_REGEX="$(basename "$TEST_FILE" | sed 's/\./\\./g')$"
+          # Match the test by its name without the extension: a PR body written before the tests became TypeScript still
+          # names the .js file.
+          TEST_REGEX="$(basename "$TEST_FILE" | sed -E 's/\.(js|ts)$//; s/\./\\./g')\.(js|ts)$"
           yarn ci:demo "$TEST_DIR" --regex "$TEST_REGEX"
 
       # Guard against a regression of the zero-byte-video bug: Playwright only
