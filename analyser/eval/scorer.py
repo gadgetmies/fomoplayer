@@ -1,7 +1,7 @@
 """Pure-Python port of the production two-stage exact-match scorer.
 
 Mirrors the production matcher (`analyser/sample_matching.py` and
-`packages/back/routes/shared/db/fingerprint-matching.js`) without its tempo
+`packages/back/routes/shared/db/fingerprint-matching.ts`) without its tempo
 search (Stage 1: distinct-hash overlap above a threshold; Stage 2: peak
 count of the `Δt = preview_t - sample_t` histogram bucketed at
 `bucket_seconds`, which is the matcher's Stage 2 at tempo factor 1).

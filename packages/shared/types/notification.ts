@@ -27,12 +27,12 @@ export interface NotificationAudioSample {
   matchCount: number
 }
 
-/** Why a notification event fired: `queryNotificationEvents` in back/routes/shared/db/notification-events.js. */
+/** Why a notification event fired: `queryNotificationEvents` in back/routes/shared/db/notification-events.ts. */
 export type NotificationEventReason =
   | { type: 'sample'; sampleId: number; filename: string }
   | { type: 'search'; notificationId: number; text: string; displayName: string }
 
-/** One element of GET /api/me/notifications/events: `queryNotificationEvents` in back/routes/shared/db/notification-events.js. */
+/** One element of GET /api/me/notifications/events: `queryNotificationEvents` in back/routes/shared/db/notification-events.ts. */
 export interface NotificationEvent {
   id: number
   createdAt: string

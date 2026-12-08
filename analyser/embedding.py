@@ -20,7 +20,7 @@ from audio_decode import AudioDecodeError
 
 # The type stored in the database (`*_embedding_type`) and reported by the
 # workers. Each stored type is one version of the shared specification; the
-# back end's EMBEDDING_VERSIONS (routes/shared/embedding-versions.js) holds the
+# back end's EMBEDDING_VERSIONS (routes/shared/embedding-versions.ts) holds the
 # same mapping.
 DEFAULT_MODEL = 'discogs_multi_embeddings-effnet-bs64-1'
 EMBEDDING_VERSIONS = {DEFAULT_MODEL: track_embedding.VERSION}
