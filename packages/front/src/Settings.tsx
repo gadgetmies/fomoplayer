@@ -11,6 +11,8 @@ import scoreWeightDetails from './scoreWeights'
 import Tracks from './Tracks'
 import FollowItemButton from './FollowItemButton'
 import { NavLink, withRouter } from 'react-router-dom'
+import type { RouteComponentProps } from 'react-router-dom'
+import type { Cart, CartStoreDetails, ScoreWeight, StoreAuthorization, StoreDetails, UserSettings } from 'fomoplayer_shared/types'
 import { apiURL } from './config'
 import { entitySubscriptionText, isSubscribed } from './subscriptions'
 import ExternalLink from './ExternalLink'
@@ -22,11 +24,191 @@ import FollowedItem from './FollowedItem'
 import FollowCarousel from './FollowCarousel'
 import SearchBar from './SearchBar'
 import ConfirmButton from './ConfirmButton'
+import type { CartRecord, Follows } from './App'
+import type { ListRow } from './Tracks'
+import type { SubscriptionNotification } from './subscriptions'
 
-const waitUntil = async (predicate, retryMs = 50) =>
+// TODO(types): these components are still JavaScript, so their props are inferred as all required. Cast to a loose
+// component type until they are converted, then remove the casts.
+type LooseComponent = React.ComponentType<Record<string, unknown>>
+const LooseFollowItemButton = FollowItemButton as unknown as LooseComponent
+const LooseFollowedItem = FollowedItem as unknown as LooseComponent
+const LooseFollowCarousel = FollowCarousel as unknown as LooseComponent
+const LooseConfirmButton = ConfirmButton as unknown as LooseComponent
+const LooseCartSelector = CartSelectorDropDownButton as unknown as LooseComponent
+const LooseImportPlaylistButton = ImportPlaylistButton as unknown as LooseComponent
+const LooseCopyToClipboardButton = CopyToClipboardButton as unknown as LooseComponent
+const LooseExternalLink = ExternalLink as unknown as LooseComponent
+
+// A follow as GET /me/follows/{artists,labels} returns it; only the fields Settings reads.
+interface FollowRow {
+  id?: number
+  name: string
+  url?: string
+  store: { name: string; starred?: boolean; watchId?: number }
+  storeArtistId?: number | string
+  storeLabelId?: number | string
+}
+
+interface PlaylistFollowRow {
+  id: number | string
+  name: string
+  title?: string
+  url?: string
+  storeName?: string
+  playlistStoreId?: number | string
+}
+
+interface FollowSuggestion {
+  id: number
+  name: string
+  url?: string
+  storeName: string
+  count: number
+  img?: string
+}
+
+interface FollowSuggestions {
+  artists: FollowSuggestion[]
+  labels: FollowSuggestion[]
+}
+
+// One result of a store search or of /followDetails.
+interface FollowDetail {
+  id?: number | string
+  name: string
+  type: string
+  url: string
+  img?: string
+  store: { name: string }
+}
+
+interface IgnoreRow {
+  id: number
+  name: string
+}
+
+interface ArtistOnLabelIgnore {
+  artist: IgnoreRow
+  label: IgnoreRow
+}
+
+interface SpotifyPlaylist {
+  id?: string
+  url: string
+  name: string
+  img?: string
+}
+
+interface ImportedArtist {
+  name: string
+  url: string
+}
+
+type FollowType = 'artist' | 'label' | 'playlist'
+
+// { [storeName]: { artist, label, playlist } }: true while that category's request is pending.
+type UpdatingFollowDetails = Record<string, Record<string, boolean>>
+
+export interface SettingsProps extends RouteComponentProps {
+  carts: CartRecord[]
+  stores: StoreDetails[]
+  onUpdateCarts: () => Promise<unknown>
+  notifications: SubscriptionNotification[]
+  onRequestNotificationUpdate?: (
+    operations: { op: 'add' | 'remove'; storeName: string; text: string }[],
+  ) => Promise<unknown> | unknown
+  onSetStarred: (type: string, followId: number | string, starred: boolean) => Promise<unknown> | unknown
+  onMarkHeardClicked: (interval: string) => Promise<unknown> | unknown
+  onUpdateEmail: (email: string) => Promise<unknown> | unknown
+  onCreateCart: (name: string) => Promise<Cart | undefined | void> | unknown
+  newTracks?: number
+  totalTracks?: number
+  userSettings: Partial<UserSettings>
+  scoreWeights: ScoreWeight[] | Record<string, never>
+  tracks: { new: ListRow[]; [list: string]: ListRow[] }
+  follows?: Follows
+  dockedPlayerVisible?: boolean
+  style?: React.CSSProperties
+}
+
+export interface SettingsState {
+  followQuery: string
+  artistFollows: FollowRow[]
+  labelFollows: FollowRow[]
+  playlistFollows: PlaylistFollowRow[]
+  followSuggestions: FollowSuggestions
+  updatingSuggestion: string | null
+  artistOnLabelIgnores: ArtistOnLabelIgnore[]
+  artistIgnores: IgnoreRow[]
+  labelIgnores: IgnoreRow[]
+  notifications: SubscriptionNotification[]
+  notificationSearch: string
+  cartName: string
+  email: string
+  updatingEmail: boolean
+  emailVerificationRequested: boolean
+  emailVerificationFailed: boolean
+  updatingFollowWithUrl: string | null | undefined
+  updatingFollowDetails: UpdatingFollowDetails | null
+  updatingCarts: boolean
+  updatingArtistOnLabelIgnores: boolean
+  updatingArtistIgnores: boolean
+  updatingLabelIgnores: boolean
+  updatingNotifications: boolean
+  updatingCartSync: number | null
+  addingCart: boolean
+  removingCart: boolean
+  followDetailsDebounce: ReturnType<typeof setTimeout> | undefined
+  followDetails: FollowDetail[] | undefined
+  followSearchController: AbortController | undefined
+  scoreWeightsDebounce: ReturnType<typeof setTimeout> | undefined
+  markingHeard: string | null
+  settingCartPublic: number | null
+  publicCarts: Set<number>
+  syncedCarts: Record<number, CartStoreDetails[]>
+  page: string
+  scoreWeights: ScoreWeight[]
+  tracks: SettingsProps['tracks']
+  helpActive: boolean
+  importingPlaylist: string | null
+  importedPlaylists: string[] | null
+  importedArtists: ImportedArtist[]
+  exportingFollowedArtists: boolean
+  followedArtistsExportSuccess: boolean | null
+  authorizations: StoreAuthorization[]
+  followedTab: string
+  followResultsTab: string
+  followedArtistsFilter: string
+  followedLabelsFilter: string
+  followedPlaylistsFilter: string
+  editingCartNameId: number | null
+  cartNameEditorValue: string
+  cloningCartId: number | null
+  mediaButtonBehavior: string
+  playPauseAddToCart: boolean
+  playPauseAddToCartDelay: number | string
+  playPauseAddToCartCartId: string
+  // Set later than the constructor.
+  loading?: boolean
+  updatingNotificationBell?: string | null
+  updatingArtistFollows?: boolean
+  updatingLabelFollows?: boolean
+  updatingPlaylistFollows?: boolean
+  updatingCartNameId?: number | null
+  updatingTracks?: boolean
+  deletingCart?: number | null
+  deauthorizingSpotify?: boolean
+  importingFollowedArtists?: boolean
+  followedArtistsImportFailed?: boolean
+  fetchingPlaylists?: boolean
+  spotifyPlaylists?: SpotifyPlaylist[]
+}
+
+const waitUntil = async (predicate: () => boolean, retryMs = 50): Promise<unknown> =>
   predicate()
     ? null
-    : new Promise((resolve, reject) =>
+    : new Promise<unknown>((resolve, reject) =>
         setTimeout(async () => {
           try {
             const result = await waitUntil(predicate, retryMs)
@@ -38,7 +220,7 @@ const waitUntil = async (predicate, retryMs = 50) =>
       )
 
 const spotifyAuthorizationURL = `${apiURL}/auth/spotify?path=/settings/integrations`
-const AuthorizationButtons = (props) => (
+const AuthorizationButtons = (props: { hasWriteAccess?: boolean }) => (
   <>
     <p>
       <span className={'input-layout'}>
@@ -74,12 +256,16 @@ const FOLLOW_RESULT_CATEGORIES = ['artist', 'label', 'playlist']
 
 // updatingFollowDetails is { [storeName]: { artist, label, playlist } } | null; flip
 // one store's category to done, keeping null (a cleared search) as null.
-const markCategoryDone = (updating, storeName, category) =>
+const markCategoryDone = (
+  updating: UpdatingFollowDetails | null,
+  storeName: string,
+  category: string,
+): UpdatingFollowDetails | null =>
   updating && { ...updating, [storeName]: { ...updating[storeName], [category]: false } }
 
-class Settings extends Component {
-  markHeardButton = (label, interval) => (
-    <ConfirmButton
+class Settings extends Component<SettingsProps, SettingsState> {
+  markHeardButton = (label: string, interval: string) => (
+    <LooseConfirmButton
       disabled={this.state.markingHeard !== null}
       loading={this.state.markingHeard === interval}
       onClick={async () => {
@@ -93,7 +279,7 @@ class Settings extends Component {
     />
   )
 
-  constructor(props) {
+  constructor(props: SettingsProps) {
     super(props)
     let page = window.location.pathname.split('/').pop()
     page = !page || page === 'settings' ? 'following' : page === 'notifications' ? 'email' : page
@@ -131,12 +317,15 @@ class Settings extends Component {
       scoreWeightsDebounce: undefined,
       markingHeard: null,
       settingCartPublic: null,
-      publicCarts: new Set(props.carts.filter(R.prop('isPublic')).map(R.prop('id'))),
+      publicCarts: new Set(props.carts.filter((cart) => cart.isPublic).map((cart) => cart.id)),
       syncedCarts: Object.fromEntries(
-        props.carts.filter(R.prop('storeDetails')).map(({ id, storeDetails }) => [id, storeDetails]),
-      ),
+        props.carts
+          .filter((cart) => cart.storeDetails)
+          .map(({ id, storeDetails }) => [id, storeDetails]),
+      ) as Record<number, CartStoreDetails[]>,
       page,
-      scoreWeights: this.props.scoreWeights,
+      // TODO(types): App passes {} until the weights are loaded; Settings then fails on `.find` and `.filter`.
+      scoreWeights: this.props.scoreWeights as ScoreWeight[],
       tracks: this.props.tracks,
       helpActive: false,
       importingPlaylist: null,
@@ -155,7 +344,7 @@ class Settings extends Component {
       cloningCartId: null,
       mediaButtonBehavior: localStorage.getItem('mediaButtonBehavior') || 'seek',
       playPauseAddToCart: (localStorage.getItem('playPauseDoubleClickAddToCart') || 'true') === 'true',
-      playPauseAddToCartDelay: parseInt(localStorage.getItem('playPauseDoubleClickDelay'), 10) || 1000,
+      playPauseAddToCartDelay: parseInt(localStorage.getItem('playPauseDoubleClickDelay') ?? '', 10) || 1000,
       playPauseAddToCartCartId: localStorage.getItem('playPauseDoubleClickCartId') || '',
     }
 
@@ -178,6 +367,12 @@ class Settings extends Component {
     }
 
     this.setState({ loading: false })
+  }
+
+  // TODO(types): `stores` holds store objects (`{ storeName, ... }`), not names, so this is always false and the
+  // Integrations tab never shows. Kept as it was.
+  hasSpotifyStore() {
+    return (this.props.stores as unknown as string[]).includes('spotify')
   }
 
   async updateFollows() {
@@ -217,19 +412,19 @@ class Settings extends Component {
     this.enrichSuggestionImages(followSuggestions)
   }
 
-  async enrichSuggestionImages({ artists = [], labels = [] }) {
+  async enrichSuggestionImages({ artists = [], labels = [] }: Partial<FollowSuggestions>) {
     const urls = [...artists, ...labels].map(({ url }) => url).filter(Boolean)
     if (urls.length === 0) {
       return
     }
     try {
-      const images = await requestJSONwithCredentials({
+      const images = await requestJSONwithCredentials<{ url: string; img?: string }[]>({
         path: `/me/follows/suggestions/images`,
         method: 'POST',
         body: { urls },
       })
-      const imgByUrl = new Map(images.filter(({ img }) => img).map(({ url, img }) => [url, img]))
-      const merge = (items) => (items ?? []).map((s) => (imgByUrl.has(s.url) ? { ...s, img: imgByUrl.get(s.url) } : s))
+      const imgByUrl = new Map(images.filter(({ img }) => img).map(({ url, img }) => [url, img] as [string, string]))
+      const merge = (items: FollowSuggestion[] | undefined) => (items ?? []).map((s) => (s.url && imgByUrl.has(s.url) ? { ...s, img: imgByUrl.get(s.url) } : s))
       this.setState((prev) => ({
         followSuggestions: {
           ...prev.followSuggestions,
@@ -242,7 +437,7 @@ class Settings extends Component {
     }
   }
 
-  async onFollowSuggestionClick(type, { id, name, url }) {
+  async onFollowSuggestionClick(type: FollowType, { id, name, url }: { id: number; name: string; url?: string }) {
     this.setState({ updatingSuggestion: `${type}-${id}` })
     try {
       await this.onFollowItemClick(url, name, type)
@@ -257,7 +452,7 @@ class Settings extends Component {
     }
   }
 
-  async onIgnoreSuggestionClick(type, id) {
+  async onIgnoreSuggestionClick(type: FollowType, id: number) {
     this.setState({ updatingSuggestion: `${type}-${id}` })
     try {
       await requestWithCredentials({
@@ -273,7 +468,7 @@ class Settings extends Component {
     }
   }
 
-  removeSuggestionFromState(type, id) {
+  removeSuggestionFromState(type: FollowType, id: number) {
     const key = type === 'artist' ? 'artists' : 'labels'
     this.setState((prev) => ({
       followSuggestions: {
@@ -310,7 +505,7 @@ class Settings extends Component {
 
   // The bell on a followed artist or label: notify about its new tracks through the artist:<id> / label:<id> search
   // subscription for that store.
-  notifyBellProps(type, entityId, storeName) {
+  notifyBellProps(type: string, entityId: number | undefined, storeName: string) {
     if (entityId === undefined || entityId === null || !this.props.onRequestNotificationUpdate) return {}
     const text = entitySubscriptionText(type, entityId)
     const notifyOn = isSubscribed(this.props.notifications, text, storeName)
@@ -320,11 +515,11 @@ class Settings extends Component {
       notifyOn,
       notifyDisabled: this.state.updatingNotificationBell === text || (!notifyOn && !emailVerified),
       notifyDisabledReason: !notifyOn && !emailVerified ? 'Verify your email in Settings › Email to subscribe' : undefined,
-      onNotifyClick: async (e) => {
+      onNotifyClick: async (e: React.MouseEvent) => {
         e.stopPropagation()
         this.setState({ updatingNotificationBell: text })
         try {
-          await this.props.onRequestNotificationUpdate([{ op: notifyOn ? 'remove' : 'add', storeName, text }])
+          await this.props.onRequestNotificationUpdate!([{ op: notifyOn ? ('remove' as const) : ('add' as const), storeName, text }])
         } finally {
           this.setState({ updatingNotificationBell: null })
         }
@@ -339,7 +534,7 @@ class Settings extends Component {
     this.setState({ authorizations })
   }
 
-  async setCartPublic(cartId, setPublic) {
+  async setCartPublic(cartId: number, setPublic: boolean) {
     this.setState({ settingCartPublic: cartId, updatingCarts: true })
     await requestWithCredentials({
       path: `/me/carts/${cartId}`,
@@ -353,7 +548,7 @@ class Settings extends Component {
     this.setState({ settingCartPublic: null, updatingCarts: false, publicCarts: updatedPublicCarts })
   }
 
-  async setCartSync(cartId, setSync) {
+  async setCartSync(cartId: number, setSync: boolean) {
     this.setState({ updatingCartSync: cartId })
     try {
       const res = await requestWithCredentials({
@@ -374,20 +569,20 @@ class Settings extends Component {
     }
   }
 
-  onShowPage(page) {
+  onShowPage(page: string) {
     this.setState({ page })
     this.props.history.push(`/settings/${page}`)
   }
 
-  onShowFollowedTab(tab) {
+  onShowFollowedTab(tab: string) {
     this.setState({ followedTab: tab })
   }
 
-  onShowFollowResultsTab(tab) {
+  onShowFollowResultsTab(tab: string) {
     this.setState({ followResultsTab: tab })
   }
 
-  isFollowCategoryPending(type) {
+  isFollowCategoryPending(type: string) {
     const updating = this.state.updatingFollowDetails
     return updating !== null && Object.values(updating).some((perStore) => perStore?.[type])
   }
@@ -438,20 +633,21 @@ class Settings extends Component {
           R.prop(0),
           Object.entries(
             R.groupBy(
+              // The boolean becomes the group key 'true' or 'false'.
               R.propSatisfies(
-                (name) => name.toLocaleLowerCase() !== this.state.followQuery.toLocaleLowerCase(),
+                (name: string) => name.toLocaleLowerCase() !== this.state.followQuery.toLocaleLowerCase(),
                 'name',
-              ),
+              ) as unknown as (item: FollowDetail) => string,
               items,
             ),
           ),
         ).map(([isNotExactMatch, grouped]) => (
           <React.Fragment key={`${activeTab}-${isNotExactMatch}`}>
             {activeTab !== 'playlist' && <h6>{isNotExactMatch === 'true' ? 'Related:' : 'Exact matches:'}</h6>}
-            <FollowCarousel data-test="follow-results-carousel" label={`${activeTab} search results`}>
-              {grouped.map(({ id, name, store: { name: storeName }, type, url, img }) => (
+            <LooseFollowCarousel data-test="follow-results-carousel" label={`${activeTab} search results`}>
+              {grouped!.map(({ id, name, store: { name: storeName }, type, url, img }) => (
                 <li key={`${storeName}-${type}-${id ?? url}`}>
-                  <FollowItemButton
+                  <LooseFollowItemButton
                     id={id}
                     name={name}
                     storeName={storeName}
@@ -465,21 +661,21 @@ class Settings extends Component {
                   />
                 </li>
               ))}
-            </FollowCarousel>
+            </LooseFollowCarousel>
           </React.Fragment>
         ))}
       </>
     )
   }
 
-  renderSuggestionList(type, suggestions) {
+  renderSuggestionList(type: FollowType, suggestions: FollowSuggestion[]) {
     const label = type === 'artist' ? 'Artists' : 'Labels'
     return (
       <>
         <h5>
           {label} ({suggestions.length})
         </h5>
-        <FollowCarousel data-test="follow-suggestions-carousel" label={`${label.toLowerCase()} suggestions`}>
+        <LooseFollowCarousel data-test="follow-suggestions-carousel" label={`${label.toLowerCase()} suggestions`}>
           {suggestions.map(({ id, name, url, storeName, count, img }) => {
             const busy = this.state.updatingSuggestion === `${type}-${id}`
             return (
@@ -491,7 +687,7 @@ class Settings extends Component {
                 data-test-suggestion-id={id}
                 data-test-suggestion-name={name}
               >
-                <FollowItemButton
+                <LooseFollowItemButton
                   id={id}
                   name={name}
                   storeName={storeName.toLowerCase()}
@@ -521,7 +717,7 @@ class Settings extends Component {
               </li>
             )
           })}
-        </FollowCarousel>
+        </LooseFollowCarousel>
       </>
     )
   }
@@ -544,9 +740,9 @@ class Settings extends Component {
     )
   }
 
-  async setScoreWeight(property, value) {
+  async setScoreWeight(property: string, value: number) {
     const newWeights = structuredClone(this.state.scoreWeights)
-    newWeights.find(({ property: p }) => p === property).weight = value
+    newWeights.find(({ property: p }) => p === property)!.weight = value
     this.setState({ scoreWeights: newWeights })
 
     if (this.state.scoreWeightsDebounce) {
@@ -591,7 +787,7 @@ class Settings extends Component {
     })
   }
 
-  renderWeightInputs({ property, weight }) {
+  renderWeightInputs({ property, weight }: ScoreWeight) {
     const weightDetails = scoreWeightDetails[property]
     const numberProps = { min: weightDetails.min, max: weightDetails.max, step: weightDetails.step }
     const scaling = weightDetails.isPenalty ? -1 : 1
@@ -633,7 +829,7 @@ class Settings extends Component {
     )
   }
 
-  componentDidUpdate({ location: { pathname: prevPath } }) {
+  componentDidUpdate({ location: { pathname: prevPath } }: SettingsProps) {
     const newPath = this.props.location.pathname
     if (prevPath !== newPath && this.props.location.pathname.startsWith('/settings')) {
       const page = newPath.split('/').pop() || 'following'
@@ -643,24 +839,24 @@ class Settings extends Component {
     }
   }
 
-  async renameCart(id, name) {
+  async renameCart(id: number, name: string) {
     this.setState({ updatingCartNameId: id })
     await requestWithCredentials({ path: `/me/carts/${id}`, method: 'POST', body: { name } })
     await this.props.onUpdateCarts()
     this.setState({ updatingCartNameId: null, editingCartNameId: null })
   }
 
-  async cloneCart(id) {
+  async cloneCart(id: number) {
     this.setState({ cloningCartId: id })
 
     try {
       // The cart is returned a page at a time; the copy gets every track.
-      const trackIds = []
+      const trackIds: number[] = []
       let cart
       for (;;) {
         const response = await requestJSONwithCredentials({ path: `/me/carts/${id}?offset=${trackIds.length}&limit=500` })
         cart = response.cart
-        trackIds.push(...response.tracks.map((track) => track.id))
+        trackIds.push(...response.tracks.map((track: { id: number }) => track.id))
         if (response.tracks.length === 0 || trackIds.length >= response.page.total) break
       }
       const createdCart = await requestJSONwithCredentials({
@@ -686,7 +882,7 @@ class Settings extends Component {
   }
 
   render() {
-    const spotifyAuthorization = this.state.authorizations?.find(R.propEq('Spotify', 'store_name'))
+    const spotifyAuthorization = this.state.authorizations?.find(({ store_name }) => store_name === 'Spotify')
     return (
       <div
         className="page-container scroll-container"
@@ -809,7 +1005,7 @@ class Settings extends Component {
               >
                 Collection
               </label>
-              {this.props.stores.includes('spotify') && (
+              {this.hasSpotifyStore() && (
                 <>
                   <input
                     type="radio"
@@ -839,7 +1035,7 @@ class Settings extends Component {
                     styles="large dark"
                     value={this.state.followQuery}
                     onClearSearch={this.clearSearch.bind(this)}
-                    onChange={({ target: { value: inputValue } }) => {
+                    onChange={({ target: { value: inputValue } }: React.ChangeEvent<HTMLInputElement>) => {
                       this.setState({
                         followQuery: inputValue,
                         followDetails: undefined,
@@ -881,7 +1077,7 @@ class Settings extends Component {
                             if (signal.aborted) return
                             this.setState({ followDetails: results, updatingFollowDetails: null })
                           } catch (e) {
-                            if (e.name === 'AbortError') return
+                            if ((e as Error).name === 'AbortError') return
                             console.error('Error updating follow details', e)
                             this.setState({ updatingFollowDetails: null, followDetailsDebounce: undefined })
                           }
@@ -897,7 +1093,7 @@ class Settings extends Component {
                                 signal,
                               })
                                 .then(async (res) =>
-                                  (await res.json()).map((result) => ({ stores: [storeName], ...result })),
+                                  (await res.json()).map((result: object) => ({ stores: [storeName], ...result })),
                                 )
                                 .then((json) => {
                                   if (signal.aborted) return
@@ -932,7 +1128,7 @@ class Settings extends Component {
                           Promise.all(requests).finally(() => {
                             if (!signal.aborted && this.state.followDetails?.length !== 0) {
                               if (Onboarding.active && Onboarding.isCurrentStep(Onboarding.steps.Search)) {
-                                return setTimeout(() => Onboarding.helpers.next(), 500)
+                                return setTimeout(() => Onboarding.helpers!.next(), 500)
                               }
                             }
                           })
@@ -952,7 +1148,7 @@ class Settings extends Component {
                 ) : this.state.updatingFollowDetails === null && this.state.followDetails === undefined ? null : (
                   <>{this.renderFollowResults()}</>
                 )}
-                {this.props.stores.includes('spotify') && (
+                {this.hasSpotifyStore() && (
                   <div style={{ fontSize: '75%', marginTop: 5 }}>
                     <a
                       href=""
@@ -1034,16 +1230,16 @@ class Settings extends Component {
                       .map(({ name, id: artistId, storeArtistId, store: { name: storeName, starred, watchId }, url }) => {
                         return (
                           <li key={storeArtistId} data-onboarding-id="follow-item">
-                            <FollowedItem
+                            <LooseFollowedItem
                               disabled={this.state.updatingArtistFollows}
-                              onStarClick={async (e) => {
+                              onStarClick={async (e: React.MouseEvent) => {
                                 e.stopPropagation()
                                 this.setState({ updatingArtistFollows: true })
-                                await this.props.onSetStarred('artists', watchId, !starred)
+                                await this.props.onSetStarred('artists', watchId!, !starred)
                                 await this.updateArtistFollows()
                                 this.setState({ updatingArtistFollows: false })
                                 if (Onboarding.active && Onboarding.isCurrentStep(Onboarding.steps.Star)) {
-                                  setTimeout(() => Onboarding.helpers.next(), 500)
+                                  setTimeout(() => Onboarding.helpers!.next(), 500)
                                 }
                               }}
                               onUnfollowClick={async () => {
@@ -1056,8 +1252,8 @@ class Settings extends Component {
                                 this.setState({ updatingArtistFollows: false })
                                 if (Onboarding.active && Onboarding.isCurrentStep(Onboarding.steps.Unfollow)) {
                                   setTimeout(() => {
-                                    document.querySelector('[data-onboarding-id=support-button]').scrollIntoView()
-                                    Onboarding.helpers.next()
+                                    document.querySelector('[data-onboarding-id=support-button]')!.scrollIntoView()
+                                    Onboarding.helpers!.next()
                                   }, 500)
                                 }
                               }}
@@ -1091,12 +1287,12 @@ class Settings extends Component {
                       )
                       .map(({ name, id: labelId, url, storeLabelId, store: { name: storeName, watchId, starred } }, index) => (
                         <li key={`${storeLabelId ?? url ?? watchId ?? name}-${index}`}>
-                          <FollowedItem
+                          <LooseFollowedItem
                             disabled={this.state.updatingLabelFollows}
-                            onStarClick={async (e) => {
+                            onStarClick={async (e: React.MouseEvent) => {
                               e.stopPropagation()
                               this.setState({ updatingLabelFollows: true })
-                              await this.props.onSetStarred('labels', watchId, !starred)
+                              await this.props.onSetStarred('labels', watchId!, !starred)
                               await this.updateLabelFollows()
                               this.setState({ updatingLabelFollows: false })
                             }}
@@ -1138,7 +1334,7 @@ class Settings extends Component {
                       )
                       .map(({ id, storeName, title }) => (
                         <li key={id}>
-                          <FollowedItem
+                          <LooseFollowedItem
                             disabled={this.state.updatingPlaylistFollows}
                             onUnfollowClick={async () => {
                               this.setState({ updatingPlaylistFollows: true })
@@ -1233,7 +1429,7 @@ class Settings extends Component {
                 {this.props.carts.map(({ id, isDefault, isPublic, isPurchased, name, uuid }, index) => {
                   const buttonId = `sharing-${id}`
                   const cartPath = `/carts/${uuid}`
-                  const publicLink = new URL(cartPath, window.location).toString()
+                  const publicLink = new URL(cartPath, window.location.href).toString()
                   const spotifyStoreDetails = this.state.syncedCarts[id]?.find(
                     ({ storeName }) => storeName === 'Spotify',
                   )
@@ -1251,20 +1447,20 @@ class Settings extends Component {
                           <>
                             <input
                               style={{ fontSize: '1rem', padding: 9 }}
-                              disabled={this.state.updatingCartNameId}
+                              disabled={Boolean(this.state.updatingCartNameId)}
                               value={this.state.cartNameEditorValue}
                               className={'text-input text-input-small text-input-dark'}
                               onChange={(e) => this.setState({ cartNameEditorValue: e.target.value })}
                             />{' '}
                             <SpinnerButton
-                              loading={this.state.updatingCartNameId}
+                              loading={Boolean(this.state.updatingCartNameId)}
                               size={'small'}
                               onClick={() => this.renameCart(id, this.state.cartNameEditorValue)}
                             >
                               <FontAwesomeIcon icon={'save'} /> Save
                             </SpinnerButton>{' '}
                             <SpinnerButton
-                              disabled={this.state.updatingCartNameId}
+                              disabled={Boolean(this.state.updatingCartNameId)}
                               size={'small'}
                               onClick={() => this.setState({ editingCartNameId: null })}
                             >
@@ -1284,7 +1480,7 @@ class Settings extends Component {
                                 >
                                   <FontAwesomeIcon icon={'pen'} /> Rename
                                 </button>{' '}
-                                <ConfirmButton
+                                <LooseConfirmButton
                                   icon={'trash'}
                                   loading={this.state.deletingCart === id}
                                   disabled={
@@ -1303,7 +1499,7 @@ class Settings extends Component {
                               </>
                             )}
                             <SpinnerButton
-                              disabled={this.state.cloningCartId}
+                              disabled={Boolean(this.state.cloningCartId)}
                               loading={this.state.cloningCartId === id}
                               icon={'clone'}
                               onClick={() => this.cloneCart(id)}
@@ -1326,11 +1522,11 @@ class Settings extends Component {
                           />
                           {this.state.settingCartPublic === id ? <Spinner size="small" /> : null}
                           {this.state.publicCarts.has(id) ? (
-                            <CopyToClipboardButton content={publicLink} label={'Copy link'} />
+                            <LooseCopyToClipboardButton content={publicLink} label={'Copy link'} />
                           ) : null}
                         </p>
                       </div>
-                      {this.props.stores.includes('spotify') &&
+                      {this.hasSpotifyStore() &&
                         (!spotifyAuthorization ? (
                           <p>
                             Grant Fomo Player access to Spotify from the{' '}
@@ -1350,7 +1546,7 @@ class Settings extends Component {
                               </label>
                               <ToggleButton
                                 id={`${uuid}-sync`}
-                                checked={spotifyStoreDetails}
+                                checked={Boolean(spotifyStoreDetails)}
                                 disabled={this.state.updatingCartSync !== null || this.state.updatingCarts}
                                 onChange={(state) => this.setCartSync(id, state)}
                               />
@@ -1358,7 +1554,7 @@ class Settings extends Component {
                             </p>
                             {spotifyStoreDetails && (
                               <p>
-                                <ExternalLink href={spotifyStoreDetails.url}>Open Spotify playlist</ExternalLink>
+                                <LooseExternalLink href={spotifyStoreDetails.url}>Open Spotify playlist</LooseExternalLink>
                               </p>
                             )}
                           </>
@@ -1584,10 +1780,10 @@ class Settings extends Component {
                 <>
                   <p style={{ display: 'flex', alignItems: 'center', gap: 16 }} className="input-layout">
                     <label className="noselect">Add tracks to cart:</label>
-                    <CartSelectorDropDownButton
+                    <LooseCartSelector
                       carts={this.props.carts}
                       selectedCartId={this.state.playPauseAddToCartCartId}
-                      onSelectCart={(cartId) => {
+                      onSelectCart={(cartId: string) => {
                         if (cartId) {
                           localStorage.setItem('playPauseDoubleClickCartId', cartId)
                         } else {
@@ -1595,7 +1791,7 @@ class Settings extends Component {
                         }
                         this.setState({ playPauseAddToCartCartId: cartId })
                       }}
-                      onCreateCartClick={async (name) => {
+                      onCreateCartClick={async (name: string) => {
                         const created = await this.props.onCreateCart(name)
                         await this.props.onUpdateCarts()
                         return created
@@ -1671,7 +1867,7 @@ class Settings extends Component {
                       onClick={async () => {
                         this.setState({ exportingFollowedArtists: true, followedArtistsExportSuccess: null })
                         try {
-                          const followedArtists = await requestJSONwithCredentials({
+                          const followedArtists = await requestJSONwithCredentials<FollowRow[]>({
                             path: `/me/follows/artists`,
                             method: 'GET',
                           })
@@ -1741,12 +1937,15 @@ class Settings extends Component {
                     )}
                     {this.state.importedArtists.map(({ name, url }) => {
                       return (
-                        <FollowedItem
+                        <LooseFollowedItem
                           disabled={this.state.updatingArtistFollows}
                           onUnfollowClick={async () => {
                             this.setState({ updatingArtistFollows: true })
                             await requestWithCredentials({
-                              path: `/me/follows/artists/${storeArtistId}`,
+                              // TODO(types): `storeArtistId` is not defined here (the imported artists carry only name and
+                            // url), so clicking unfollow throws a ReferenceError. Kept as it was.
+                            // @ts-expect-error Cannot find name 'storeArtistId'
+                            path: `/me/follows/artists/${storeArtistId}`,
                               method: 'DELETE',
                             })
                             await this.updateArtistFollows()
@@ -1783,7 +1982,7 @@ class Settings extends Component {
                     <ul className={'no-style-list'} style={{ display: 'flex', flexWrap: 'wrap' }}>
                       {this.state.spotifyPlaylists?.map(({ id, url, name, img }) => (
                         <li key={id ?? url}>
-                          <ImportPlaylistButton
+                          <LooseImportPlaylistButton
                             id={id}
                             name={name}
                             storeName="spotify"
@@ -1833,7 +2032,7 @@ class Settings extends Component {
     }
   }
 
-  async onFollowItemClick(url, name, type) {
+  async onFollowItemClick(url: string | undefined, name: string, type: string) {
     try {
       this.setState({ updatingFollowWithUrl: url })
       const props = {
@@ -1858,7 +2057,10 @@ class Settings extends Component {
     }
   }
 
-  getFollowItemDisabled(type, { id, url, storeName }) {
+  getFollowItemDisabled(
+    type: string,
+    { id, url, storeName }: { id?: number | string; url?: string; storeName?: string },
+  ) {
     if (this.state.updatingFollowWithUrl !== null) {
       return true
     }
@@ -1891,7 +2093,7 @@ class Settings extends Component {
     })
   }
 
-  async onImportPlaylistItemClick(url) {
+  async onImportPlaylistItemClick(url: string) {
     this.setState({ importingPlaylist: url })
     try {
       await requestJSONwithCredentials({
@@ -1900,7 +2102,7 @@ class Settings extends Component {
         body: { url },
       })
       await this.props.onUpdateCarts()
-      this.setState({ importedPlaylists: [...this.state.importedPlaylists, url] })
+      this.setState({ importedPlaylists: [...this.state.importedPlaylists!, url] })
     } catch (e) {
       console.error('Error importing playlist', e)
       throw e
