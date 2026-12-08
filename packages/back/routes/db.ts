@@ -2,7 +2,8 @@ import fomoplayerShared = require('fomoplayer_shared')
 import sql from 'sql-template-strings'
 import * as R from 'ramda'
 import BPromise = require('bluebird')
-import { cryptoKey } from '../config'
+import config = require('../config')
+const { cryptoKey } = config
 
 const pg = fomoplayerShared.db.pg
 const logger = fomoplayerShared.logger(__filename)

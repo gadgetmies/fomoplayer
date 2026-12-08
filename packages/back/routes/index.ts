@@ -10,6 +10,7 @@ import logRouter = require('./log/index')
 import { queryGenres } from './db'
 import { getEntityDetails, getEmbeddingImage } from './logic'
 import { queryEntityName, searchEntitiesByName } from './shared/db/entities'
+import type { EntityType } from './shared/db/entities'
 import usersRouter = require('./users/index')
 import apiKeysRouter = require('./users/api-keys')
 import embeddingsRouter = require('./embeddings/index')
@@ -63,7 +64,7 @@ router.get('/tracks/:id', ({ user, params: { id } }, res) => {
 router.get('/tracks/', async ({ query: { q, store: stores }, user, query: options }, res) => {
   const { id: userId } = user!
   const page = parsePage(options, { defaultLimit: 100, maxLimit: 500 })
-  res.send(await searchForTracksResponse(q, { ...options, ...page, stores, userId }))
+  res.send(await searchForTracksResponse(q as string, { ...options, ...page, stores: stores as string[] | undefined, userId }))
 })
 
 router.get('/artists/:id', async ({ params: { id }, query: { store: stores } }, res) => {
@@ -85,7 +86,7 @@ router.get('/releases/:id', async ({ params: { id } }, res) => {
 router.get('/entities/search', async ({ query: { type, q, limit } }, res) => {
   if (!ENTITY_TYPES.includes(type as string)) return res.status(400).send({ error: 'Invalid type' })
   const lim = Math.min(parseInt(limit as string, 10) || 10, 50)
-  res.send(await searchEntitiesByName(type as string, q as string, lim))
+  res.send(await searchEntitiesByName(type as EntityType, q as string, lim))
 })
 
 router.get('/genres', async (req, res) => {

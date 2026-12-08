@@ -181,7 +181,7 @@ interface PrefetchOptions {
   fetch?: Request
   getRelease?: (releaseUrl: string) => ReturnType<typeof refreshReleaseStreamUrls>
   getKnownStreamUrl?: (preview: PreviewToPrefetch) => PromiseLike<string | null | undefined>
-  fetchBandcampStream?: Request
+  fetchBandcampStream?: typeof bandcampApi.fetchStream
   suspendBandcamp?: (url: string, reason: string) => void
   isBandcampRateLimited?: () => boolean
   storePauses?: PauseStore
@@ -244,7 +244,8 @@ export const prefetchPreviewAudio = async (
     return { success: true, result: { ...result, capReached: true } }
   }
 
-  const previews: PreviewToPrefetch[] = await queryPreviewsToPrefetch(Math.min(batchSize, room), maxBytes)
+  // The query can return null url/release_url; the old code treated them as strings.
+  const previews = (await queryPreviewsToPrefetch(Math.min(batchSize, room), maxBytes)) as PreviewToPrefetch[]
 
   const markMissing = async (preview: PreviewToPrefetch, reason: string) => {
     logger.info('Marking preview missing', { previewId: preview.preview_id, reason })
@@ -389,7 +390,8 @@ export const prefetchPreviewAudio = async (
               break
             }
             try {
-              await download(preview, streamUrl, fetchBandcampStream)
+              // fetchStream takes RequestOptions (string-keyed headers); the job only passes fetch-style init.
+              await download(preview, streamUrl, fetchBandcampStream as Request)
               break
             } catch (error) {
               if (!(error instanceof StreamRefused)) throw error

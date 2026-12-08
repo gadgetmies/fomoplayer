@@ -44,7 +44,7 @@ export interface ApiKeyListRow extends ApiKeyRow {
   api_key_last_used_at: Date | null
 }
 
-export const createApiKey = async (userId: number, rawKey: string, name: string, limits?: RateLimits) => {
+export const createApiKey = async (userId: number | string, rawKey: string, name: string, limits?: RateLimits) => {
   const hash = hashApiKey(rawKey)
   const prefix = rawKey.slice(0, 8)
   const rows = await pg.queryRowsAsync<ApiKeyRow>(

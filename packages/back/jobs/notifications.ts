@@ -65,8 +65,9 @@ export const updateNotifications = async () => {
           logger.info(`Scheduling notification update email for notification id: ${notificationId}`)
           const trackDetails = await getTracksWithIds(searchResults.map(R.prop('track_id')))
           const root = frontendURL
-          const newTracksDetails = trackDetails.map(
-            ({ artists, title, version }: { artists: { name: string }[]; title: string; version?: string | null }) =>
+          // getTracksWithIds returns untyped rows from track_details().
+          const newTracksDetails = (trackDetails as { artists: { name: string }[]; title: string; version?: string | null }[]).map(
+            ({ artists, title, version }) =>
               `${artists.map(({ name }) => name).join(', ')} - ${title}${version ? ` (${version})` : ''}`,
           )
           const searchUrl = `${root}/search/?q=${uriEncoded}&sort=-added`

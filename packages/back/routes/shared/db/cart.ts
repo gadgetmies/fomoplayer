@@ -16,7 +16,7 @@ const logger = shared.logger(__filename)
 // What the helpers need of a pool or a transaction.
 type Queryable = Pick<Pgrm | Connection, 'queryAsync' | 'queryRowsAsync'>
 
-export const queryCartOwner = async (cartId: number) => {
+export const queryCartOwner = async (cartId: number | string) => {
   return pg.queryRowsAsync<{ ownerUserId: number }>(
     // language=PostgreSQL
     sql`--queryCartOwner
@@ -171,7 +171,7 @@ export interface TracksFilter {
 }
 
 export const queryCartDetails = async (
-  cartId: number,
+  cartId: number | string,
   stores: string[] | null | undefined = undefined,
   tracksFilter: TracksFilter = { since: undefined, offset: 0, limit: 200 },
   { includeReview = false, review = undefined }: { includeReview?: boolean; review?: string } = {},
@@ -298,7 +298,7 @@ export const queryCartDetails = async (
  * The number of the cart's tracks in each review state, counting only the tracks in the given stores (all when
  * `stores` is null): `{ toReview, accepted, rejected, all }`.
  */
-export const queryCartReviewCounts = async (cartId: number, stores: string[] | null = null) => {
+export const queryCartReviewCounts = async (cartId: number | string, stores: string[] | null = null) => {
   const [counts] = await pg.queryRowsAsync<CartReviewCounts>(
     // language=PostgreSQL
     sql`--queryCartReviewCounts
@@ -321,7 +321,7 @@ export const queryCartReviewCounts = async (cartId: number, stores: string[] | n
 }
 
 // The number of the cart's tracks on each store that has any, by store name: `[{ store, count }]`.
-export const queryCartStoreCounts = async (cartId: number) =>
+export const queryCartStoreCounts = async (cartId: number | string) =>
   pg.queryRowsAsync<CartStoreCount>(
     // language=PostgreSQL
     sql`--queryCartStoreCounts
@@ -337,7 +337,7 @@ export const queryCartStoreCounts = async (cartId: number) =>
     `,
   )
 
-export const updateCartIsInReview = async (cartId: number, enabled: boolean) =>
+export const updateCartIsInReview = async (cartId: number | string, enabled: boolean) =>
   pg.queryAsync(
     // language=PostgreSQL
     sql`--updateCartIsInReview
@@ -347,7 +347,7 @@ export const updateCartIsInReview = async (cartId: number, enabled: boolean) =>
 
 // Sets one cart track's review state (null for to review). Resolves to false when the track is not in the cart.
 export const updateCartTrackReviewState = async (
-  cartId: number,
+  cartId: number | string,
   trackId: number,
   state: string | null,
 ) => {
@@ -369,7 +369,7 @@ export const updateCartTrackReviewState = async (
  * `[{ trackId, addedAt, stores: [{ name, url, release }] }]`.
  */
 export const queryCartTracksInReviewState = async (
-  cartId: number,
+  cartId: number | string,
   state: string | null,
   stores: string[] | null = null,
   db: Queryable = pg,
@@ -401,7 +401,7 @@ export const queryCartTracksInReviewState = async (
  */
 export const restoreTracksToCart = async (
   tx: Queryable,
-  cartId: number,
+  cartId: number | string,
   items: { trackId: number; addedAt: string }[],
   state: string | null,
 ) =>
@@ -419,7 +419,7 @@ export const restoreTracksToCart = async (
     )
   ).map(({ id }) => id)
 
-export const deleteCart = async (cartId: number) =>
+export const deleteCart = async (cartId: number | string) =>
   pg.queryRowsAsync(
     // language=PostgreSQL
     sql`-- deleteCart
@@ -431,7 +431,7 @@ export const deleteCart = async (cartId: number) =>
 
 export const updateCartProperties = async (
   tx: Queryable,
-  cartId: number,
+  cartId: number | string,
   { name, isPublic }: { name?: string | null; isPublic?: boolean | null },
 ) => {
   await tx.queryAsync(
@@ -494,7 +494,7 @@ ON CONFLICT DO NOTHING
 }
 
 export const insertTracksToCart = async (
-  cartId: number,
+  cartId: number | string,
   items: { trackId: number; addedAt?: string }[] | null | undefined,
   db: Queryable = pg,
 ) => {
@@ -536,7 +536,7 @@ DO UPDATE SET track__cart_added = EXCLUDED.track__cart_added`,
   }
 }
 
-export const queryCartTrackIds = async (cartId: number, db: Queryable = pg) =>
+export const queryCartTrackIds = async (cartId: number | string, db: Queryable = pg) =>
   (
     await db.queryRowsAsync<{ id: number }>(
       // language=PostgreSQL
@@ -548,7 +548,7 @@ WHERE cart_id = ${cartId}
     )
   ).map(({ id }) => id)
 
-export const deleteTracksFromCart = async (cartId: number, trackIds: number[], db: Queryable = pg) =>
+export const deleteTracksFromCart = async (cartId: number | string, trackIds: number[], db: Queryable = pg) =>
   db.queryRowsAsync(
     // language=PostgreSQL
     sql`--deleteTracksFromCart
@@ -560,7 +560,7 @@ AND cart_id = ${cartId}
 `,
   )
 
-export const queryCartStoreDetails = async (cartId: number) =>
+export const queryCartStoreDetails = async (cartId: number | string) =>
   await pg.queryRowsAsync<{ storeId: number; storeName: string; cartStoreId: string | null; cartVersionId: string | null }>(
     // language=PostgreSQL
     sql`-- queryCartStoreDetails
@@ -577,7 +577,7 @@ export const queryCartStoreDetails = async (cartId: number) =>
   )
 
 export const insertCartStoreDetails = async (
-  cartId: number,
+  cartId: number | string,
   storeName: string,
   cartStoreId: string | null,
   cartStoreUrl: string | null,
@@ -617,7 +617,7 @@ WHERE
   )
 }
 
-export const deleteCartStoreDetails = async (cartId: number, storeName: string) => {
+export const deleteCartStoreDetails = async (cartId: number | string, storeName: string) => {
   await pg.queryAsync(
     // language=PostgreSQL
     sql`-- deleteCartStoreDetails
@@ -631,7 +631,7 @@ WHERE
   )
 }
 
-export const updateCartStoreVersionId = async (cartId: number, versionId: string | null) => {
+export const updateCartStoreVersionId = async (cartId: number | string, versionId: string | null) => {
   await pg.queryAsync(
     // language=PostgreSQL
     sql`-- updateCartStoreVersionId

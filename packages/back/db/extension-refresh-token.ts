@@ -7,7 +7,7 @@ import config = require('../config')
 
 interface InsertRowArgs {
   tokenHash: string
-  userId: number
+  userId: number | string
   extensionId: string
   chainId: string
   ttlSeconds: number
@@ -50,7 +50,7 @@ export const createRefreshToken = async ({
   rawToken,
   ttlSeconds,
 }: {
-  userId: number
+  userId: number | string
   extensionId: string
   rawToken: string
   ttlSeconds: number

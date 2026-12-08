@@ -35,7 +35,7 @@ export type FollowType = 'artists' | 'labels' | 'playlists'
 const pg = fomoplayerShared.db.pg
 const logger = fomoplayerShared.logger(__filename)
 
-export const addPurchasedTracksToUsers = async (userIds: number[], items: Array<{ trackId: number; purchased?: string | Date | null }> | null | undefined) => {
+export const addPurchasedTracksToUsers = async (userIds: number[], items: Array<{ trackId: number; purchased?: unknown }> | null | undefined) => {
   if (!items || items.length === 0) return
 
   const withDate = items.filter((i) => i.purchased)
@@ -107,7 +107,7 @@ const composableSql = (parts: TemplateStringsArray, ...args: unknown[]) => {
   }
 }
 
-export const addPurchasedStoreTrackToUser = async (tx: Tx, userId: number, storeTrack: { id: string; purchased?: string | Date | null }) => {
+export const addPurchasedStoreTrackToUser = async (tx: Tx, userId: number, storeTrack: { id: string | number; purchased?: unknown }) => {
   await tx.queryAsync(
     // language=PostgreSQL
     sql`-- addPurchasedStoreTrackToUser
@@ -1240,7 +1240,7 @@ ON CONFLICT ON CONSTRAINT user__release_ignore_release_id_meta_account_user_id_k
   }
 }
 
-export const artistOnLabelInIgnore = async (tx: Tx, userId: number, artists: Array<{ id: number }>, labelId: number) => {
+export const artistOnLabelInIgnore = async (tx: Tx, userId: number, artists: Array<{ id: number }>, labelId: number | null | undefined) => {
   const [{ isIgnored }] = await tx.queryRowsAsync<{ isIgnored: boolean }>(sql`--artistOnLabelInIgnore
 SELECT EXISTS(
                SELECT user__artist__label_ignore_id

@@ -50,14 +50,14 @@ export const CART_TRACKS_PAGE = { defaultLimit: 200, maxLimit: 500 }
 export const getUserCarts = queryUserCartDetails
 export const getUserCartsWithTracks = queryUserCartDetailsWithTracks
 export const createCart = insertCart
-export const removeCart = async (userId: number, cartId: number) => {
+export const removeCart = async (userId: number, cartId: number | string) => {
   await verifyCartOwnership(userId, cartId)
   await deleteCart(cartId)
 }
 
 export const updateCartDetails = async (
   userId: number,
-  cartId: number,
+  cartId: number | string,
   properties: { name?: string | null; isPublic?: boolean | null },
 ) => {
   await verifyCartOwnership(userId, cartId)
@@ -82,13 +82,13 @@ export const updateCartDetails = async (
   })
 }
 
-const getCartStoreDetails = async (cartId: number, storeName: string) => {
+const getCartStoreDetails = async (cartId: number | string, storeName: string) => {
   const cartStoreDetails = await queryCartStoreDetails(cartId)
   return cartStoreDetails.find(({ storeName: cartStoreName }) => cartStoreName === storeName)
 }
 
 // Adds tracks to the cart's Spotify playlist when the cart is synced to one. Runs after the response.
-const syncAddedTracks = (userId: number, cartId: number, trackIds: number[]) =>
+const syncAddedTracks = (userId: number, cartId: number | string, trackIds: number[]) =>
   setImmediate(async () => {
     const spotifyCartDetails = await getCartStoreDetails(cartId, spotifyStoreName)
     if (spotifyCartDetails) {
@@ -101,7 +101,7 @@ const syncAddedTracks = (userId: number, cartId: number, trackIds: number[]) =>
   })
 
 // Removes tracks from the cart's Spotify playlist when the cart is synced to one.
-const syncRemovedTracks = async (userId: number, cartId: number, trackIds: number[]) => {
+const syncRemovedTracks = async (userId: number, cartId: number | string, trackIds: number[]) => {
   const spotifyCartDetails = await getCartStoreDetails(cartId, spotifyStoreName)
   if (spotifyCartDetails) {
     const trackDetails = await getTrackDetails(trackIds)
@@ -114,7 +114,7 @@ const syncRemovedTracks = async (userId: number, cartId: number, trackIds: numbe
 
 export const addTracksToCart = async (
   userId: number,
-  cartId: number,
+  cartId: number | string,
   items: { trackId: number; addedAt?: string }[],
 ) => {
   await verifyCartOwnership(userId, cartId)
@@ -126,13 +126,13 @@ export const addTracksToCart = async (
   )
 }
 
-export const removeTracksFromCart = async (userId: number, cartId: number, trackIds: number[]) => {
+export const removeTracksFromCart = async (userId: number, cartId: number | string, trackIds: number[]) => {
   await verifyCartOwnership(userId, cartId)
   await deleteTracksFromCart(cartId, trackIds)
   await syncRemovedTracks(userId, cartId, trackIds)
 }
 
-export const updateCartContents = async (userId: number, cartId: number, operations: CartOperation[]) => {
+export const updateCartContents = async (userId: number, cartId: number | string, operations: CartOperation[]) => {
   const tracksToBeRemoved = operations.filter((operation) => operation?.op === 'remove').map(R.prop('trackId'))
   const tracksToBeAdded = operations
     .filter((operation) => operation?.op === 'add')
@@ -147,7 +147,7 @@ export const updateCartContents = async (userId: number, cartId: number, operati
 }
 
 // Makes the cart contain exactly the given tracks. Tracks already in the cart keep their added date.
-export const setCartTracks = async (userId: number, cartId: number, trackIds: (number | string)[]) => {
+export const setCartTracks = async (userId: number, cartId: number | string, trackIds: (number | string)[]) => {
   await verifyCartOwnership(userId, cartId)
   const wanted = new Set(trackIds.map(Number))
   const existing = await queryCartTrackIds(cartId)
@@ -175,7 +175,7 @@ export const updateAllCartContents = async (userId: number, operations: CartOper
   }
 }
 
-const verifyCartOwnership = async (userId: number, cartId: number) => {
+const verifyCartOwnership = async (userId: number, cartId: number | string) => {
   const rows = await queryCartOwner(cartId)
   if (rows.length === 0) {
     throw new NotFound(`Cart with id ${cartId} not found!`)
@@ -187,16 +187,16 @@ const verifyCartOwnership = async (userId: number, cartId: number) => {
 // A cart of the user with its review fields; `review` filters the page by review state.
 export const getCartDetails = async (
   userId: number,
-  cartId: number,
-  stores: string[] | null | undefined,
-  tracksFilter: TracksFilter,
+  cartId: number | string,
+  stores?: string[] | null,
+  tracksFilter?: TracksFilter,
   review: string | undefined = undefined,
 ) => {
   await verifyCartOwnership(userId, cartId)
   return await queryCartDetails(cartId, stores, tracksFilter, { includeReview: true, review })
 }
 
-export const setCartReview = async (userId: number, cartId: number, enabled: unknown) => {
+export const setCartReview = async (userId: number, cartId: number | string, enabled: unknown) => {
   if (typeof enabled !== 'boolean') throw new BadRequest('enabled must be true or false')
   await verifyCartOwnership(userId, cartId)
   await updateCartIsInReview(cartId, enabled)
@@ -208,7 +208,7 @@ export const setCartReview = async (userId: number, cartId: number, enabled: unk
  */
 export const setCartTrackReviewState = async (
   userId: number,
-  cartId: number,
+  cartId: number | string,
   trackId: number | string,
   state: string | null,
   stores: string[] | null,
@@ -226,7 +226,7 @@ export const setCartTrackReviewState = async (
  * Every accepted track of the cart within the given stores, newest first, with a link per store it is on (within the
  * stores): the track's page on the store, or else its release's page. `[{ trackId, links: [{ store, url }] }]`
  */
-export const getAcceptedTrackLinks = async (userId: number, cartId: number, stores: string[] | null) => {
+export const getAcceptedTrackLinks = async (userId: number, cartId: number | string, stores: string[] | null) => {
   await verifyCartOwnership(userId, cartId)
   const tracks = await queryCartTracksInReviewState(cartId, 'accepted', stores)
   return tracks.map(({ trackId, stores: trackStores }) => ({
@@ -251,7 +251,7 @@ const verifyOwnCart = async (userId: number, cartId: number | string | undefined
  */
 export const modifyReviewedTracks = async (
   userId: number,
-  cartId: number,
+  cartId: number | string,
   state: string,
   {
     action,
@@ -318,7 +318,7 @@ export const modifyReviewedTracks = async (
  */
 export const undoReviewedTracks = async (
   userId: number,
-  cartId: number,
+  cartId: number | string,
   state: string,
   {
     tracks,
@@ -354,7 +354,7 @@ export const importPlaylistAsCart = async (userId: number, url: string) => {
   logger.debug(`Importing playlist as cart, user: ${userId}, url: ${url}`)
   const { module: storeModule } = await getStoreModuleForPlaylistByUrl(url)
   // TODO: Only available in Spotify for now
-  const { title, tracks } = await storeModule.logic.getPlaylistDetailsWithTracks(url)
+  const { title, tracks } = await storeModule.logic.getPlaylistDetailsWithTracks!(url)
   logger.debug(`Importing playlist as cart, user: ${userId}, url: ${url}, title: ${title}, tracks: ${tracks.length}`)
   const storedTracks = await addStoreTracksToUsers(storeModule.logic.storeUrl, tracks, [], null as unknown as number, false)
   logger.debug(
@@ -366,7 +366,7 @@ export const importPlaylistAsCart = async (userId: number, url: string) => {
   return createdCart
 }
 
-export const enableCartSync = async (userId: number, cartId: number, storeName: string) => {
+export const enableCartSync = async (userId: number, cartId: number | string, storeName: string) => {
   try {
     const {
       cart: { name },
@@ -382,6 +382,6 @@ export const enableCartSync = async (userId: number, cartId: number, storeName: 
   }
 }
 
-export const removeCartSync = async (userId: number, cartId: number, storeName: string) => {
+export const removeCartSync = async (userId: number, cartId: number | string, storeName: string) => {
   await deleteCartStoreDetails(cartId, storeName)
 }

@@ -17,7 +17,7 @@ export = async () => {
 
     let urls: string[]
     try {
-      urls = isLabel ? await queryLabelBandcampReleaseUrls(labelId) : await queryArtistBandcampReleaseUrls(artistId)
+      urls = isLabel ? await queryLabelBandcampReleaseUrls(labelId as number) : await queryArtistBandcampReleaseUrls(artistId as number)
     } catch (e) {
       await markLabelArtistRefetchError(id, (e as Error).message)
       logger.error(`Failed to list Bandcamp releases for ${type} ${labelId || artistId}`, e)

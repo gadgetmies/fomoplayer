@@ -409,7 +409,7 @@ router.get(
   }, res) => {
     const { id: userId } = user!
     const page = parsePage(query, CART_TRACKS_PAGE)
-    let resolvedId = cartId
+    let resolvedId: string | number = cartId
     if (cartId === 'default') {
       resolvedId = await queryDefaultCartId(userId)
       if (!resolvedId) return res.status(404).send()

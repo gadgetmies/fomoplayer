@@ -380,7 +380,7 @@ LIMIT ${limit || 100}
   )
 }
 
-export const upsertNotificationAudioSampleEmbedding = async (sampleId: number, model: string, embedding: number[]) => {
+export const upsertNotificationAudioSampleEmbedding = async (sampleId: number, model: string, embedding: number[] | string) => {
   await pg.queryAsync(
     // language=PostgreSQL
     sql`-- Upsert audio sample embeddings
@@ -637,6 +637,8 @@ ON CONFLICT DO NOTHING
 }
 
 const MISLABELED_ENTITY_TYPES = ['artist', 'label']
+// Narrowed by the includes() guard in each function below.
+type MislabeledEntityKind = 'artist' | 'label'
 
 // Read the cached, page-confirmed mislabeled entities for the admin UI. Counts
 // are fetched in a second pass so the cache stays free of aggregates that go
@@ -644,7 +646,7 @@ const MISLABELED_ENTITY_TYPES = ['artist', 'label']
 export const getMislabeledEntities = async (type: string) => {
   if (!MISLABELED_ENTITY_TYPES.includes(type)) throw new Error(`Unsupported entity type: ${type}`)
 
-  const cached = await getCachedMislabeled(type)
+  const cached = await getCachedMislabeled(type as MislabeledEntityKind)
   if (cached.length === 0) return []
 
   const ids = cached.map((r: Row) => r.id)
@@ -672,7 +674,7 @@ export const getMislabeledEntities = async (type: string) => {
 
 export const ignoreMislabeledEntity = async (type: string, id: string) => {
   if (!MISLABELED_ENTITY_TYPES.includes(type)) throw new Error(`Unsupported entity type: ${type}`)
-  await ignoreCachedMislabeled(type, parseInt(id, 10))
+  await ignoreCachedMislabeled(type as MislabeledEntityKind, parseInt(id, 10))
 }
 
 // Queue a label (typically just converted from a mislabeled artist) for a
@@ -780,7 +782,7 @@ export const flagMislabeledEntity = async (type: string, id: string) => {
   if (!MISLABELED_ENTITY_TYPES.includes(type)) throw new Error(`Unsupported entity type: ${type}`)
   const parsedId = parseInt(id, 10)
   if (Number.isNaN(parsedId)) throw new Error('Invalid id')
-  await flagMislabeledById(type, parsedId)
+  await flagMislabeledById(type as MislabeledEntityKind, parsedId)
 }
 
 // Re-label a Bandcamp artist that is actually a label: find/create the label
@@ -855,7 +857,7 @@ export const convertArtistToLabel = async (id: string) => {
     audit.trackArtistCreditsRemoved = await tx.queryRowsAsync<Row>(sql`-- convertArtistToLabel credits before
       SELECT track_id AS "trackId", track__artist_role AS role
       FROM track__artist WHERE artist_id = ${parsedId}`)
-    const movedTrackIds = [...new Set(audit.trackArtistCreditsRemoved.map((c: Row) => c.trackId))]
+    const movedTrackIds = [...new Set<number>(audit.trackArtistCreditsRemoved.map((c: Row) => c.trackId))]
 
     const [mislabeledFlag] = await tx.queryRowsAsync<Row>(sql`-- convertArtistToLabel flag before
       SELECT bandcamp_mislabeled_artist_url    AS url

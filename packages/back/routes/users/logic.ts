@@ -13,13 +13,16 @@ import { scheduleEmail } from '../../services/mailer'
 import { renderVerification } from '../../services/email-templates'
 import { insertUserPlaylistFollow } from '../shared/db/user'
 import { updateArtistTracks, updatePlaylistTracks, updateLabelTracks, addStoreTracksToUsers as addStoreTracksToUsersShared } from '../shared/tracks'
+import type { IngestedTrack } from '../shared/tracks'
 import { getStoreModuleForArtistByUrl, getStoreModuleForLabelByUrl } from '../shared/stores'
 import { NotFound, Forbidden } from '../shared/httpErrors'
 import { modules as storeModules } from '../stores/store-modules'
 import { ensureArtistExists, ensureLabelExists } from '../shared/db/store'
+import type { StoreArtistPayload, StoreLabelPayload } from '../shared/db/store'
 import type { FollowType } from './db'
 import { addArtistOnLabelToIgnore, addArtistsToIgnore as addArtistsToIgnoreInDb, addLabelsToIgnore as addLabelsToIgnoreInDb, artistOnLabelInIgnore, addReleasesToIgnore as addReleasesToIgnoreInDb, addStoreArtistWatch, addStoreLabelWatch, deletePlaylistFollowFromUser, queryFollowOwner, queryUserArtistFollows, queryUserLabelFollows, queryUserPlaylistFollows, queryUserArtistOnLabelIgnores, queryUserLabelIgnores, queryUserArtistIgnores, queryArtistFollowSuggestions, queryLabelFollowSuggestions, addArtistFollowSuggestionIgnore, addLabelFollowSuggestionIgnore, deleteArtistFollowSuggestionIgnore, deleteLabelFollowSuggestionIgnore, queryUserTracks, deleteArtistWatchesFromUser, deleteArtistWatchFromUser, deleteLabelWatchesFromUser, deleteLabelWatchFromUser, deleteArtistOnLabelIgnoreFromUser, deleteArtistsOnLabelsIgnores, deleteLabelIgnoreFromUser, deleteArtistIgnoreFromUser, setAllHeard, setTrackHeard, queryHeardStatusForStoreIds, setFollowStarred as setFollowStarredInDb, queryUserScoreWeights, updateUserScoreWeights, updateNotifications as updateNotificationsInDb, queryNotifications, addPurchasedTracksToUsers, queryUserSettings, upsertEmail, getEmailVerificationCode, queryStoreArtistIds, queryStoreLabelIds, queryAuthorizations, deleteAuthorization } from './db'
-import { apiURL } from '../../config'
+import config = require('../../config')
+const { apiURL } = config
 import { updateIgnoresInUserTracks } from '../shared/db/user'
 import { deleteUserCartStoreDetails } from '../shared/cart'
 import { insertSource } from '../../jobs/watches/shared/db'
@@ -141,7 +144,7 @@ export const removeLabelWatchFromUser = deleteLabelWatchFromUser
 
 export const addStoreArtistToUser = async (storeUrl: string, userId: number, artist: StoreEntity, sourceId: number | null | undefined) => {
   return BPromise.using(pg.getTransaction(), async (tx) => {
-    const { id: artistId, storeArtistId } = await ensureArtistExists(tx, storeUrl, artist, sourceId)
+    const { id: artistId, storeArtistId } = await ensureArtistExists(tx, storeUrl, artist as StoreArtistPayload, sourceId as number) // callers pass the ids the old JavaScript did
     logger.debug(`Ensured artist exists: id: ${artistId}, storeid: ${storeArtistId}, store url: ${storeUrl}`)
     const followId = await addStoreArtistWatch(tx, userId, storeArtistId)
     return { artistId, followId, storeArtistId }
@@ -150,7 +153,7 @@ export const addStoreArtistToUser = async (storeUrl: string, userId: number, art
 
 export const addStoreLabelToUser = async (storeUrl: string, userId: number, label: StoreEntity, sourceId: number | null | undefined) => {
   return BPromise.using(pg.getTransaction(), async (tx) => {
-    const { storeLabelId, labelId } = await ensureLabelExists(tx, storeUrl, label, sourceId)
+    const { storeLabelId, labelId } = await ensureLabelExists(tx, storeUrl, label as StoreLabelPayload, sourceId as number | null)
     // TODO(types): addStoreLabelWatch takes (tx, userId, storeLabelId); the extra sourceId argument is ignored
     const followId = await (addStoreLabelWatch as (...args: unknown[]) => Promise<number>)(tx, userId, storeLabelId, sourceId)
     return { labelId, followId, storeLabelId }
@@ -216,7 +219,7 @@ export const addArtistFollows = async (
         await updateArtistTracks(
           storeModule.logic.storeUrl,
           { storeArtistId, artistStoreId: artistDetails.id, url },
-          sourceId,
+          sourceId as number, // as passed by the callers; undefined is not expected
         )
       } catch (e) {
         logger.error('Failed to update artist tracks', e)
@@ -281,7 +284,7 @@ export const addLabelFollows = async (
         await updateLabelTracks(
           storeModule.logic.storeUrl,
           { storeLabelId, labelStoreId: labelDetails.id, url },
-          sourceId,
+          sourceId as number, // as passed by the callers; undefined is not expected
         )
       } catch (e) {
         logger.error('Failed to update label tracks', e)
@@ -308,7 +311,7 @@ export const addPlaylistFollows = async (playlists: Array<{ url: string }>, user
 
     process.nextTick(async () => {
       try {
-        await updatePlaylistTracks(storeModule.logic.storeUrl, { playlistId, id, url, type, playlistStoreId }, sourceId)
+        await updatePlaylistTracks(storeModule.logic.storeUrl, { playlistId, id, url, type, playlistStoreId }, sourceId as number)
       } catch (e) {
         logger.error('Failed to update playlist tracks', e)
       }
@@ -393,7 +396,7 @@ export const addStoreTracksToUsers = async (
       storeUrl,
     })
 
-    storedTracks = await addStoreTracksToUsersShared(storeUrl, tracks, userIds, sourceId, skipOld, type)
+    storedTracks = await addStoreTracksToUsersShared(storeUrl, tracks as IngestedTrack[], userIds, sourceId, skipOld, type)
   }
   return storedTracks.map((trackId) => `${apiURL}/tracks/${trackId}`)
 }

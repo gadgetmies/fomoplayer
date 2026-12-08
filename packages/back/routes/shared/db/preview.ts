@@ -2,7 +2,7 @@ import sql from 'sql-template-strings'
 import shared = require('fomoplayer_shared')
 const pg = shared.db.pg
 
-export const queryPreviewDetails = (previewId: number) =>
+export const queryPreviewDetails = (previewId: number | string) =>
   pg
     .queryRowsAsync<{ url: string; start_ms: number | null; end_ms: number | null; store_track_id: string }>(
       //language=PostgreSQL

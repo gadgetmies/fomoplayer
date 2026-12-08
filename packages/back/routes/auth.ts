@@ -168,7 +168,7 @@ const createAuthRouter = ({
 
   const redirectWithLoginFailed = (res: Response) => res.redirect(loginFailedUrl)
   const safeFrontendRedirect = (res: Response, returnPath: string | undefined) => {
-    const safePath = isSafeRedirectPath(returnPath, frontendURL) ? returnPath : ''
+    const safePath = isSafeRedirectPath(returnPath, frontendURL as string) ? returnPath : ''
     return res.redirect(`${frontendURL}${safePath}`)
   }
 
@@ -535,13 +535,13 @@ const createAuthRouter = ({
   <p>The extension login was aborted. You can close this tab.</p>`))
   })
 
-  const issueExtensionAccessToken = async (userId: number) =>
+  const issueExtensionAccessToken = async (userId: number | string) =>
     tokenServer.issueInternalToken({
       secret: undefined, // required by the still-JavaScript token server's inferred type; it signs with the private key
       privateKey: internalAuthHandoffPrivateKey,
       keyId: internalAuthHandoffKeyId,
-      issuer: internalAuthHandoffIssuer,
-      audience: internalAuthApiAudience,
+      issuer: internalAuthHandoffIssuer as string, // validated at start-up when the key is configured
+      audience: internalAuthApiAudience as string,
       subject: String(userId),
       expiresInSeconds: extensionAccessTokenTtlSeconds,
       payload: { token_type: 'extension_access' },
@@ -768,7 +768,7 @@ const createAuthRouter = ({
         try {
           ;({ token } = mintHandoffTokenFn({
             secret: oidcHandoffSecret,
-            issuer: apiOrigin,
+            issuer: apiOrigin as string | undefined, // as the old JavaScript passed it
             audience: targetOrigin,
             oidcIssuer: oidcIdentity.issuer,
             oidcSubject: oidcIdentity.subject,
@@ -838,7 +838,11 @@ const createAuthRouter = ({
         return redirectWithLoginFailed(res)
       }
 
-      let user = await account.findByIdentifier(payload.oidcIssuer, payload.sub)
+      // findOrCreateByIdentifier below returns just the id when it creates the account
+      let user: Awaited<ReturnType<typeof account.findOrCreateByIdentifier>> | undefined = await account.findByIdentifier(
+        payload.oidcIssuer,
+        payload.sub,
+      )
 
       if (!user) {
         const accountCount = await queryAccountCount()
@@ -912,7 +916,7 @@ const createAuthRouter = ({
     const { id: userId } = user!
     const [path] = Array.from(new URLSearchParams(decodeURIComponent(state as string)).values())
     try {
-      const result = await requestTokens(code)
+      const result = await requestTokens(code as string)
       const { expires_in, access_token, refresh_token, scope } = result.body
       await upsertUserAuthorizationTokens(
         userId,
@@ -925,7 +929,7 @@ const createAuthRouter = ({
     } catch (e) {
       logger.error(`Spotify callback handling failed: ${String(e)}`)
     }
-    const safePath = isSafeRedirectPath(path, frontendURL) ? path : ''
+    const safePath = isSafeRedirectPath(path, frontendURL as string) ? path : ''
     res.redirect(`${frontendURL}${safePath}`)
   })
 
@@ -937,7 +941,7 @@ const createAuthRouter = ({
 
         const payload = await verifyActionsTokenFn({
           token,
-          audience: apiOrigin,
+          audience: apiOrigin as string | undefined, // as the old JavaScript passed it
           allowedRepo: githubActionsOidcRepo,
           logger,
         })

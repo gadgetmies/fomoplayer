@@ -165,7 +165,7 @@ const createSentryWebhookRouter = ({
 
     const pureSkip = composePipeline([denylistMatch, belowThreshold])(event, triageConfig)
     if (pureSkip.skip) {
-      const logLevel = pureSkip.reason.startsWith('denylist:') ? 'info' : 'info'
+      const logLevel = pureSkip.reason!.startsWith('denylist:') ? 'info' : 'info'
       logger[logLevel]('Sentry triage skip', {
         sentry_id: sentryId,
         skip: pureSkip.reason,

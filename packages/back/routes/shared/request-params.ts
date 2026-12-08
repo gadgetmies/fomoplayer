@@ -38,7 +38,7 @@ export const parseStores = (stores: unknown): string[] | null => {
 export const parseDate = (name: string, value: unknown) => {
   if (isMissing(value)) return undefined
   if (Number.isNaN(new Date(value as string).getTime())) throw new BadRequest(`${name} must be a date, got: ${value}`)
-  return value
+  return value as string // the query value, validated above
 }
 
 const REVIEW_FILTERS = ['to-review', 'accepted', 'rejected']

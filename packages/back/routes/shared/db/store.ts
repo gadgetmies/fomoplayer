@@ -161,7 +161,7 @@ export const ensureLabelExists = async (
   tx: Queryable,
   storeUrl: string,
   label: StoreLabelPayload,
-  sourceId: number,
+  sourceId: number | null,
 ) => {
   const getLabelIdFromResult = getFieldFromResult('label_id')
   let labelId = await tx
@@ -318,7 +318,7 @@ export const ensureArtistExists = async (
   tx: Queryable,
   storeUrl: string,
   artist: StoreArtistPayload,
-  sourceId: number,
+  sourceId: number | null,
 ) => {
   const getArtistIdFromResult = getFieldFromResult('artist_id')
 
@@ -1023,7 +1023,7 @@ WHERE release_id = ${releaseId}
 }
 
 export const queryFollowRegexes = (stores: string[] | undefined = undefined) => {
-  return pg.queryRowsAsync<{ regex: string }>(
+  return pg.queryRowsAsync<{ regex: string; type: string; storeName: string }>(
     // language=PostgreSQL
     sql`-- queryFollowRegexes
     SELECT regex

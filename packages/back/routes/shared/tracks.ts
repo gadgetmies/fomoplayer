@@ -10,7 +10,7 @@ import { updateIgnoresInUserTracks } from '../shared/db/user'
 const logger = shared.logger(__filename)
 
 // A track as the store modules' transforms produce it (the fields used here).
-type IngestedTrack = StoreTrackPayload & {
+export type IngestedTrack = StoreTrackPayload & {
   label?: StoreLabelPayload
   artists: StoreArtistPayload[]
   purchased?: unknown

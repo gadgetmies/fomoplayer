@@ -1,6 +1,7 @@
 import type { Writable } from 'stream'
 import fomoplayerShared = require('fomoplayer_shared')
-import { apiURL } from '../config'
+import config = require('../config')
+const { apiURL } = config
 import { queryLongestPreviewForTrack, searchForArtistsAndLabels } from './db'
 import { searchForTracks, searchForTracksResponse } from './shared/db/search'
 import { queryPreviewDetails } from './shared/db/preview'

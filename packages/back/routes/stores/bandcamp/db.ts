@@ -2,6 +2,7 @@ import fomoplayerShared = require('fomoplayer_shared')
 import BPromise = require('bluebird')
 import sql, { type SQLStatement } from 'sql-template-strings'
 import { ensureArtistExists, refreshTrackDetails } from '../../shared/db/store'
+import type { StoreArtistPayload } from '../../shared/db/store'
 
 const pg = fomoplayerShared.db.pg
 const logger = fomoplayerShared.logger(__filename)
@@ -50,7 +51,7 @@ export interface StoreArtist {
 
 // A transformed track as `bandcampReleasesTransform` returns it: only the fields read here.
 interface TransformedTrack {
-  id: string
+  id: unknown // the Bandcamp track id, used as a SQL parameter
   artists: unknown[]
 }
 
@@ -434,9 +435,10 @@ WHERE store__track_store_id = ${track.id}
       if (!row) continue
       const trackId = row.trackId
 
-      const artists: Array<{ id: number; role: string }> = []
+      const artists: Awaited<ReturnType<typeof ensureArtistExists>>[] = []
       for (const artist of track.artists) {
-        artists.push(await ensureArtistExists(tx, STORE_URL, artist, null))
+        // transforms produce store artist payloads
+        artists.push(await ensureArtistExists(tx, STORE_URL, artist as StoreArtistPayload, null))
       }
       if (artists.length === 0) continue
 

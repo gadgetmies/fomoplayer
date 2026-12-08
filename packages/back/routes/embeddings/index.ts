@@ -1,7 +1,8 @@
 'use strict'
 import { Router, type Request, type Response, type NextFunction } from 'express'
 import type { Track, TrackArtist } from 'fomoplayer_shared/types'
-import { frontendURL } from '../../config'
+import config = require('../../config')
+const { frontendURL } = config
 import { EMBEDDING_VERSIONS, TYPE_BY_VERSION, EMBEDDING_DIMENSIONS } from '../shared/embedding-versions'
 import { queryTrackDetails } from '../shared/db/cart-similarity'
 import { queryPreviewEmbeddingCounts, queryHasPreviewEmbeddings, queryNearestTracks } from './db'
