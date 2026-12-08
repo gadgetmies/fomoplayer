@@ -3,9 +3,6 @@
   "version": "1.0.0",
   "description": "Shared constants for keeping backend, frontend and browser extension configs in sync",
   "main": "index.ts",
-  "bin": {
-    "get-frontend-port": "./get-frontend-port.js"
-  },
   "scripts": {
     "typecheck": "tsc -p ."
   },
