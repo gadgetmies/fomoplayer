@@ -1,8 +1,10 @@
 # TypeScript in Fomo Player
 
-New code is TypeScript. During the conversion (`openspec/changes/typescript-conversion`)
-`.ts` and `.js` files live side by side: every package has `allowJs`, and
-TypeScript infers types from the JavaScript files that are not converted yet.
+The packages are TypeScript, and new code is TypeScript. JavaScript stays only in
+the files listed under "Files that stay JavaScript"; CI fails when another
+JavaScript file appears in `packages/` (`.github/scripts/no-new-javascript.test.js`).
+`allowJs` stays on so the TypeScript files can import those JavaScript files
+(the `fomoplayer_shared` config and theme), which TypeScript types from their JSDoc.
 
 ## How each package runs TypeScript
 
@@ -62,12 +64,44 @@ compiled to an output directory: `tsc` only checks (`noEmit`).
 6. Update anything that names the file with its extension: `package.json`
    scripts, workflows, docs, test `--regex` arguments, `spawn('node', ['x.js'])`.
 
+## Pitfalls of running TypeScript through tsx
+
+- **Imports run before the rest of the file.** tsx (esbuild) moves every ES
+  `import … from` to the top of the compiled file, the way ES modules work, but
+  keeps `import x = require(…)` where it is. A file that must run code before a
+  module loads (a test that calls `shared.interceptors.<store>.init()` before
+  loading the routes it mocks) imports those later modules with
+  `import xModule = require('…')` and destructures them, with a comment saying why.
+- **Browser callbacks lose their helper.** tsx compiles with esbuild's
+  `keepNames`, which wraps named functions inside a function in a `__name(…)`
+  call. A callback passed to Playwright's `page.evaluate` or `waitForFunction`
+  runs in the browser, where `__name` does not exist. Every context the browser
+  tests open (`test/lib/setup.ts`) defines a no-op `__name` with an init script;
+  a new context needs the same.
+
+## Tests
+
+- API tests (`packages/back/test/tests`), helpers (`test/lib`) and browser tests
+  (`test/browser`) are `.ts`. cascade-test runs each file with `--import tsx`.
+- `packages/back/types/cascade-test.d.ts` types a handler's context as `any`:
+  the context is whatever the suite's `setup` returned. Annotate it where that
+  helps.
+- Demo test pairs are `<feature>-local.ts` and `<feature>-preview.ts`. The PR
+  demo workflows find the test a PR body names with either extension, so a body
+  written before the conversion still works.
+
 ## Files that stay JavaScript
+
+The list `.github/scripts/no-new-javascript.test.js` checks is the full one, each
+with its reason. In short:
 
 - `packages/back/migrations/**`: `db-migrate` loads them as `.js`.
 - Tool configuration and build scripts: `eslint.config.js`, `eslint-rules/**`,
   `webpack.config.js`, `packages/browser-extension/utils/**`,
-  `packages/front/src/setupProxy.js`, `.github/scripts/**`, `cli/bin/*.js`.
+  `packages/front/src/setupProxy.js`, `.github/scripts/**`, `cli/bin/*.js`,
+  `packages/front/scripts/upload-sourcemaps.js`.
 - `packages/shared` files the web app's bundle imports (`theme.js`, `config.js`
   and the `config.*.js` files it loads): Create React App does not compile
   TypeScript outside `src`. They get `// @ts-check` and JSDoc types instead.
+  The same goes for `resolveServiceURL.js` and `get-frontend-port.js`, which the
+  front-end's dev server loads.
