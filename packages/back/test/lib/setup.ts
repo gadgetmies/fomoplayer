@@ -95,6 +95,13 @@ const warnIfFrontendBuildIsOutdated = async () => {
   }
 }
 
+// tsx compiles the tests with esbuild's keepNames, which wraps named functions and consts inside callbacks passed to
+// page.evaluate / waitForFunction in a `__name(fn, "name")` helper. That helper exists only in Node, so the callback
+// throws "__name is not defined" in the page. Every test context defines a no-op one. It is a string, so it is not
+// compiled (and wrapped) itself, and init scripts run again on every navigation and reload.
+const defineEsbuildNameHelper = (context: BrowserContext) =>
+  context.addInitScript('globalThis.__name = globalThis.__name || ((fn) => fn)')
+
 const waitForWithTimeoutMessage = async <T>(waitOperation: () => Promise<T>, timeoutMessage: string): Promise<T> => {
   try {
     return await waitOperation()
@@ -390,6 +397,7 @@ const initialize = async () => {
     contextOptions.recordVideo = { dir: videoDir, size: { width: 1280, height: 720 } }
   }
   sharedBrowserContext = await sharedBrowser!.newContext(contextOptions)
+  await defineEsbuildNameHelper(sharedBrowserContext)
 
   if (isRemotePreview || isRecording) {
     await sharedBrowserContext.addInitScript(demoOverlay)
@@ -492,6 +500,7 @@ const initializeMobile = async () => {
   }
 
   const mobileContext = await sharedBrowser!.newContext(contextOptions)
+  await defineEsbuildNameHelper(mobileContext)
 
   if (videoDir) {
     await startTracing(mobileContext, path.join(videoDir, 'trace-mobile.zip'))

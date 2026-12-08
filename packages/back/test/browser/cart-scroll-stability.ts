@@ -90,10 +90,6 @@ test({
   teardown: teardownSharedContext,
   setup: async () => {
     const { page } = await getSharedContext()
-    // tsx compiles this file with esbuild's keepNames, which wraps the named functions inside scrollAndMeasure's
-    // browser-side callback in a `__name` helper that only exists in Node. Give the page a no-op one (as a string, so
-    // it is not compiled the same way); the init script also runs again after the reload below.
-    await page.addInitScript('globalThis.__name = (fn) => fn')
     const userId = await resolveTestUserId()
     await seedTracks({ userIds: [userId] })
     await addFirstRecentTrackToDefaultCart(page)
