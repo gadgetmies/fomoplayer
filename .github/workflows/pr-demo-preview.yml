@@ -159,7 +159,7 @@ jobs:
       # test failure so a failing run's trace is still safe to inspect.
       - name: Redact trace
         if: always()
-        run: node --import tsx packages/back/test/lib/redact-trace.js "${{ github.workspace }}/demo-output"
+        run: node --import tsx packages/back/test/lib/redact-trace.ts "${{ github.workspace }}/demo-output"
         # OIDC_TOKEN is already in env from step 4 (used as a literal to scrub).
 
       # ── 6c. Publish the redacted trace to gh-pages for one-click viewing ──
