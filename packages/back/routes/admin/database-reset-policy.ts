@@ -9,6 +9,4 @@
 // routes/shared/auth.js, whose comment notes isPreviewEnv is the
 // defence-in-depth that "can never grant admin in production". Production never
 // sets PREVIEW_ENV=true, so the reset can never be available there.
-const isDatabaseResetAllowed = ({ isPreviewEnv } = {}) => isPreviewEnv === true
-
-module.exports = { isDatabaseResetAllowed }
+export const isDatabaseResetAllowed = ({ isPreviewEnv }: { isPreviewEnv?: boolean } = {}) => isPreviewEnv === true

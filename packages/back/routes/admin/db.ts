@@ -1,45 +1,36 @@
-const sql = require('sql-template-strings')
-const pg = require('fomoplayer_shared').db.pg
-const logger = require('fomoplayer_shared').logger(__filename)
-const R = require('ramda')
-const BPromise = require('bluebird')
-const { STORAGE_ROUTE_PREFIX } = require('../shared/minio')
-const {
-  getCachedMislabeled,
-  ignoreCachedMislabeled,
-  flagMislabeledById,
-} = require('../shared/db/bandcampMislabeledCache')
-const { ensureLabelExists, refreshTrackDetails } = require('../shared/db/store')
-const {
-  enqueueLabelArtistRefetch,
-  enqueueArtistTrackRefetch,
-  getArtistNameMismatches,
-  ignoreArtistNameMismatch,
-  clearArtistNameMismatch,
-  getStoreArtistById,
-  getStoreArtistByUrl,
-  getBandcampStoreArtistsForArtist,
-} = require('../stores/bandcamp/db')
+import fomoplayerShared = require('fomoplayer_shared')
+import sql from 'sql-template-strings'
+import type { Connection } from 'pg-using-bluebird'
+import R = require('ramda')
+import BPromise = require('bluebird')
+import { STORAGE_ROUTE_PREFIX } from '../shared/minio'
+import { getCachedMislabeled, ignoreCachedMislabeled, flagMislabeledById } from '../shared/db/bandcampMislabeledCache'
+import { ensureLabelExists, refreshTrackDetails } from '../shared/db/store'
+import { enqueueLabelArtistRefetch, enqueueArtistTrackRefetch, getArtistNameMismatches as getBandcampArtistNameMismatches, ignoreArtistNameMismatch as ignoreBandcampArtistNameMismatch, clearArtistNameMismatch, getStoreArtistById, getStoreArtistByUrl, getBandcampStoreArtistsForArtist } from '../stores/bandcamp/db'
+import { getArtistSplitCandidates as getStoredArtistSplitCandidates, ignoreArtistSplitCandidate as ignoreStoredArtistSplitCandidate, markArtistSplitCandidateSplit } from '../shared/db/artistSplit'
+
+// eslint-disable-next-line @typescript-eslint/no-explicit-any -- ad-hoc admin SQL rows: the column set is defined by each query's SQL text
+type Row = Record<string, any>
+
+const pg = fomoplayerShared.db.pg
+const logger = fomoplayerShared.logger(__filename)
+import bandcampApi = require('../stores/bandcamp/bandcamp-api')
+
 const {
   static: { nameSubdomainSimilarity, getSubdomain, nameSubdomainSimilarityThreshold },
-} = require('../stores/bandcamp/bandcamp-api')
-const {
-  getArtistSplitCandidates,
-  ignoreArtistSplitCandidate,
-  markArtistSplitCandidateSplit,
-} = require('../shared/db/artistSplit')
+} = bandcampApi
 
 const BANDCAMP_STORE_URL = 'https://bandcamp.com'
 
-module.exports.mergeTracks = async ({ trackToBeDeleted, trackToKeep }) => {
+export const mergeTracks = async ({ trackToBeDeleted, trackToKeep }: { trackToBeDeleted: string; trackToKeep: string }) => {
   await pg.queryAsync(sql`
 -- Merge tracks
 SELECT merge_tracks(${trackToKeep}, ${trackToBeDeleted});
   `)
 }
 
-module.exports.getJobs = async () => {
-  const rows = await pg.queryRowsAsync(
+export const getJobs = async () => {
+  const rows = await pg.queryRowsAsync<Row>(
     // language=PostgreSQL
     sql`-- getJobs
 SELECT j.job_name         AS name
@@ -74,8 +65,8 @@ ORDER BY j.job_name`,
 }
 
 // Turns a job's schedule on or off. Returns the job's new state, or null when no job has this name.
-module.exports.setJobEnabled = async (name, enabled) => {
-  const rows = await pg.queryRowsAsync(
+export const setJobEnabled = async (name: string, enabled: boolean) => {
+  const rows = await pg.queryRowsAsync<Row>(
     // language=PostgreSQL
     sql`-- setJobEnabled
 UPDATE job
@@ -86,8 +77,8 @@ RETURNING job_name AS name, job_enabled AS enabled`,
   return rows[0] || null
 }
 
-module.exports.getJobRuns = async (name, limit = 20) =>
-  await pg.queryRowsAsync(
+export const getJobRuns = async (name: string, limit = 20) =>
+  await pg.queryRowsAsync<Row>(
     // language=PostgreSQL
     sql`-- getJobRuns
 SELECT job_run_id      AS id
@@ -103,8 +94,8 @@ ORDER BY job_run_started DESC
 LIMIT ${limit}`,
   )
 
-module.exports.getQueryResults = async () =>
-  await pg.queryRowsAsync(
+export const getQueryResults = async () =>
+  await pg.queryRowsAsync<Row>(
     // language=PostgreSQL
     sql`
       -- Query radiator results
@@ -120,8 +111,8 @@ module.exports.getQueryResults = async () =>
     `,
   )
 
-module.exports.getConfigs = async () =>
-  await pg.queryRowsAsync(
+export const getConfigs = async () =>
+  await pg.queryRowsAsync<Row>(
     // language=PostgreSQL
     sql`
         -- Query radiator config
@@ -135,7 +126,7 @@ module.exports.getConfigs = async () =>
     `,
   )
 
-module.exports.storeConfig = async ({ config, lens, name }) => {
+export const storeConfig = async ({ config, lens, name }: { config: unknown; lens: unknown; name: string }) => {
   await pg.queryAsync(
     // language=PostgreSQL
     sql`
@@ -152,7 +143,7 @@ module.exports.storeConfig = async ({ config, lens, name }) => {
     `,
   )
 
-  const [details] = await pg.queryRowsAsync(
+  const [details] = await pg.queryRowsAsync<Row>(
     // language=PostgreSQL
     sql`
         -- Query radiator config
@@ -178,14 +169,14 @@ const storedAudioKey = () => sql`(SELECT a.store__track_preview_audio_object_key
    WHERE a.store__track_preview_id = p.store__track_preview_id)`
 const storedAudioUrl = () => sql`(${STORAGE_ROUTE_PREFIX}::TEXT || `.append(storedAudioKey()).append(')')
 // With ?audio=stored a queue only serves previews whose audio is stored, so the analyser never downloads from a store.
-const storedOnlyCondition = (audio) =>
+const storedOnlyCondition = (audio?: string) =>
   audio === 'stored' ? sql`
   AND `.append(storedAudioKey()).append(' IS NOT NULL') : sql``
 
-module.exports.queryNextTracksToAnalyse = async ({ model, batch_size, purchased, audio }) => {
+export const queryNextTracksToAnalyse = async ({ model, batch_size, purchased, audio }: { model: string; batch_size?: number | string; purchased?: boolean | string; audio?: string }) => {
   logger.info(`Searching for ${purchased ? 'purchased' : 'new'}`)
   if (!model) throw new Error('Model not set')
-  return pg.queryRowsAsync(
+  return pg.queryRowsAsync<Row>(
     // language=PostgreSQL
     sql`-- Query next tracks to analyse
 SELECT track_id
@@ -234,7 +225,7 @@ LIMIT ${batch_size || 20}`),
   )
 }
 
-module.exports.upsertTrackAnalysis = async (storeTrackPreviewId, model, embedding) => {
+export const upsertTrackAnalysis = async (storeTrackPreviewId: number, model: string, embedding: number[]) => {
   await pg.queryAsync(
     // language=PostgreSQL
     sql`-- Upsert preview embeddings
@@ -249,7 +240,7 @@ module.exports.upsertTrackAnalysis = async (storeTrackPreviewId, model, embeddin
   )
 }
 
-module.exports.markPreviewsMissing = async (storeTrackPreviewIds) =>
+export const markPreviewsMissing = async (storeTrackPreviewIds: number[]) =>
   await pg.queryAsync(
     // language=PostgreSQL
     sql`-- markPreviewsMissing
@@ -259,7 +250,7 @@ WHERE store__track_preview_id = ANY (${storeTrackPreviewIds})
 `,
   )
 
-module.exports.insertWaveforms = (waveforms) =>
+export const insertWaveforms = (waveforms: Row[]) =>
   pg.queryAsync(
     // language=PostgreSQL
     sql`-- Upsert preview waveform
@@ -280,8 +271,8 @@ FROM
   `,
   )
 
-module.exports.queryTracksWithoutWaveform = (limit, stores, audio) => {
-  return pg.queryRowsAsync(
+export const queryTracksWithoutWaveform = (limit: number | string, stores: string[], audio?: string) => {
+  return pg.queryRowsAsync<Row>(
     // language=PostgreSQL
     sql`-- Query previews without waveform
 SELECT store__track_id               AS id
@@ -319,7 +310,7 @@ LIMIT ${limit}
   )
 }
 
-module.exports.setPreviewMissing = async (storeTrackPreviewId) =>
+export const setPreviewMissing = async (storeTrackPreviewId: number) =>
   pg.queryAsync(
     // language=PostgreSQL
     sql`UPDATE store__track_preview
@@ -328,7 +319,7 @@ WHERE store__track_preview_id = ${storeTrackPreviewId}
 `,
   )
 
-module.exports.updateTrackDetailsForPreviewTracks = async (previews) => {
+export const updateTrackDetailsForPreviewTracks = async (previews: Row[]) => {
   const previewIds = previews.map(R.prop('id'))
   await BPromise.using(pg.getTransaction(), async (tx) => {
     await tx.queryAsync("SET statement_timeout TO '5min'")
@@ -355,7 +346,7 @@ module.exports.updateTrackDetailsForPreviewTracks = async (previews) => {
     )
   })
 
-  return pg.queryRowsAsync(
+  return pg.queryRowsAsync<Row>(
     // language=PostgreSQL format=false
     sql`SELECT track_id
 FROM
@@ -367,8 +358,8 @@ WHERE store__track_preview_id = ANY (${previewIds})
   )
 }
 
-module.exports.queryNotificationAudioSamplesWithoutEmbedding = async (limit) => {
-  return await pg.queryRowsAsync(
+export const queryNotificationAudioSamplesWithoutEmbedding = async (limit?: number) => {
+  return await pg.queryRowsAsync<Row>(
     // language=PostgreSQL
     sql`-- queryNotificationAudioSamplesWithoutEmbedding
 SELECT
@@ -389,7 +380,7 @@ LIMIT ${limit || 100}
   )
 }
 
-module.exports.upsertNotificationAudioSampleEmbedding = async (sampleId, model, embedding) => {
+export const upsertNotificationAudioSampleEmbedding = async (sampleId: number, model: string, embedding: number[]) => {
   await pg.queryAsync(
     // language=PostgreSQL
     sql`-- Upsert audio sample embeddings
@@ -407,8 +398,8 @@ module.exports.upsertNotificationAudioSampleEmbedding = async (sampleId, model, 
   )
 }
 
-module.exports.queryPreviewsWithoutFingerprint = async (limit, audio) => {
-  return await pg.queryRowsAsync(
+export const queryPreviewsWithoutFingerprint = async (limit: number | undefined, audio?: string) => {
+  return await pg.queryRowsAsync<Row>(
     // language=PostgreSQL
     sql`-- queryPreviewsWithoutFingerprint
 SELECT
@@ -453,7 +444,7 @@ LIMIT ${limit || 100}
 // fingerprinter. The row is written even when Panako found nothing (e.g. a
 // 3-second preview): queryPreviewsWithoutFingerprint serves previews without
 // a row, so skipping it would re-queue the preview forever.
-module.exports.recordPreviewFingerprinted = async (previewId, version) => {
+export const recordPreviewFingerprinted = async (previewId: number, version: string) => {
   await pg.queryAsync(
     // language=PostgreSQL
     sql`-- recordPreviewFingerprinted
@@ -467,8 +458,8 @@ ON CONFLICT (store__track_preview_id) DO UPDATE
   )
 }
 
-module.exports.queryAudioSamplesWithoutFingerprint = async (limit) => {
-  return await pg.queryRowsAsync(
+export const queryAudioSamplesWithoutFingerprint = async (limit?: number) => {
+  return await pg.queryRowsAsync<Row>(
     // language=PostgreSQL
     sql`-- queryAudioSamplesWithoutFingerprint
 SELECT
@@ -490,7 +481,7 @@ LIMIT ${limit || 100}
 }
 
 // As recordPreviewFingerprinted, for a user's audio sample.
-module.exports.recordAudioSampleFingerprinted = async (sampleId, version) => {
+export const recordAudioSampleFingerprinted = async (sampleId: number, version: string) => {
   await pg.queryAsync(
     // language=PostgreSQL
     sql`-- recordAudioSampleFingerprinted
@@ -505,9 +496,9 @@ ON CONFLICT (user_notification_audio_sample_id) DO UPDATE
   )
 }
 
-module.exports.getSuspectedDuplicates = async (type) => {
+export const getSuspectedDuplicates = async (type: string) => {
   if (type === 'artist') {
-    return await pg.queryRowsAsync(sql`
+    return await pg.queryRowsAsync<Row>(sql`
       SELECT suspected_duplicate_artist_id AS id,
              a1.artist_id AS id1, a1.artist_name AS name1,
              a2.artist_id AS id2, a2.artist_name AS name2
@@ -517,7 +508,7 @@ module.exports.getSuspectedDuplicates = async (type) => {
       WHERE suspected_duplicate_artist_status = 'new'
     `)
   } else if (type === 'track') {
-    return await pg.queryRowsAsync(sql`
+    return await pg.queryRowsAsync<Row>(sql`
       SELECT suspected_duplicate_track_id AS id,
              t1.track_id AS id1, t1.track_title AS title1, t1.track_version AS version1,
              t2.track_id AS id2, t2.track_title AS title2, t2.track_version AS version2,
@@ -531,7 +522,7 @@ module.exports.getSuspectedDuplicates = async (type) => {
       WHERE suspected_duplicate_track_status = 'new'
     `)
   } else if (type === 'release') {
-    return await pg.queryRowsAsync(sql`
+    return await pg.queryRowsAsync<Row>(sql`
       SELECT suspected_duplicate_release_id AS id,
              r1.release_id AS id1, r1.release_name AS name1,
              r2.release_id AS id2, r2.release_name AS name2,
@@ -545,7 +536,7 @@ module.exports.getSuspectedDuplicates = async (type) => {
   }
 }
 
-module.exports.mergeDuplicate = async (type, keptId, deletedId) => {
+export const mergeDuplicate = async (type: string, keptId: string, deletedId: string) => {
   const functionName = type === 'artist' ? 'merge_artists' : type === 'track' ? 'merge_tracks' : 'merge_releases'
   await pg.queryAsync(`SELECT ${functionName}($1, $2)`, [keptId, deletedId])
 
@@ -561,7 +552,7 @@ module.exports.mergeDuplicate = async (type, keptId, deletedId) => {
   `, [keptId, deletedId])
 }
 
-module.exports.ignoreDuplicate = async (type, id1, id2) => {
+export const ignoreDuplicate = async (type: string, id1: string, id2: string) => {
   const cacheTable = `suspected_duplicate_${type}`
   const col1 = `${type}_id_1`
   const col2 = `${type}_id_2`
@@ -581,8 +572,8 @@ module.exports.ignoreDuplicate = async (type, id1, id2) => {
 // notified_at, so notifySampleMatches emails each pair once. Nothing is
 // deleted. Previews production does not know are skipped. Returns false when
 // the sample does not exist (its user deleted it).
-module.exports.addSampleMatches = async (sampleId, matches, threshold, bucketSeconds) => {
-  const [{ exists }] = await pg.queryRowsAsync(
+export const addSampleMatches = async (sampleId: number, matches: Row[], threshold: number, bucketSeconds: number) => {
+  const [{ exists }] = await pg.queryRowsAsync<Row>(
     sql`SELECT EXISTS (SELECT 1 FROM user_notification_audio_sample
                        WHERE user_notification_audio_sample_id = ${sampleId}) AS exists`,
   )
@@ -650,15 +641,15 @@ const MISLABELED_ENTITY_TYPES = ['artist', 'label']
 // Read the cached, page-confirmed mislabeled entities for the admin UI. Counts
 // are fetched in a second pass so the cache stays free of aggregates that go
 // stale as tracks are reassigned.
-module.exports.getMislabeledEntities = async (type) => {
+export const getMislabeledEntities = async (type: string) => {
   if (!MISLABELED_ENTITY_TYPES.includes(type)) throw new Error(`Unsupported entity type: ${type}`)
 
   const cached = await getCachedMislabeled(type)
   if (cached.length === 0) return []
 
-  const ids = cached.map((r) => r.id)
+  const ids = cached.map((r: Row) => r.id)
   if (type === 'artist') {
-    const counts = await pg.queryRowsAsync(sql`-- getMislabeledEntities artist counts
+    const counts = await pg.queryRowsAsync<Row>(sql`-- getMislabeledEntities artist counts
       SELECT ta.artist_id                 AS id
            , COUNT(DISTINCT ta.track_id)   AS "trackCount"
            , COUNT(DISTINCT rt.release_id) AS "releaseCount"
@@ -670,7 +661,7 @@ module.exports.getMislabeledEntities = async (type) => {
     return mergeCounts(cached, counts)
   }
 
-  const counts = await pg.queryRowsAsync(sql`-- getMislabeledEntities label counts
+  const counts = await pg.queryRowsAsync<Row>(sql`-- getMislabeledEntities label counts
     SELECT tl.label_id              AS id
          , COUNT(DISTINCT tl.track_id) AS "trackCount"
     FROM track__label tl
@@ -679,7 +670,7 @@ module.exports.getMislabeledEntities = async (type) => {
   return mergeCounts(cached, counts)
 }
 
-module.exports.ignoreMislabeledEntity = async (type, id) => {
+export const ignoreMislabeledEntity = async (type: string, id: string) => {
   if (!MISLABELED_ENTITY_TYPES.includes(type)) throw new Error(`Unsupported entity type: ${type}`)
   await ignoreCachedMislabeled(type, parseInt(id, 10))
 }
@@ -687,7 +678,7 @@ module.exports.ignoreMislabeledEntity = async (type, id) => {
 // Queue a label (typically just converted from a mislabeled artist) for a
 // background re-fetch of its Bandcamp releases so each track is re-attributed
 // to its real artists instead of the label name.
-module.exports.refetchBandcampLabelArtists = async (id) => {
+export const refetchBandcampLabelArtists = async (id: string) => {
   const parsedId = parseInt(id, 10)
   if (Number.isNaN(parsedId)) throw new Error('Invalid id')
   await enqueueLabelArtistRefetch(parsedId)
@@ -695,7 +686,7 @@ module.exports.refetchBandcampLabelArtists = async (id) => {
 
 // Queue an artist for a background re-fetch of its Bandcamp releases so tracks
 // mis-attributed by the title-prefix heuristic are re-credited to the artist.
-module.exports.refetchBandcampArtistTracks = async (id) => {
+export const refetchBandcampArtistTracks = async (id: string) => {
   const parsedId = parseInt(id, 10)
   if (Number.isNaN(parsedId)) throw new Error('Invalid id')
   await enqueueArtistTrackRefetch(parsedId)
@@ -710,7 +701,7 @@ module.exports.refetchBandcampArtistTracks = async (id) => {
 // per-track artists. Clearing the flag is handled by the conversion (the
 // store__artist row, and the mismatch via ON DELETE CASCADE, are removed) with
 // an explicit fallback for the case where the artist is kept.
-const fixStoreArtistMismatch = async (storeArtist) => {
+const fixStoreArtistMismatch = async (storeArtist: Row) => {
   logger.info(`Fixing Bandcamp artist/label mismatch for store artist ${storeArtist.storeArtistId}`, {
     operation: 'fixStoreArtistMismatch',
     storeArtistId: storeArtist.storeArtistId,
@@ -738,15 +729,15 @@ const fixStoreArtistMismatch = async (storeArtist) => {
   return { storeArtistId: storeArtist.storeArtistId, fixed: true, labelId, name: storeArtist.currentName, deleted }
 }
 
-module.exports.getArtistNameMismatches = async () => getArtistNameMismatches()
+export const getArtistNameMismatches = async () => getBandcampArtistNameMismatches()
 
-module.exports.ignoreArtistNameMismatch = async (storeArtistId) => {
+export const ignoreArtistNameMismatch = async (storeArtistId: string) => {
   const parsed = parseInt(storeArtistId, 10)
   if (Number.isNaN(parsed)) throw new Error('Invalid id')
-  await ignoreArtistNameMismatch(parsed)
+  await ignoreBandcampArtistNameMismatch(parsed)
 }
 
-module.exports.fixArtistNameMismatch = async (storeArtistId) => {
+export const fixArtistNameMismatch = async (storeArtistId: string) => {
   const parsed = parseInt(storeArtistId, 10)
   if (Number.isNaN(parsed)) throw new Error('Invalid id')
   const storeArtist = await getStoreArtistById(parsed)
@@ -754,7 +745,7 @@ module.exports.fixArtistNameMismatch = async (storeArtistId) => {
   return fixStoreArtistMismatch(storeArtist)
 }
 
-module.exports.fixBandcampArtistPageByUrl = async (url) => {
+export const fixBandcampArtistPageByUrl = async (url: string) => {
   if (!url || !/^https?:\/\//.test(url)) throw new Error('A Bandcamp page URL is required')
   const storeArtist = await getStoreArtistByUrl(url)
   if (!storeArtist) throw new Error(`No Bandcamp artist mapping found for ${url}`)
@@ -762,7 +753,7 @@ module.exports.fixBandcampArtistPageByUrl = async (url) => {
 }
 
 // Fix every mismatched Bandcamp subdomain held by a (wrongly credited) artist.
-module.exports.fixArtistBandcampMismatches = async (id) => {
+export const fixArtistBandcampMismatches = async (id: string) => {
   const parsedId = parseInt(id, 10)
   if (Number.isNaN(parsedId)) throw new Error('Invalid id')
   const rows = await getBandcampStoreArtistsForArtist(parsedId)
@@ -777,15 +768,15 @@ module.exports.fixArtistBandcampMismatches = async (id) => {
       try {
         results.push(await fixStoreArtistMismatch(sa))
       } catch (e) {
-        logger.warn(`Could not fix Bandcamp mismatch for store artist ${sa.storeArtistId}: ${e.message}`)
-        results.push({ storeArtistId: sa.storeArtistId, fixed: false, reason: e.message })
+        logger.warn(`Could not fix Bandcamp mismatch for store artist ${sa.storeArtistId}: ${(e as Error).message}`)
+        results.push({ storeArtistId: sa.storeArtistId, fixed: false, reason: (e as Error).message })
       }
     }
   }
   return { checked: rows.length, fixed: results.filter((r) => r.fixed).length, results }
 }
 
-module.exports.flagMislabeledEntity = async (type, id) => {
+export const flagMislabeledEntity = async (type: string, id: string) => {
   if (!MISLABELED_ENTITY_TYPES.includes(type)) throw new Error(`Unsupported entity type: ${type}`)
   const parsedId = parseInt(id, 10)
   if (Number.isNaN(parsedId)) throw new Error('Invalid id')
@@ -799,12 +790,12 @@ module.exports.flagMislabeledEntity = async (type, id) => {
 // reflects the new label, migrate the artist's followers and ignores onto the
 // label, then retire the now-empty artist and clear its mislabeled flag.
 // Returns the new label id and whether the artist was deleted.
-const convertArtistToLabel = async (id) => {
+export const convertArtistToLabel = async (id: string) => {
   const parsedId = parseInt(id, 10)
   if (Number.isNaN(parsedId)) throw new Error('Invalid id')
 
   return BPromise.using(pg.getTransaction(), async (tx) => {
-    const [artist] = await tx.queryRowsAsync(sql`-- convertArtistToLabel load artist
+    const [artist] = await tx.queryRowsAsync<Row>(sql`-- convertArtistToLabel load artist
       SELECT a.artist_name             AS name
            , sa.store__artist_store_id AS "storeId"
            , sa.store__artist_url      AS url
@@ -815,7 +806,7 @@ const convertArtistToLabel = async (id) => {
       WHERE a.artist_id = ${parsedId}`)
     if (!artist) throw new Error(`Artist ${parsedId} not found`)
 
-    const [labelByName] = await tx.queryRowsAsync(sql`-- convertArtistToLabel label exists?
+    const [labelByName] = await tx.queryRowsAsync<Row>(sql`-- convertArtistToLabel label exists?
       SELECT label_id AS id FROM label WHERE LOWER(label_name) = LOWER(${artist.name})`)
 
     let labelId
@@ -831,7 +822,7 @@ const convertArtistToLabel = async (id) => {
       labelId =
         labelByName?.id ??
         (
-          await tx.queryRowsAsync(sql`-- convertArtistToLabel create label
+          await tx.queryRowsAsync<Row>(sql`-- convertArtistToLabel create label
             INSERT INTO label (label_name) VALUES (${artist.name}) RETURNING label_id AS id`)
         )[0].id
     }
@@ -839,7 +830,7 @@ const convertArtistToLabel = async (id) => {
     // Capture every entity touched (before-images of what we delete/clear, and
     // exactly what we add via RETURNING) so the whole conversion can be audited
     // and, if necessary, reverted from this single log entry.
-    const audit = {
+    const audit: Row = {
       operation: 'convertArtistToLabel',
       artistId: parsedId,
       artistName: artist.name,
@@ -853,7 +844,7 @@ const convertArtistToLabel = async (id) => {
         audit,
       )
 
-    audit.storeArtistRows = await tx.queryRowsAsync(sql`-- convertArtistToLabel store__artist before
+    audit.storeArtistRows = await tx.queryRowsAsync<Row>(sql`-- convertArtistToLabel store__artist before
       SELECT store__artist_id       AS "storeArtistId"
            , store_id               AS "storeId"
            , store__artist_store_id AS "storeArtistStoreId"
@@ -861,19 +852,19 @@ const convertArtistToLabel = async (id) => {
            , store__artist_source   AS source
       FROM store__artist WHERE artist_id = ${parsedId}`)
 
-    audit.trackArtistCreditsRemoved = await tx.queryRowsAsync(sql`-- convertArtistToLabel credits before
+    audit.trackArtistCreditsRemoved = await tx.queryRowsAsync<Row>(sql`-- convertArtistToLabel credits before
       SELECT track_id AS "trackId", track__artist_role AS role
       FROM track__artist WHERE artist_id = ${parsedId}`)
-    const movedTrackIds = [...new Set(audit.trackArtistCreditsRemoved.map((c) => c.trackId))]
+    const movedTrackIds = [...new Set(audit.trackArtistCreditsRemoved.map((c: Row) => c.trackId))]
 
-    const [mislabeledFlag] = await tx.queryRowsAsync(sql`-- convertArtistToLabel flag before
+    const [mislabeledFlag] = await tx.queryRowsAsync<Row>(sql`-- convertArtistToLabel flag before
       SELECT bandcamp_mislabeled_artist_url    AS url
            , bandcamp_mislabeled_artist_reason AS reason
            , bandcamp_mislabeled_artist_status AS status
       FROM bandcamp_mislabeled_artist WHERE artist_id = ${parsedId}`)
     audit.mislabeledFlagRemoved = mislabeledFlag || null
 
-    const labelCreditsAdded = await tx.queryRowsAsync(sql`-- convertArtistToLabel add label credits
+    const labelCreditsAdded = await tx.queryRowsAsync<Row>(sql`-- convertArtistToLabel add label credits
       INSERT INTO track__label (track_id, label_id)
       SELECT ta.track_id, ${labelId}
       FROM track__artist ta
@@ -901,7 +892,7 @@ const convertArtistToLabel = async (id) => {
     // the artist's store watches becomes a follower of the label's Bandcamp
     // watch (created on demand). The artist watch rows are dropped with the
     // artist below via ON DELETE CASCADE.
-    const [{ followerCount }] = await tx.queryRowsAsync(sql`-- convertArtistToLabel follower count
+    const [{ followerCount }] = await tx.queryRowsAsync<Row>(sql`-- convertArtistToLabel follower count
       SELECT COUNT(DISTINCT sawu.meta_account_user_id)::int AS "followerCount"
       FROM
         store__artist_watch__user sawu
@@ -915,10 +906,10 @@ const convertArtistToLabel = async (id) => {
       await tx.queryAsync(sql`-- convertArtistToLabel ensure label watch
         INSERT INTO store__label_watch (store__label_id) VALUES (${storeLabelId})
         ON CONFLICT (store__label_id) DO NOTHING`)
-      const [{ labelWatchId }] = await tx.queryRowsAsync(sql`-- convertArtistToLabel label watch id
+      const [{ labelWatchId }] = await tx.queryRowsAsync<Row>(sql`-- convertArtistToLabel label watch id
         SELECT store__label_watch_id AS "labelWatchId"
         FROM store__label_watch WHERE store__label_id = ${storeLabelId}`)
-      const migratedFollowers = await tx.queryRowsAsync(sql`-- convertArtistToLabel migrate followers
+      const migratedFollowers = await tx.queryRowsAsync<Row>(sql`-- convertArtistToLabel migrate followers
         INSERT INTO store__label_watch__user (store__label_watch_id, meta_account_user_id)
         SELECT ${labelWatchId}, sawu.meta_account_user_id
         FROM
@@ -950,21 +941,21 @@ const convertArtistToLabel = async (id) => {
     // a label, so migrate those rows into full-label ignores before dropping
     // the artist-scoped ones.
     audit.artistIgnoresRemoved = (
-      await tx.queryRowsAsync(sql`-- convertArtistToLabel artist ignores before
+      await tx.queryRowsAsync<Row>(sql`-- convertArtistToLabel artist ignores before
         SELECT meta_account_user_id AS "userId" FROM user__artist_ignore WHERE artist_id = ${parsedId}`)
     ).map((r) => r.userId)
-    audit.artistLabelIgnoresRemoved = await tx.queryRowsAsync(sql`-- convertArtistToLabel artist-label ignores before
+    audit.artistLabelIgnoresRemoved = await tx.queryRowsAsync<Row>(sql`-- convertArtistToLabel artist-label ignores before
       SELECT meta_account_user_id AS "userId", label_id AS "labelId"
       FROM user__artist__label_ignore WHERE artist_id = ${parsedId}`)
 
-    const labelIgnoresFromArtist = await tx.queryRowsAsync(sql`-- convertArtistToLabel migrate full-artist ignores
+    const labelIgnoresFromArtist = await tx.queryRowsAsync<Row>(sql`-- convertArtistToLabel migrate full-artist ignores
       INSERT INTO user__label_ignore (label_id, meta_account_user_id)
       SELECT ${labelId}, meta_account_user_id
       FROM user__artist_ignore
       WHERE artist_id = ${parsedId}
       ON CONFLICT (label_id, meta_account_user_id) DO NOTHING
       RETURNING meta_account_user_id AS "userId"`)
-    const labelIgnoresFromArtistLabel = await tx.queryRowsAsync(sql`-- convertArtistToLabel migrate artist-on-label ignores
+    const labelIgnoresFromArtistLabel = await tx.queryRowsAsync<Row>(sql`-- convertArtistToLabel migrate artist-on-label ignores
       INSERT INTO user__label_ignore (label_id, meta_account_user_id)
       SELECT ${labelId}, meta_account_user_id
       FROM user__artist__label_ignore
@@ -980,7 +971,7 @@ const convertArtistToLabel = async (id) => {
     await tx.queryAsync(sql`DELETE FROM user__artist__label_ignore WHERE artist_id = ${parsedId}`)
 
     audit.artistGenresRemoved = (
-      await tx.queryRowsAsync(sql`-- convertArtistToLabel artist genres before
+      await tx.queryRowsAsync<Row>(sql`-- convertArtistToLabel artist genres before
         SELECT genre_id AS "genreId" FROM artist__genre WHERE artist_id = ${parsedId}`)
     ).map((r) => r.genreId)
 
@@ -993,19 +984,17 @@ const convertArtistToLabel = async (id) => {
   })
 }
 
-module.exports.convertArtistToLabel = convertArtistToLabel
-
 // The conversion removes the artist's track credits, so the label re-fetch that
 // re-credits the tracks to their real artists is always queued with it.
 // Otherwise tracks whose only artist was converted stay without artists, and
 // the track lists hide them.
-module.exports.convertArtistToLabelAndQueueRefetch = async (id) => {
+export const convertArtistToLabelAndQueueRefetch = async (id: string) => {
   const result = await convertArtistToLabel(id)
   await enqueueLabelArtistRefetch(result.labelId)
   return { ...result, labelRefetchQueued: true }
 }
 
-const mergeCounts = (flagged, counts) => {
+const mergeCounts = (flagged: Row[], counts: Row[]) => {
   const byId = new Map(counts.map((c) => [c.id, c]))
   return flagged.map((row) => ({
     ...row,
@@ -1016,7 +1005,7 @@ const mergeCounts = (flagged, counts) => {
 
 // Tracks currently attributed to a mislabeled artist/label, with their full
 // artist credits so an admin can see what each track should really be.
-module.exports.getMislabeledEntityTracks = async (type, id) => {
+export const getMislabeledEntityTracks = async (type: string, id: string) => {
   if (!MISLABELED_ENTITY_TYPES.includes(type)) throw new Error(`Unsupported entity type: ${type}`)
   const parsedId = parseInt(id, 10)
   if (Number.isNaN(parsedId)) throw new Error('Invalid id')
@@ -1025,7 +1014,7 @@ module.exports.getMislabeledEntityTracks = async (type, id) => {
                        FROM track__artist NATURAL JOIN artist WHERE track_id = t.track_id) AS artists`
 
   if (type === 'artist') {
-    return pg.queryRowsAsync(
+    return pg.queryRowsAsync<Row>(
       sql`-- getMislabeledEntityTracks artist
       SELECT DISTINCT ON (t.track_id)
              t.track_id            AS id
@@ -1052,7 +1041,7 @@ module.exports.getMislabeledEntityTracks = async (type, id) => {
     )
   }
 
-  return pg.queryRowsAsync(
+  return pg.queryRowsAsync<Row>(
     sql`-- getMislabeledEntityTracks label
     SELECT DISTINCT ON (t.track_id)
            t.track_id     AS id
@@ -1085,7 +1074,7 @@ module.exports.getMislabeledEntityTracks = async (type, id) => {
 // moved onto a label). We add every target link and then drop the single source
 // link, all in one transaction. Passing several artist targets re-credits the
 // track to a collaboration instead of moving it to a single artist.
-module.exports.reassignTrack = async ({ sourceType, sourceId, targets, trackId, role }) => {
+export const reassignTrack = async ({ sourceType, sourceId, targets, trackId, role }: { sourceType: string; sourceId: string; targets: Row[]; trackId: string; role?: string }) => {
   if (!MISLABELED_ENTITY_TYPES.includes(sourceType)) throw new Error('Invalid entity type')
   if (!Array.isArray(targets) || targets.length === 0) throw new Error('Pick at least one target')
   if (targets.some(({ targetType }) => !MISLABELED_ENTITY_TYPES.includes(targetType))) {
@@ -1095,7 +1084,7 @@ module.exports.reassignTrack = async ({ sourceType, sourceId, targets, trackId, 
   const track = parseInt(trackId, 10)
   if ([src, track].some((n) => Number.isNaN(n))) throw new Error('Invalid id')
 
-  const added = []
+  const added: Row[] = []
   await BPromise.using(pg.getTransaction(), async (tx) => {
     for (const { targetType, targetId, targetName } of targets) {
       const hasTargetId = targetId != null && targetId !== ''
@@ -1155,7 +1144,7 @@ module.exports.reassignTrack = async ({ sourceType, sourceId, targets, trackId, 
 // source entity onto the correct target, in a single transaction. Used from the
 // inspect view to re-attribute a whole release at once (e.g. a compilation whose
 // tracks were all collapsed onto the label name). Each track keeps its own role.
-module.exports.reassignReleaseTracks = async ({ sourceType, sourceId, targetType, targetId, targetName, releaseId }) => {
+export const reassignReleaseTracks = async ({ sourceType, sourceId, targetType, targetId, targetName, releaseId }: { sourceType: string; sourceId: string; targetType: string; targetId?: string; targetName?: string; releaseId: string }) => {
   if (!MISLABELED_ENTITY_TYPES.includes(sourceType) || !MISLABELED_ENTITY_TYPES.includes(targetType)) {
     throw new Error('Invalid entity type')
   }
@@ -1167,23 +1156,23 @@ module.exports.reassignReleaseTracks = async ({ sourceType, sourceId, targetType
 
   let reassigned = 0
   let tgt
-  const reassignedTrackIds = []
+  const reassignedTrackIds: number[] = []
   await BPromise.using(pg.getTransaction(), async (tx) => {
     tgt =
       targetType === 'artist'
         ? await resolveTargetArtistId(tx, hasTargetId ? { artistId: targetId } : { name: targetName })
-        : parseInt(targetId, 10)
+        : parseInt(targetId as string, 10)
     if (Number.isNaN(tgt)) throw new Error('Invalid id')
     if (sourceType === targetType && src === tgt) throw new Error('Source and target are the same entity')
 
     const tracks =
       sourceType === 'artist'
-        ? await tx.queryRowsAsync(sql`-- reassignReleaseTracks find artist tracks
+        ? await tx.queryRowsAsync<Row>(sql`-- reassignReleaseTracks find artist tracks
             SELECT ta.track_id AS "trackId", ta.track__artist_role AS role
             FROM release__track rt
               JOIN track__artist ta ON ta.track_id = rt.track_id
             WHERE rt.release_id = ${rel} AND ta.artist_id = ${src}`)
-        : await tx.queryRowsAsync(sql`-- reassignReleaseTracks find label tracks
+        : await tx.queryRowsAsync<Row>(sql`-- reassignReleaseTracks find label tracks
             SELECT tl.track_id AS "trackId", NULL AS role
             FROM release__track rt
               JOIN track__label tl ON tl.track_id = rt.track_id
@@ -1237,16 +1226,16 @@ module.exports.reassignReleaseTracks = async ({ sourceType, sourceId, targetType
 // After reassigning, neutralise the source: clear the bogus Bandcamp store URL
 // (artists only — the label URL is NOT NULL) so it can't re-absorb, then delete
 // it if nothing references it anymore.
-module.exports.cleanupMislabeledSource = async (type, id) => {
+export const cleanupMislabeledSource = async (type: string, id: string) => {
   if (!MISLABELED_ENTITY_TYPES.includes(type)) throw new Error(`Unsupported entity type: ${type}`)
   const parsedId = parseInt(id, 10)
   if (Number.isNaN(parsedId)) throw new Error('Invalid id')
 
   if (type === 'artist') {
-    const [{ name: artistName } = {}] = await pg.queryRowsAsync(
+    const [{ name: artistName } = {}] = await pg.queryRowsAsync<Row>(
       sql`SELECT artist_name AS name FROM artist WHERE artist_id = ${parsedId}`,
     )
-    const storeArtistRows = await pg.queryRowsAsync(sql`-- cleanupMislabeledSource store__artist before
+    const storeArtistRows = await pg.queryRowsAsync<Row>(sql`-- cleanupMislabeledSource store__artist before
       SELECT store__artist_id       AS "storeArtistId"
            , store_id               AS "storeId"
            , store__artist_store_id AS "storeArtistStoreId"
@@ -1260,7 +1249,7 @@ module.exports.cleanupMislabeledSource = async (type, id) => {
       WHERE artist_id = ${parsedId}
         AND store_id = (SELECT store_id FROM store WHERE store_url = ${BANDCAMP_STORE_URL})`)
 
-    const [{ empty }] = await pg.queryRowsAsync(sql`-- cleanupMislabeledSource artist empty?
+    const [{ empty }] = await pg.queryRowsAsync<Row>(sql`-- cleanupMislabeledSource artist empty?
       SELECT NOT EXISTS (SELECT 1 FROM track__artist WHERE artist_id = ${parsedId})
          AND NOT EXISTS (SELECT 1
                          FROM store__artist_watch saw
@@ -1278,7 +1267,7 @@ module.exports.cleanupMislabeledSource = async (type, id) => {
       return { deleted: false }
     }
     try {
-      const audit = {
+      const audit: Row = {
         operation: 'cleanupMislabeledSource',
         type,
         artistId: parsedId,
@@ -1288,13 +1277,13 @@ module.exports.cleanupMislabeledSource = async (type, id) => {
       }
       await BPromise.using(pg.getTransaction(), async (tx) => {
         audit.artistIgnoresRemoved = (
-          await tx.queryRowsAsync(sql`SELECT meta_account_user_id AS "userId" FROM user__artist_ignore WHERE artist_id = ${parsedId}`)
+          await tx.queryRowsAsync<Row>(sql`SELECT meta_account_user_id AS "userId" FROM user__artist_ignore WHERE artist_id = ${parsedId}`)
         ).map((r) => r.userId)
-        audit.artistLabelIgnoresRemoved = await tx.queryRowsAsync(
+        audit.artistLabelIgnoresRemoved = await tx.queryRowsAsync<Row>(
           sql`SELECT meta_account_user_id AS "userId", label_id AS "labelId" FROM user__artist__label_ignore WHERE artist_id = ${parsedId}`,
         )
         audit.artistGenresRemoved = (
-          await tx.queryRowsAsync(sql`SELECT genre_id AS "genreId" FROM artist__genre WHERE artist_id = ${parsedId}`)
+          await tx.queryRowsAsync<Row>(sql`SELECT genre_id AS "genreId" FROM artist__genre WHERE artist_id = ${parsedId}`)
         ).map((r) => r.genreId)
         await tx.queryAsync(sql`DELETE FROM user__artist_ignore WHERE artist_id = ${parsedId}`)
         await tx.queryAsync(sql`DELETE FROM user__artist__label_ignore WHERE artist_id = ${parsedId}`)
@@ -1305,15 +1294,15 @@ module.exports.cleanupMislabeledSource = async (type, id) => {
       logger.info(`cleanupMislabeledSource: deleted artist ${parsedId} ("${artistName}")`, audit)
       return { deleted: true }
     } catch (e) {
-      logger.warn(`Could not delete mislabeled artist ${parsedId}: ${e.message}`)
+      logger.warn(`Could not delete mislabeled artist ${parsedId}: ${(e as Error).message}`)
       return { deleted: false }
     }
   }
 
-  const [{ name: labelName } = {}] = await pg.queryRowsAsync(
+  const [{ name: labelName } = {}] = await pg.queryRowsAsync<Row>(
     sql`SELECT label_name AS name FROM label WHERE label_id = ${parsedId}`,
   )
-  const [{ empty }] = await pg.queryRowsAsync(sql`-- cleanupMislabeledSource label empty?
+  const [{ empty }] = await pg.queryRowsAsync<Row>(sql`-- cleanupMislabeledSource label empty?
     SELECT NOT EXISTS (SELECT 1 FROM track__label WHERE label_id = ${parsedId})
        AND NOT EXISTS (SELECT 1
                        FROM store__label_watch slw
@@ -1321,7 +1310,7 @@ module.exports.cleanupMislabeledSource = async (type, id) => {
                        WHERE sl.label_id = ${parsedId}) AS empty`)
   if (!empty) return { deleted: false }
   try {
-    const audit = {
+    const audit: Row = {
       operation: 'cleanupMislabeledSource',
       type,
       labelId: parsedId,
@@ -1329,7 +1318,7 @@ module.exports.cleanupMislabeledSource = async (type, id) => {
       deleted: true,
     }
     await BPromise.using(pg.getTransaction(), async (tx) => {
-      audit.storeLabelRowsRemoved = await tx.queryRowsAsync(sql`-- cleanupMislabeledSource store__label before
+      audit.storeLabelRowsRemoved = await tx.queryRowsAsync<Row>(sql`-- cleanupMislabeledSource store__label before
         SELECT store__label_id       AS "storeLabelId"
              , store_id              AS "storeId"
              , store__label_store_id AS "storeLabelStoreId"
@@ -1342,7 +1331,7 @@ module.exports.cleanupMislabeledSource = async (type, id) => {
     logger.info(`cleanupMislabeledSource: deleted label ${parsedId} ("${labelName}")`, audit)
     return { deleted: true }
   } catch (e) {
-    logger.warn(`Could not delete mislabeled label ${parsedId}: ${e.message}`)
+    logger.warn(`Could not delete mislabeled label ${parsedId}: ${(e as Error).message}`)
     return { deleted: false }
   }
 }
@@ -1352,11 +1341,11 @@ module.exports.cleanupMislabeledSource = async (type, id) => {
 // it) and resolve the mislabeled flag, leaving the artist and all its track
 // credits intact. Use when the artist is legitimate but was wrongly linked to a
 // Bandcamp page.
-module.exports.removeArtistUrl = async (id) => {
+export const removeArtistUrl = async (id: string) => {
   const parsedId = parseInt(id, 10)
   if (Number.isNaN(parsedId)) throw new Error('Invalid id')
 
-  const storeArtistRowsCleared = await pg.queryRowsAsync(sql`-- removeArtistUrl store__artist before
+  const storeArtistRowsCleared = await pg.queryRowsAsync<Row>(sql`-- removeArtistUrl store__artist before
     SELECT store__artist_id  AS "storeArtistId"
          , store__artist_url AS url
     FROM store__artist
@@ -1385,21 +1374,21 @@ module.exports.removeArtistUrl = async (id) => {
 
 // --- Artist splitting -------------------------------------------------------
 
-module.exports.getArtistSplitCandidates = async () => getArtistSplitCandidates()
+export const getArtistSplitCandidates = async () => getStoredArtistSplitCandidates()
 
-module.exports.ignoreArtistSplitCandidate = async (artistId) => {
+export const ignoreArtistSplitCandidate = async (artistId: string) => {
   const parsed = parseInt(artistId, 10)
   if (Number.isNaN(parsed)) throw new Error('Invalid id')
-  await ignoreArtistSplitCandidate(parsed)
+  await ignoreStoredArtistSplitCandidate(parsed)
 }
 
 // Tracks credited to an artist, each with its full set of credits (artist id,
 // name and role) so the admin can see and edit every track's attribution. Used
 // by the split inspect page; works for any artist, flagged or not.
-module.exports.getArtistTracks = async (artistId) => {
+export const getArtistTracks = async (artistId: string) => {
   const parsedId = parseInt(artistId, 10)
   if (Number.isNaN(parsedId)) throw new Error('Invalid id')
-  return pg.queryRowsAsync(
+  return pg.queryRowsAsync<Row>(
     // language=PostgreSQL
     sql`-- getArtistTracks
 SELECT DISTINCT ON (t.track_id)
@@ -1431,17 +1420,17 @@ ORDER BY t.track_id, r.release_name`,
 // Resolve a split/credit target to an artist id within a transaction. A target
 // is either an existing artist ({ artistId }) or a new one to create by name
 // ({ name }); artist names are not unique, so a named target always inserts.
-const resolveTargetArtistId = async (tx, target) => {
+const resolveTargetArtistId = async (tx: Connection, target?: Row) => {
   if (target && target.artistId != null && target.artistId !== '') {
     const id = parseInt(target.artistId, 10)
     if (Number.isNaN(id)) throw new Error('Invalid target artist id')
-    const [row] = await tx.queryRowsAsync(sql`SELECT artist_id FROM artist WHERE artist_id = ${id}`)
+    const [row] = await tx.queryRowsAsync<Row>(sql`SELECT artist_id FROM artist WHERE artist_id = ${id}`)
     if (!row) throw new Error(`Target artist ${id} not found`)
     return id
   }
   const name = (target && target.name ? target.name : '').trim()
   if (!name) throw new Error('Each target needs an existing artist or a name')
-  const [created] = await tx.queryRowsAsync(
+  const [created] = await tx.queryRowsAsync<Row>(
     sql`-- resolveTargetArtistId create
 INSERT INTO artist (artist_name) VALUES (${name}) RETURNING artist_id`,
   )
@@ -1459,8 +1448,8 @@ INSERT INTO artist (artist_name) VALUES (${name}) RETURNING artist_id`,
 // cannot roll back the already-applied re-crediting; if a follower could not be
 // rehomed (no store-backed target) the source is kept rather than dropping the
 // follow.
-const retireSplitSource = async (sourceId, targetIds) => {
-  const followers = await pg.queryRowsAsync(
+const retireSplitSource = async (sourceId: number, targetIds: number[]) => {
+  const followers = await pg.queryRowsAsync<Row>(
     // language=PostgreSQL
     sql`-- retireSplitSource followers
 SELECT DISTINCT sawu.meta_account_user_id AS "userId"
@@ -1476,7 +1465,7 @@ WHERE sa.artist_id = ${sourceId}`,
   const targetStoreArtists =
     targetIds.length === 0
       ? []
-      : await pg.queryRowsAsync(
+      : await pg.queryRowsAsync<Row>(
           // language=PostgreSQL
           sql`-- retireSplitSource target store artists
 SELECT DISTINCT ON (artist_id) artist_id AS "artistId", store__artist_id AS "storeArtistId"
@@ -1506,10 +1495,10 @@ ORDER BY artist_id, store__artist_id`,
 INSERT INTO store__artist_watch (store__artist_id) VALUES (${storeArtistId})
 ON CONFLICT (store__artist_id) DO NOTHING`,
           )
-          const [{ watchId }] = await tx.queryRowsAsync(
+          const [{ watchId }] = await tx.queryRowsAsync<Row>(
             sql`SELECT store__artist_watch_id AS "watchId" FROM store__artist_watch WHERE store__artist_id = ${storeArtistId}`,
           )
-          const migrated = await tx.queryRowsAsync(
+          const migrated = await tx.queryRowsAsync<Row>(
             // language=PostgreSQL
             sql`-- retireSplitSource migrate followers
 INSERT INTO store__artist_watch__user (store__artist_watch_id, meta_account_user_id)
@@ -1531,7 +1520,7 @@ RETURNING meta_account_user_id AS "userId"`,
     })
     return { deleted: true, followersMigrated, followerCount: followerUserIds.length }
   } catch (e) {
-    logger.warn(`splitArtist: could not retire source artist ${sourceId}: ${e.message}`)
+    logger.warn(`splitArtist: could not retire source artist ${sourceId}: ${(e as Error).message}`)
     await markArtistSplitCandidateSplit(pg, sourceId)
     return { deleted: false, followersMigrated: 0, followerCount: followerUserIds.length }
   }
@@ -1543,7 +1532,7 @@ RETURNING meta_account_user_id AS "userId"`,
 // dropped, affected tracks' cached details refreshed, the source's followers
 // moved onto the targets, and the now-empty source retired. Targets may be
 // existing artists or new ones created by name.
-module.exports.splitArtist = async (sourceId, targets) => {
+export const splitArtist = async (sourceId: string, targets: Row[]) => {
   const parsedSource = parseInt(sourceId, 10)
   if (Number.isNaN(parsedSource)) throw new Error('Invalid source artist id')
   if (!Array.isArray(targets) || targets.length < 2) {
@@ -1553,7 +1542,7 @@ module.exports.splitArtist = async (sourceId, targets) => {
   const { source, targetArtistIds, createdArtists, trackCount } = await BPromise.using(
     pg.getTransaction(),
     async (tx) => {
-      const [src] = await tx.queryRowsAsync(sql`SELECT artist_name AS name FROM artist WHERE artist_id = ${parsedSource}`)
+      const [src] = await tx.queryRowsAsync<Row>(sql`SELECT artist_name AS name FROM artist WHERE artist_id = ${parsedSource}`)
       if (!src) throw new Error(`Artist ${parsedSource} not found`)
 
       const resolved = []
@@ -1567,7 +1556,7 @@ module.exports.splitArtist = async (sourceId, targets) => {
       }
       const uniqueTargetIds = [...new Set(resolved)]
 
-      const credits = await tx.queryRowsAsync(
+      const credits = await tx.queryRowsAsync<Row>(
         sql`-- splitArtist source credits
 SELECT track_id AS "trackId", track__artist_role AS role FROM track__artist WHERE artist_id = ${parsedSource}`,
       )
@@ -1629,13 +1618,13 @@ ON CONFLICT DO NOTHING`,
 // Add an artist credit to a single track (used by the inspect page). The target
 // may be an existing artist or a new one created by name; the role defaults to
 // author.
-module.exports.addArtistCredit = async (trackId, target, role) => {
+export const addArtistCredit = async (trackId: string, target: Row, role?: string) => {
   const parsedTrack = parseInt(trackId, 10)
   if (Number.isNaN(parsedTrack)) throw new Error('Invalid track id')
   const creditRole = role === 'remixer' ? 'remixer' : 'author'
 
   return BPromise.using(pg.getTransaction(), async (tx) => {
-    const [track] = await tx.queryRowsAsync(sql`SELECT track_id FROM track WHERE track_id = ${parsedTrack}`)
+    const [track] = await tx.queryRowsAsync<Row>(sql`SELECT track_id FROM track WHERE track_id = ${parsedTrack}`)
     if (!track) throw new Error(`Track ${parsedTrack} not found`)
     const artistId = await resolveTargetArtistId(tx, target)
     await tx.queryAsync(
@@ -1646,7 +1635,7 @@ VALUES (${parsedTrack}, ${artistId}, ${creditRole})
 ON CONFLICT ON CONSTRAINT track__artist_track_id_artist_id_track__artist_role_key DO NOTHING`,
     )
     await refreshTrackDetails(tx, [parsedTrack])
-    const [{ name }] = await tx.queryRowsAsync(sql`SELECT artist_name AS name FROM artist WHERE artist_id = ${artistId}`)
+    const [{ name }] = await tx.queryRowsAsync<Row>(sql`SELECT artist_name AS name FROM artist WHERE artist_id = ${artistId}`)
     logger.info(`addArtistCredit: track ${parsedTrack} += artist ${artistId} ("${name}", ${creditRole})`, {
       operation: 'addArtistCredit',
       trackId: parsedTrack,
@@ -1658,7 +1647,7 @@ ON CONFLICT ON CONSTRAINT track__artist_track_id_artist_id_track__artist_role_ke
 }
 
 // Remove an artist credit from a single track (used by the inspect page).
-module.exports.removeArtistCredit = async (trackId, artistId, role) => {
+export const removeArtistCredit = async (trackId: string, artistId: string, role?: string) => {
   const parsedTrack = parseInt(trackId, 10)
   const parsedArtist = parseInt(artistId, 10)
   if (Number.isNaN(parsedTrack) || Number.isNaN(parsedArtist)) throw new Error('Invalid id')

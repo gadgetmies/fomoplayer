@@ -1,3 +1,5 @@
+
+
 // Heuristics for spotting an artist record whose name actually bundles several
 // artists (e.g. "Sleepnet & Lumen", "Unglued x Whiney", "Camo & Krooked
 // featuring Rezar"). Detection is intentionally permissive — many real names
@@ -24,16 +26,16 @@ const DETECT_REGEX = new RegExp(`${SYMBOL_SEPARATOR_PATTERN}|${WORD_SEPARATOR_PA
 
 // True when the name contains at least one separator that commonly joins
 // multiple artists.
-const hasSplitSeparators = (name) => (name ? DETECT_REGEX.test(name) : false)
+const hasSplitSeparators = (name: string | null | undefined) => (name ? DETECT_REGEX.test(name) : false)
 
 // Best-effort split of a combined name into its parts, trimmed and de-duped of
 // empties. Only a starting point for the admin: e.g. "Camo & Krooked featuring
 // Rezar" yields ["Camo", "Krooked", "Rezar"] and the admin recombines the first
 // two if "Camo & Krooked" is one artist.
-const suggestArtistSplit = (name) =>
+const suggestArtistSplit = (name: string | null | undefined) =>
   (name || '')
     .split(SPLIT_REGEX)
     .map((part) => part.trim())
     .filter((part) => part.length > 0)
 
-module.exports = { hasSplitSeparators, suggestArtistSplit }
+export { hasSplitSeparators, suggestArtistSplit }

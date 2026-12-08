@@ -1,59 +1,24 @@
-const logger = require('fomoplayer_shared').logger(__filename)
-const router = require('express').Router()
-const { runJob, updateJobs } = require('../../job-scheduling')
-const {
-  mergeTracks,
-  getJobs,
-  getJobRuns,
-  setJobEnabled,
-  getQueryResults,
-  storeConfig,
-  getConfigs,
-  upsertTrackAnalysis,
-  queryNextTracksToAnalyse,
-  insertWaveforms,
-  queryTracksWithoutWaveform,
-  updateTrackDetailsForPreviewTracks,
-  markPreviewsMissing,
-  queryNotificationAudioSamplesWithoutEmbedding,
-  upsertNotificationAudioSampleEmbedding,
-  queryPreviewsWithoutFingerprint,
-  recordPreviewFingerprinted,
-  queryAudioSamplesWithoutFingerprint,
-  recordAudioSampleFingerprinted,
-  addSampleMatches,
-  getSuspectedDuplicates,
-  mergeDuplicate,
-  ignoreDuplicate,
-  getMislabeledEntities,
-  getMislabeledEntityTracks,
-  reassignTrack,
-  reassignReleaseTracks,
-  cleanupMislabeledSource,
-  removeArtistUrl,
-  ignoreMislabeledEntity,
-  flagMislabeledEntity,
-  convertArtistToLabelAndQueueRefetch,
-  refetchBandcampLabelArtists,
-  refetchBandcampArtistTracks,
-  getArtistNameMismatches,
-  ignoreArtistNameMismatch,
-  fixArtistNameMismatch,
-  fixBandcampArtistPageByUrl,
-  fixArtistBandcampMismatches,
-  getArtistSplitCandidates,
-  ignoreArtistSplitCandidate,
-  getArtistTracks,
-  splitArtist,
-  addArtistCredit,
-  removeArtistCredit,
-} = require('./db')
-const { ensureIsAdmin } = require('../shared/auth.js')
-const { releaseAnalysedPreviewAudio, queryPreviewsToAnalyse } = require('./preview-audio')
-const { getMinioClient, getBucketName } = require('../shared/minio')
-const config = require('../../config')
-const { isDatabaseResetAllowed } = require('./database-reset-policy')
-const { resetDatabase, databaseResetEnvironmentName } = require('./reset-database')
+import fomoplayerShared = require('fomoplayer_shared')
+import { Router, type Request, type Response } from 'express'
+import { runJob, updateJobs } from '../../job-scheduling'
+import { mergeTracks, getJobs, getJobRuns, setJobEnabled, getQueryResults, storeConfig, getConfigs, upsertTrackAnalysis, queryNextTracksToAnalyse, insertWaveforms, queryTracksWithoutWaveform, updateTrackDetailsForPreviewTracks, markPreviewsMissing, queryNotificationAudioSamplesWithoutEmbedding, upsertNotificationAudioSampleEmbedding, queryPreviewsWithoutFingerprint, recordPreviewFingerprinted, queryAudioSamplesWithoutFingerprint, recordAudioSampleFingerprinted, addSampleMatches, getSuspectedDuplicates, mergeDuplicate, ignoreDuplicate, getMislabeledEntities, getMislabeledEntityTracks, reassignTrack, reassignReleaseTracks, cleanupMislabeledSource, removeArtistUrl, ignoreMislabeledEntity, flagMislabeledEntity, convertArtistToLabelAndQueueRefetch, refetchBandcampLabelArtists, refetchBandcampArtistTracks, getArtistNameMismatches, ignoreArtistNameMismatch, fixArtistNameMismatch, fixBandcampArtistPageByUrl, fixArtistBandcampMismatches, getArtistSplitCandidates, ignoreArtistSplitCandidate, getArtistTracks, splitArtist, addArtistCredit, removeArtistCredit } from './db'
+import { ensureIsAdmin } from '../shared/auth'
+import { releaseAnalysedPreviewAudio, queryPreviewsToAnalyse } from './preview-audio'
+import { getMinioClient, getBucketName } from '../shared/minio'
+import config = require('../../config')
+import { isDatabaseResetAllowed } from './database-reset-policy'
+import { resetDatabase, databaseResetEnvironmentName } from './reset-database'
+
+const logger = fomoplayerShared.logger(__filename)
+
+interface AnalysisResult {
+  id: number
+  embeddings: number[]
+  model: string
+  missing?: boolean
+  preview_id?: number
+}
+const router = Router()
 
 router.use(ensureIsAdmin)
 
@@ -88,7 +53,7 @@ router.get('/jobs', async (req, res) => {
   res.send(await getJobs())
 })
 
-async function startJobRun(name, res) {
+async function startJobRun(name: string, res: Response) {
   logger.info(`Starting job: ${name} `)
   await runJob(name)
   res.send('Job started')
@@ -101,8 +66,12 @@ router.get('/jobs/:name/runs', async ({ params: { name } }, res) => {
 // Enables or disables a job's schedule. A disabled job is not run on its schedule but can still be run by hand.
 // The store and reschedule functions are injected so tests can exercise the handler without the live scheduler.
 const setJobEnabledHandler =
-  (setEnabled, reschedule, log = logger) =>
-  async ({ user, params: { name }, body }, res) => {
+  (
+    setEnabled: (name: string, enabled: boolean) => Promise<unknown>,
+    reschedule: () => Promise<unknown>,
+    log: Pick<typeof logger, 'info'> = logger,
+  ) =>
+  async ({ user, params: { name }, body }: Request<{ name: string }>, res: Response) => {
     const enabled = body?.enabled
     if (typeof enabled !== 'boolean') {
       return res.status(400).send({ error: 'Body must be { "enabled": true | false }' })
@@ -119,11 +88,13 @@ const setJobEnabledHandler =
 
 router.put('/jobs/:name/enabled', setJobEnabledHandler(setJobEnabled, updateJobs))
 
-router.get('/jobs/:name/run', ({ user: { id: userId }, params: { name } }, res) => {
+router.get('/jobs/:name/run', ({ user, params: { name } }, res) => {
+  const { id: userId } = user!
   return startJobRun(name, res)
 })
 
-router.post('/jobs/:name/run', ({ user: { id: userId }, params: { name } }, res) => {
+router.post('/jobs/:name/run', ({ user, params: { name } }, res) => {
+  const { id: userId } = user!
   return startJobRun(name, res)
 })
 
@@ -155,15 +126,15 @@ router.post('/radiator/config', async ({ body: { name, lens, config } }, res) =>
 
 // Removes the audio the prefetchPreviewAudio job stored for these previews once every analysis of them is done. A
 // failure is logged and left for the job's next sweep: it must not fail the worker's request.
-const releasePreviewAudio = async (previewIds) => {
+const releasePreviewAudio = async (previewIds: (number | undefined | null)[]) => {
   try {
     await releaseAnalysedPreviewAudio({
       client: getMinioClient(),
       bucketName: getBucketName(),
-      previewIds: previewIds.filter((id) => id !== undefined && id !== null),
+      previewIds: previewIds.filter((id): id is number => id !== undefined && id !== null),
     })
   } catch (error) {
-    logger.warn('Could not release stored preview audio', { error: error.message })
+    logger.warn('Could not release stored preview audio', { error: (error as Error).message })
   }
 }
 
@@ -172,36 +143,42 @@ const releasePreviewAudio = async (previewIds) => {
 // pausing on rate limits: resolving them here would fetch Bandcamp from the
 // production server, and a rate limit there suspends playback for all users.
 router.get('/analyse', async ({ query }, res) => {
-  res.send(await queryNextTracksToAnalyse(query))
+  // The query-string values are passed on as received, as before.
+  res.send(await queryNextTracksToAnalyse(query as Parameters<typeof queryNextTracksToAnalyse>[0]))
 })
 
-router.post('/analyse', async ({ body }, res) => {
+router.post('/analyse', async (req, res) => {
+  const body: AnalysisResult[] = req.body
   const results = []
   for (const { id, embeddings, model } of body.filter(({ missing }) => !missing)) {
     results.push(await upsertTrackAnalysis(id, model, embeddings))
   }
-  await markPreviewsMissing(body.filter(({ missing }) => missing).map(({ preview_id }) => preview_id))
+  await markPreviewsMissing(body.filter(({ missing }) => missing).map(({ preview_id }) => preview_id as number))
   await releasePreviewAudio(body.map(({ id, preview_id }) => preview_id ?? id))
   res.send(results)
 })
 
-router.get('/preview', async ({ query: { limit, stores, audio } }, res) => {
+router.get('/preview', async ({ query }, res) => {
+  const { limit, stores, audio } = query as Record<string, string>
   res.send(await queryTracksWithoutWaveform(limit, stores.split(','), audio))
 })
 
-router.post('/waveform', async ({ body }, res) => {
+router.post('/waveform', async (req, res) => {
+  const body: { id: number }[] = req.body
   await insertWaveforms(body)
   const tracks = await updateTrackDetailsForPreviewTracks(body)
   await releasePreviewAudio(body.map(({ id }) => id))
   return res.status(200).send(tracks)
 })
 
-router.get('/notification-audio-samples/without-embedding', async ({ query: { limit } }, res) => {
+router.get('/notification-audio-samples/without-embedding', async ({ query }, res) => {
+  const { limit } = query as Record<string, string | undefined>
   const samples = await queryNotificationAudioSamplesWithoutEmbedding(limit ? parseInt(limit, 10) : undefined)
   res.send(samples)
 })
 
-router.post('/notification-audio-samples/embeddings', async ({ body }, res) => {
+router.post('/notification-audio-samples/embeddings', async (req, res) => {
+  const body: AnalysisResult[] = req.body
   const results = []
   for (const { id, embeddings, model } of body.filter(({ missing }) => !missing)) {
     results.push(await upsertNotificationAudioSampleEmbedding(id, model, embeddings))
@@ -210,12 +187,14 @@ router.post('/notification-audio-samples/embeddings', async ({ body }, res) => {
 })
 
 // The combined analyser worker's queue: stored previews with the analyses each still needs.
-router.get('/preview-analysis', async ({ query: { limit, model } }, res) => {
-  const parsedLimit = Math.min(Math.max(parseInt(limit, 10) || 20, 1), 500)
+router.get('/preview-analysis', async ({ query }, res) => {
+  const { limit, model } = query as Record<string, string | undefined>
+  const parsedLimit = Math.min(Math.max(parseInt(limit ?? '', 10) || 20, 1), 500)
   res.send(await queryPreviewsToAnalyse(parsedLimit, model || undefined))
 })
 
-router.get('/exact-match/previews/without-fingerprint', async ({ query: { limit, audio } }, res) => {
+router.get('/exact-match/previews/without-fingerprint', async ({ query }, res) => {
+  const { limit, audio } = query as Record<string, string | undefined>
   const previews = await queryPreviewsWithoutFingerprint(limit ? parseInt(limit, 10) : undefined, audio)
   res.send(previews)
 })
@@ -225,8 +204,20 @@ router.get('/exact-match/previews/without-fingerprint', async ({ query: { limit,
 // fingerprint database; a body carrying them comes from an analyser that
 // predates that and is refused, so it fails loudly instead of losing them.
 const recordFingerprintedHandler =
-  ({ idField, label, record, afterRecord = async () => {}, log = logger }) =>
-  async ({ body }, res) => {
+  ({
+    idField,
+    label,
+    record,
+    afterRecord = async () => {},
+    log = logger,
+  }: {
+    idField: string
+    label: string
+    record: (id: number, version: string) => Promise<unknown>
+    afterRecord?: (id: number) => Promise<unknown>
+    log?: Pick<typeof logger, 'error'>
+  }) =>
+  async ({ body }: Request, res: Response) => {
     const { [idField]: id, version, fingerprints } = body || {}
     if (fingerprints !== undefined) {
       return res.status(400).send({
@@ -242,10 +233,10 @@ const recordFingerprintedHandler =
     } catch (error) {
       log.error(`Recording ${label} as fingerprinted failed`, {
         [idField]: id,
-        error: error.message,
-        stack: error.stack,
+        error: (error as Error).message,
+        stack: (error as Error).stack,
       })
-      return res.status(500).send({ error: error.message })
+      return res.status(500).send({ error: (error as Error).message })
     }
     res.send({ success: true, [idField]: id })
   }
@@ -260,7 +251,8 @@ router.post(
   }),
 )
 
-router.get('/exact-match/audio-samples/without-fingerprint', async ({ query: { limit } }, res) => {
+router.get('/exact-match/audio-samples/without-fingerprint', async ({ query }, res) => {
+  const { limit } = query as Record<string, string | undefined>
   const samples = await queryAudioSamplesWithoutFingerprint(limit ? parseInt(limit, 10) : undefined)
   res.send(samples)
 })
@@ -273,8 +265,11 @@ router.post(
 // Matches found by the analyser's local matcher (analyser/sample_matching.py).
 // Add only: stored matches are never removed (see addSampleMatches).
 const addSampleMatchesHandler =
-  ({ add = addSampleMatches, log = logger } = {}) =>
-  async ({ params: { sampleId }, body }, res) => {
+  ({
+    add = addSampleMatches,
+    log = logger,
+  }: { add?: (...args: Parameters<typeof addSampleMatches>) => Promise<unknown>; log?: Pick<typeof logger, 'error'> } = {}) =>
+  async ({ params: { sampleId }, body }: Request<{ sampleId: string }>, res: Response) => {
     const id = parseInt(sampleId, 10)
     const { matches, threshold, bucket_seconds: bucketSeconds } = body || {}
     if (
@@ -290,8 +285,8 @@ const addSampleMatchesHandler =
       if (!found) return res.status(404).send({ error: `No audio sample ${id}` })
       res.send({ success: true, sample_id: id, match_count: matches.length })
     } catch (error) {
-      log.error('Adding sample matches failed', { sampleId: id, error: error.message, stack: error.stack })
-      res.status(500).send({ error: error.message })
+      log.error('Adding sample matches failed', { sampleId: id, error: (error as Error).message, stack: (error as Error).stack })
+      res.status(500).send({ error: (error as Error).message })
     }
   }
 
@@ -406,7 +401,5 @@ router.post('/tracks/:trackId/credits/remove', async ({ params: { trackId }, bod
   res.send(await removeArtistCredit(trackId, artistId, role))
 })
 
-module.exports = router
-module.exports.recordFingerprintedHandler = recordFingerprintedHandler
-module.exports.addSampleMatchesHandler = addSampleMatchesHandler
-module.exports.setJobEnabledHandler = setJobEnabledHandler
+// The handler factories are attached to the router so the tests can reach them.
+export = Object.assign(router, { recordFingerprintedHandler, addSampleMatchesHandler, setJobEnabledHandler })

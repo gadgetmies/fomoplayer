@@ -1,7 +1,17 @@
-const pg = require('fomoplayer_shared').db.pg
-const logger = require('fomoplayer_shared').logger(__filename)
-const config = require('../../config')
-const { isDatabaseResetAllowed } = require('./database-reset-policy')
+import fomoplayerShared = require('fomoplayer_shared')
+import config = require('../../config')
+import { isDatabaseResetAllowed } from './database-reset-policy'
+
+const pg = fomoplayerShared.db.pg
+const logger = fomoplayerShared.logger(__filename)
+
+// The part of db-migrate (which ships no types) used here. It is loaded when a reset runs, not at start-up.
+interface DbMigrateModule {
+  getInstance(
+    isModule: boolean,
+    options: { config: Record<string, unknown>; cwd: string; env: string },
+  ): { silence(value: boolean): void; up(): Promise<void> }
+}
 
 // db-migrate env label. Deploys run migrations under `prod` (or `ci` in CI);
 // the reset only runs in preview, which is NODE_ENV=production -> `prod`.
@@ -32,7 +42,7 @@ const migrationDbConfig = () => ({
 const databaseResetEnvironmentName = () => {
   if (process.env.HEROKU_APP_NAME) return process.env.HEROKU_APP_NAME
   try {
-    return new URL(config.apiURL).hostname
+    return new URL(config.apiURL as string).hostname
   } catch {
     return 'preview'
   }
@@ -57,7 +67,7 @@ const resetDatabase = async () => {
   await pg.queryAsync('GRANT ALL ON SCHEMA public TO CURRENT_USER')
 
   logger.warn('Admin-triggered database reset: running migrations', { operation: 'resetDatabase', environment })
-  const dbMigrate = require('db-migrate').getInstance(true, {
+  const dbMigrate = (require('db-migrate') as DbMigrateModule).getInstance(true, {
     config: { [DB_MIGRATE_ENV]: migrationDbConfig() },
     cwd: `${__dirname}/../../`,
     env: DB_MIGRATE_ENV,
@@ -71,7 +81,7 @@ const resetDatabase = async () => {
     logger.error('Admin-triggered database reset: migrations failed', {
       operation: 'resetDatabase',
       environment,
-      error: e.message,
+      error: (e as Error).message,
     })
     throw e
   }
@@ -81,4 +91,4 @@ const resetDatabase = async () => {
   })
 }
 
-module.exports = { resetDatabase, assertResetAllowed, databaseResetEnvironmentName }
+export { resetDatabase, assertResetAllowed, databaseResetEnvironmentName }
