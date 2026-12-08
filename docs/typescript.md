@@ -11,7 +11,7 @@ JavaScript file appears in `packages/` (`.github/scripts/no-new-javascript.test.
 | Package | Runs `.ts` through | Type-check |
 |---|---|---|
 | `back` | `tsx` (`node --import tsx`; the test scripts set `NODE_OPTIONS='--import tsx'`) | `yarn workspace fomoplayer_back typecheck` |
-| `cli` | `tsx` (`bin/fomoplayer.js` and `bin/mcp.js` register it) | `yarn workspace fomoplayer-cli typecheck` |
+| `cli` | `tsx` (`bin/fomoplayer.js` and `bin/fomo-mcp-server.js` register it) | `yarn workspace fomoplayer-cli typecheck` |
 | `shared` | whatever loads it (`tsx` in Node; see the exceptions below) | `yarn workspace fomoplayer_shared typecheck` |
 | `front` | `react-scripts` (the build fails on a type error) | `yarn workspace fomoplayer_front typecheck` |
 | `browser-extension` | Babel's TypeScript preset in webpack | `yarn workspace fomoplayer_browser_extension typecheck` |

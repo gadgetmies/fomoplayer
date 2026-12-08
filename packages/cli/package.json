@@ -3,7 +3,7 @@
   "version": "0.1.0",
   "bin": {
     "fomoplayer": "./bin/fomoplayer.js",
-    "mcp": "./bin/mcp.js"
+    "fomo-mcp-server": "./bin/fomo-mcp-server.js"
   },
   "main": "./bin/fomoplayer.js",
   "dependencies": {

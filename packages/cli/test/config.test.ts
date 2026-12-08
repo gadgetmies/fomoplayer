@@ -29,7 +29,7 @@ const withEnv = async <T>(vars: Record<string, string | undefined>, fn: () => T 
 // Starts the MCP server with the given environment, calls one tool and returns the result.
 const callMcpTool = (env: Record<string, string>, name: string) =>
   new Promise<{ isError?: boolean; content: { text: string }[] }>((resolve, reject) => {
-    const child = spawn(process.execPath, [path.resolve(__dirname, '../bin/mcp.js')], {
+    const child = spawn(process.execPath, [path.resolve(__dirname, '../bin/fomo-mcp-server.js')], {
       env: { PATH: process.env.PATH as string, FOMOPLAYER_CONFIG_DIR: configDir, ...env },
       stdio: ['pipe', 'pipe', 'pipe'],
     })
