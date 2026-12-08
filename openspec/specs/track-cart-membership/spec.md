@@ -28,7 +28,7 @@ Track rows SHALL NOT carry a singular `cart_id` field. Per-track cart membership
 
 ### Requirement: In-cart badges read from `carts`, not from `cart.tracks`
 
-The frontend's "in default cart" and "in cart X" badges (rendered by `Tracks.js` and `Player.js`) SHALL be derived from each track row's `carts` field by uuid match, not by scanning any cart's `tracks` array. The `cart.tracks` array is exclusively for *displaying* the cart's contents in the carts view; it MUST NOT be used as a membership-source-of-truth.
+The frontend's "in default cart" and "in cart X" badges (rendered by `Tracks.tsx` and `Player.tsx`) SHALL be derived from each track row's `carts` field by uuid match, not by scanning any cart's `tracks` array. The `cart.tracks` array is exclusively for *displaying* the cart's contents in the carts view; it MUST NOT be used as a membership-source-of-truth.
 
 #### Scenario: User views the main tracklist and a track is in the default cart
 

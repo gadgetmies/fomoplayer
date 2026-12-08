@@ -4,7 +4,7 @@ const { make, encodePNGToStream } = require('pureimage')
 // Renders the waveform image of an uploaded audio sample (WAV or MP3) on the server, so the player can show it and
 // seek in the sample without downloading and decoding the whole file in the browser.
 //
-// The image matches the one the player generates in the browser (waveform-generator-web, see Preview.js): 1024 x 170,
+// The image matches the one the player generates in the browser (waveform-generator-web, see Preview.tsx): 1024 x 170,
 // one column per pixel holding the RMS level of that slice of the sample, the left channel drawn up from the centre
 // and the right channel down, scaled so the loudest column fills its half, with a one pixel line across the centre.
 

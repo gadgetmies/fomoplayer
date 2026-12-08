@@ -22,7 +22,7 @@ when it cannot continue otherwise.
 ## Rules for new front-end code
 
 1. **Put new page parts inside a `RecoverableBoundary`.** Use `<RecoverableBoundary part="<test name>" label="The
-   <part>">`. The boundaries live in `App.js` and `Player.js`. A new page or popup rendered beside the existing parts
+   <part>">`. The boundaries live in `App.tsx` and `Player.tsx`. A new page or popup rendered beside the existing parts
    gets its own boundary; a component inside an existing part is already covered.
 2. **Report a failure you catch with the error notice.** Use `useErrorNotice()` from `ErrorNoticeContext.ts` (or
    `static contextType = ErrorNoticeContext` in a class) and call `showErrorNotice({ message })` with a sentence the
