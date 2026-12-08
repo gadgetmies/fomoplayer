@@ -14,7 +14,12 @@ TypeScript infers types from the JavaScript files that are not converted yet.
 | `front` | `react-scripts` (the build fails on a type error) | `yarn workspace fomoplayer_front typecheck` |
 | `browser-extension` | Babel's TypeScript preset in webpack | `yarn workspace fomoplayer_browser_extension typecheck` |
 
-`yarn typecheck` at the root checks every package, and CI runs it. Nothing is
+`yarn typecheck` at the root checks every package, and CI runs it.
+
+The production image installs with `NODE_ENV=production`, which skips
+`devDependencies`, and the web app's build type-checks every file in `src`
+(tests included). So `typescript` and every `@types/*` package the web app
+needs are in `packages/front` `dependencies`, next to `react-scripts`. Nothing is
 compiled to an output directory: `tsc` only checks (`noEmit`).
 
 ## Converting a file

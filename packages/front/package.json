@@ -13,6 +13,12 @@
     "@fortawesome/free-solid-svg-icons": "^7.3.1",
     "@fortawesome/react-fontawesome": "^3.5.0",
     "@sentry/browser": "^11.4.0",
+    "@types/jest": "^30.0.0",
+    "@types/js-beautify": "^1.14.3",
+    "@types/ramda": "^0.32.0",
+    "@types/react": "^18",
+    "@types/react-dom": "^18",
+    "@types/react-router-dom": "^5",
     "chart.js": "^4.4.1",
     "fomoplayer_shared": "1.0.0",
     "history": "^4.9.0",
@@ -32,6 +38,7 @@
     "react-router-dom": "^5.3.4",
     "react-scripts": "^5.0.1",
     "typeface-lato": "^1.1.13",
+    "typescript": "^6",
     "waveform-generator-web": "^0.1.0"
   },
   "scripts": {
@@ -58,12 +65,6 @@
     "not op_mini all"
   ],
   "devDependencies": {
-    "@types/jest": "^30.0.0",
-    "@types/js-beautify": "^1.14.3",
-    "@types/ramda": "^0.32.0",
-    "@types/react": "^18",
-    "@types/react-dom": "^18",
-    "@types/react-router-dom": "^5",
     "http-proxy-middleware": "^4.2.0"
   }
 }
