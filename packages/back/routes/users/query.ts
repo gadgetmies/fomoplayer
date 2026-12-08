@@ -1,10 +1,12 @@
 'use strict'
-const router = require('express').Router()
-const { Parser } = require('node-sql-parser')
-const { pool } = require('fomoplayer_shared').db.pg
-const pg = require('fomoplayer_shared').db.pg
-const sql = require('sql-template-strings')
-const logger = require('fomoplayer_shared').logger(__filename)
+import fomoplayerShared = require('fomoplayer_shared')
+import { Router } from 'express'
+import { Parser } from 'node-sql-parser'
+import sql from 'sql-template-strings'
+const router = Router()
+const pg = fomoplayerShared.db.pg
+const { pool } = pg
+const logger = fomoplayerShared.logger(__filename)
 
 const MAX_ROWS = 500
 const EXPOSED_TABLES = [
@@ -23,10 +25,16 @@ const EXPOSED_TABLES = [
   'user_search_notification__store','user_track_score_weight',
 ]
 
-const isSelectOnly = (userSql) => {
+// What `isSelectOnly` reads of a parsed statement.
+interface ParsedStatement {
+  type?: string
+  with?: Array<{ stmt?: { type?: string } }> | null
+}
+
+const isSelectOnly = (userSql: string) => {
   try {
     const parser = new Parser()
-    const ast = parser.astify(userSql, { database: 'PostgreSQL' })
+    const ast = parser.astify(userSql, { database: 'PostgreSQL' }) as unknown as ParsedStatement | ParsedStatement[]
     const stmts = Array.isArray(ast) ? ast : [ast]
     if (!stmts.every((s) => s.type === 'select')) return false
     // Reject writable CTEs: WITH x AS (INSERT/UPDATE/DELETE ...) SELECT ...
@@ -37,13 +45,13 @@ const isSelectOnly = (userSql) => {
 }
 
 router.get('/schema', async (req, res) => {
-  const rows = await pg.queryRowsAsync(sql`
+  const rows = await pg.queryRowsAsync<{ table_name: string; column_name: string; data_type: string }>(sql`
     SELECT table_name, column_name, data_type
     FROM information_schema.columns
     WHERE table_schema = 'public' AND table_name = ANY(${EXPOSED_TABLES})
     ORDER BY table_name, ordinal_position
   `)
-  const schema = {}
+  const schema: Record<string, Array<{ column: string; type: string }>> = {}
   for (const { table_name, column_name, data_type } of rows) {
     if (!schema[table_name]) schema[table_name] = []
     schema[table_name].push({ column: column_name, type: data_type })
@@ -51,7 +59,8 @@ router.get('/schema', async (req, res) => {
   res.json(schema)
 })
 
-router.post('/', async ({ user: { id: userId }, body: { sql: userSql } }, res) => {
+router.post('/', async ({ user, body: { sql: userSql } }, res) => {
+  const { id: userId } = user!
   if (!userSql || typeof userSql !== 'string') return res.status(400).json({ error: 'sql is required' })
   if (!isSelectOnly(userSql)) return res.status(400).json({ error: 'Only SELECT statements are allowed' })
   // Strip trailing semicolons and wrap with a server-side LIMIT to prevent memory exhaustion
@@ -68,14 +77,15 @@ router.post('/', async ({ user: { id: userId }, body: { sql: userSql } }, res) =
     await client.query('COMMIT')
     const rows = result.rows.slice(0, MAX_ROWS)
     return res.json({ rows, truncated: result.rows.length > MAX_ROWS })
-  } catch (err) {
+  } catch (e) {
+    const err = e as { message?: string; code?: string } | undefined
     await client.query('ROLLBACK').catch(() => {})
     logger.warn('Query endpoint error', { message: err?.message })
-    if (err.code === '57014') return res.status(408).json({ error: 'Query timed out' })
+    if (err?.code === '57014') return res.status(408).json({ error: 'Query timed out' })
     return res.status(400).json({ error: 'Query execution failed' })
   } finally {
     client.release()
   }
 })
 
-module.exports = router
+export = router

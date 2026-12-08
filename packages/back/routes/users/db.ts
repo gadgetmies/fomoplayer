@@ -1,10 +1,41 @@
-const sql = require('sql-template-strings')
-const R = require('ramda')
-const pg = require('fomoplayer_shared').db.pg
-const logger = require('fomoplayer_shared').logger(__filename)
-const BPromise = require('bluebird')
+import fomoplayerShared = require('fomoplayer_shared')
+import sql, { type SQLStatement } from 'sql-template-strings'
+import R = require('ramda')
+import BPromise = require('bluebird')
+import type { Connection as Tx } from 'pg-using-bluebird'
+import type {
+  ArtistFollow,
+  ArtistIgnore,
+  ArtistOnLabelIgnore,
+  FollowSuggestion,
+  LabelFollow,
+  LabelIgnore,
+  NotificationAudioSample,
+  PlaylistFollow,
+  ScoreWeight,
+  SearchNotification,
+  StoreAuthorization,
+  UserListTrack,
+  UserSettings,
+  UserTrackListName,
+} from 'fomoplayer_shared/types'
 
-module.exports.addPurchasedTracksToUsers = async (userIds, items) => {
+// The follow types of the API: the follows of one kind are stored in their own table.
+export interface NotificationAudioSampleWithoutWaveform {
+  id: number
+  userId: number
+  bucketName: string
+  objectKey: string
+  fileType: string
+  filename: string
+}
+
+export type FollowType = 'artists' | 'labels' | 'playlists'
+
+const pg = fomoplayerShared.db.pg
+const logger = fomoplayerShared.logger(__filename)
+
+export const addPurchasedTracksToUsers = async (userIds: number[], items: Array<{ trackId: number; purchased?: string | Date | null }> | null | undefined) => {
   if (!items || items.length === 0) return
 
   const withDate = items.filter((i) => i.purchased)
@@ -62,11 +93,11 @@ WHERE user__track.track_id = t.track_id
   )
 }
 
-const composableSql = (parts, ...args) => {
+const composableSql = (parts: TemplateStringsArray, ...args: unknown[]) => {
   try {
     return parts.reduce(
       (query, part, i) => {
-        return query.append(part).append(args[i] === undefined ? '' : args[i])
+        return query.append(part).append(args[i] === undefined ? '' : (args[i] as string | SQLStatement))
       },
       sql``,
     )
@@ -76,7 +107,7 @@ const composableSql = (parts, ...args) => {
   }
 }
 
-module.exports.addPurchasedStoreTrackToUser = async (tx, userId, storeTrack) => {
+export const addPurchasedStoreTrackToUser = async (tx: Tx, userId: number, storeTrack: { id: string; purchased?: string | Date | null }) => {
   await tx.queryAsync(
     // language=PostgreSQL
     sql`-- addPurchasedStoreTrackToUser
@@ -111,9 +142,9 @@ WHERE user__track.track_id = store__track.track_id
   )
 }
 
-module.exports.queryStoreArtistIds = async (tx, artistId) => {
+export const queryStoreArtistIds = async (tx: Tx, artistId: number) => {
   return (
-    await tx.queryRowsAsync(
+    await tx.queryRowsAsync<{ id: number }>(
       // language=PostgreSQL
       sql`-- queryStoreArtistIds
 SELECT store__artist_id AS "id"
@@ -124,7 +155,7 @@ WHERE artist_id = ${artistId}
   ).map(({ id }) => id)
 }
 
-module.exports.addStoreArtistWatch = async (tx, userId, storeArtistId) => {
+export const addStoreArtistWatch = async (tx: Tx, userId: number, storeArtistId: number) => {
   if (!storeArtistId) {
     logger.error('storeArtistId not provided for addStoreArtistWatch')
     throw new Error('Error in adding follow')
@@ -152,7 +183,7 @@ ON CONFLICT DO NOTHING
   `,
   )
 
-  const res = await tx.queryRowsAsync(
+  const res = await tx.queryRowsAsync<{ followId: number }>(
     // language=PostgreSQL
     sql`-- addArtistWatch SELECT store__artist_watch_id
 SELECT store__artist_watch_id AS "followId"
@@ -165,9 +196,9 @@ WHERE meta_account_user_id = ${userId}
   return res[0].followId
 }
 
-module.exports.queryStoreLabelIds = async (tx, labelId) => {
+export const queryStoreLabelIds = async (tx: Tx, labelId: number) => {
   return (
-    await tx.queryRowsAsync(
+    await tx.queryRowsAsync<{ id: number }>(
       // language=PostgreSQL
       sql`-- queryStoreLabelIds
 SELECT store__label_id AS id FROM store__label WHERE label_id = ${labelId} 
@@ -176,7 +207,7 @@ SELECT store__label_id AS id FROM store__label WHERE label_id = ${labelId}
   ).map(({ id }) => id)
 }
 
-module.exports.addStoreLabelWatch = async (tx, userId, storeLabelId) => {
+export const addStoreLabelWatch = async (tx: Tx, userId: number, storeLabelId: number) => {
   await tx.queryAsync(
     // language=PostgreSQL
     sql`-- addLabelWatch INSERT INTO store__label_watch
@@ -201,7 +232,7 @@ ON CONFLICT DO NOTHING
   )
 
   return (
-    await tx.queryRowsAsync(
+    await tx.queryRowsAsync<{ followId: number }>(
       // language=PostgreSQL
       sql`-- addLabelWatch SELECT store__label_watch_id
 SELECT store__label_watch_id AS "followId"
@@ -213,7 +244,7 @@ WHERE meta_account_user_id = ${userId}
   )[0].followId
 }
 
-module.exports.deleteArtistWatchesFromUser = async (storeUrl, user) => {
+export const deleteArtistWatchesFromUser = async (storeUrl: string, user: { id: number }) => {
   // language=PostgreSQL
   await pg.queryAsync(
     sql`--deleteArtistWatchesFromUser
@@ -235,7 +266,7 @@ AND store__artist_watch_id IN
 }
 
 // TODO: does this leave empty rows in store__artist_watch? Is that an issue?
-module.exports.deleteArtistWatchFromUser = async (userId, storeArtistId) => {
+export const deleteArtistWatchFromUser = async (userId: number, storeArtistId: number | string) => {
   // language=PostgreSQL
   await pg.queryAsync(
     sql`-- deleteArtistWatchFromUser
@@ -254,7 +285,7 @@ AND store__artist_watch_id IN
   )
 }
 
-module.exports.deleteLabelWatchesFromUser = async (storeUrl, user) => {
+export const deleteLabelWatchesFromUser = async (storeUrl: string, user: { id: number }) => {
   // language=PostgreSQL
   await pg.queryAsync(
     sql`-- deleteLabelWatchesFromUser
@@ -275,7 +306,7 @@ AND store__label_watch_id IN
   )
 }
 
-module.exports.deleteLabelWatchFromUser = async (userId, storeLabelId) => {
+export const deleteLabelWatchFromUser = async (userId: number, storeLabelId: number | string) => {
   // language=PostgreSQL
   await pg.queryAsync(
     sql`-- deleteLabelWatchFromUser
@@ -296,8 +327,8 @@ AND store__label_watch_id IN
   )
 }
 
-module.exports.queryUserArtistFollows = async (userId, stores = undefined) => {
-  return pg.queryRowsAsync(
+export const queryUserArtistFollows = async (userId: number, stores: string[] | null | undefined = undefined) => {
+  return pg.queryRowsAsync<ArtistFollow>(
     // language=PostgreSQL
     sql`-- queryUserArtistFollows
 WITH distinct_store_artists AS (
@@ -334,8 +365,8 @@ ORDER BY 1, store_name
   )
 }
 
-module.exports.queryUserLabelFollows = async (userId, stores = undefined) => {
-  return pg.queryRowsAsync(
+export const queryUserLabelFollows = async (userId: number, stores: string[] | null | undefined = undefined) => {
+  return pg.queryRowsAsync<LabelFollow>(
     // language=PostgreSQL
     sql`-- queryUserLabelFollows
 WITH distinct_store_labels AS (
@@ -377,8 +408,8 @@ ORDER BY 1, store_name
 // and the user has not dismissed the suggestion. The count is the number of
 // distinct purchased tracks by the artist; a representative store URL is picked
 // so the suggestion can be followed with the existing follow-by-url flow.
-module.exports.queryArtistFollowSuggestions = async (userId, stores = undefined) => {
-  return pg.queryRowsAsync(
+export const queryArtistFollowSuggestions = async (userId: number, stores: string[] | null | undefined = undefined) => {
+  return pg.queryRowsAsync<FollowSuggestion>(
     // language=PostgreSQL
     sql`-- queryArtistFollowSuggestions
 WITH purchased_artist_counts AS (
@@ -433,8 +464,8 @@ LIMIT 24
 }
 
 // Label equivalent of queryArtistFollowSuggestions.
-module.exports.queryLabelFollowSuggestions = async (userId, stores = undefined) => {
-  return pg.queryRowsAsync(
+export const queryLabelFollowSuggestions = async (userId: number, stores: string[] | null | undefined = undefined) => {
+  return pg.queryRowsAsync<FollowSuggestion>(
     // language=PostgreSQL
     sql`-- queryLabelFollowSuggestions
 WITH purchased_label_counts AS (
@@ -487,7 +518,7 @@ LIMIT 24
   )
 }
 
-module.exports.addArtistFollowSuggestionIgnore = async (userId, artistId) => {
+export const addArtistFollowSuggestionIgnore = async (userId: number, artistId: number | string) => {
   return pg.queryAsync(
     // language=PostgreSQL
     sql`-- addArtistFollowSuggestionIgnore
@@ -498,7 +529,7 @@ ON CONFLICT (artist_id, meta_account_user_id) DO NOTHING
   )
 }
 
-module.exports.addLabelFollowSuggestionIgnore = async (userId, labelId) => {
+export const addLabelFollowSuggestionIgnore = async (userId: number, labelId: number | string) => {
   return pg.queryAsync(
     // language=PostgreSQL
     sql`-- addLabelFollowSuggestionIgnore
@@ -509,7 +540,7 @@ ON CONFLICT (label_id, meta_account_user_id) DO NOTHING
   )
 }
 
-module.exports.deleteArtistFollowSuggestionIgnore = async (userId, artistId) => {
+export const deleteArtistFollowSuggestionIgnore = async (userId: number, artistId: number | string) => {
   return pg.queryAsync(
     // language=PostgreSQL
     sql`-- deleteArtistFollowSuggestionIgnore
@@ -519,7 +550,7 @@ WHERE meta_account_user_id = ${userId} AND artist_id = ${artistId}
   )
 }
 
-module.exports.deleteLabelFollowSuggestionIgnore = async (userId, labelId) => {
+export const deleteLabelFollowSuggestionIgnore = async (userId: number, labelId: number | string) => {
   return pg.queryAsync(
     // language=PostgreSQL
     sql`-- deleteLabelFollowSuggestionIgnore
@@ -529,8 +560,8 @@ WHERE meta_account_user_id = ${userId} AND label_id = ${labelId}
   )
 }
 
-module.exports.queryUserPlaylistFollows = async (userId, stores = undefined) => {
-  return pg.queryRowsAsync(
+export const queryUserPlaylistFollows = async (userId: number, stores: string[] | null | undefined = undefined) => {
+  return pg.queryRowsAsync<PlaylistFollow>(
     // language=PostgreSQL
     sql`-- queryUserPlaylistFollows
 SELECT
@@ -553,8 +584,8 @@ ORDER BY
   )
 }
 
-module.exports.queryUserArtistOnLabelIgnores = async (userId, stores = undefined) => {
-  return pg.queryRowsAsync(
+export const queryUserArtistOnLabelIgnores = async (userId: number, stores: string[] | null | undefined = undefined) => {
+  return pg.queryRowsAsync<ArtistOnLabelIgnore>(
     // language=PostgreSQL
     sql`-- queryArtistOnLabelIgnores
 SELECT
@@ -575,8 +606,8 @@ WHERE
   )
 }
 
-module.exports.queryUserLabelIgnores = async (userId, stores = undefined) => {
-  return pg.queryRowsAsync(
+export const queryUserLabelIgnores = async (userId: number, stores: string[] | null | undefined = undefined) => {
+  return pg.queryRowsAsync<LabelIgnore>(
     // language=PostgreSQL
     sql`-- queryLabelIgnores
 SELECT
@@ -594,8 +625,8 @@ WHERE
   )
 }
 
-module.exports.queryUserArtistIgnores = async (userId, stores = undefined) => {
-  return pg.queryRowsAsync(
+export const queryUserArtistIgnores = async (userId: number, stores: string[] | null | undefined = undefined) => {
+  return pg.queryRowsAsync<ArtistIgnore>(
     // language=PostgreSQL
     sql`-- queryArtistIgnores
 SELECT
@@ -613,7 +644,7 @@ WHERE
   )
 }
 
-module.exports.deleteArtistOnLabelIgnoreFromUser = async (userId, { artistId, labelId }) => {
+export const deleteArtistOnLabelIgnoreFromUser = async (userId: number, { artistId, labelId }: { artistId: number; labelId: number }) => {
   return pg.queryAsync(
     // language=PostgreSQL
     sql`-- deleteArtistOnLabelIgnoreFromUser
@@ -626,7 +657,7 @@ AND label_id = ${labelId}
 `,
   )
 }
-module.exports.deleteLabelIgnoreFromUser = async (userId, labelId) => {
+export const deleteLabelIgnoreFromUser = async (userId: number, labelId: number | string) => {
   return pg.queryAsync(
     // language=PostgreSQL
     sql`-- deleteLabelIgnoreFromUser
@@ -638,7 +669,7 @@ AND label_id = ${labelId}
 `,
   )
 }
-module.exports.deleteArtistIgnoreFromUser = async (userId, artistId) => {
+export const deleteArtistIgnoreFromUser = async (userId: number, artistId: number | string) => {
   return pg.queryAsync(
     // language=PostgreSQL
     sql`--deleteArtistIgnoreFromUser
@@ -651,7 +682,7 @@ AND artist_id = ${artistId}
   )
 }
 
-const USER_TRACK_LISTS = (module.exports.USER_TRACK_LISTS = ['new', 'heard', 'recentlyAdded'])
+export const USER_TRACK_LISTS = ['new', 'heard', 'recentlyAdded'] as const
 
 /**
  * The user's track lists: new (by score), heard (most recently heard first) and recentlyAdded, each as one page:
@@ -659,13 +690,28 @@ const USER_TRACK_LISTS = (module.exports.USER_TRACK_LISTS = ['new', 'heard', 're
  * A list with a limit of 0 is not read (its tracks are empty; the total is still counted). `totalTracks` is the number
  * of the user's tracks in the selected stores, each track counted once.
  */
-module.exports.queryUserTracks = async (
-  userId,
+// The row `queryUserTracks` reads: the lists as JSON, the totals of each list and the meta fields.
+interface UserTracksRow {
+  tracks: Record<UserTrackListName, UserListTrack[]>
+  newTotal: number
+  heardTotal: number
+  recentlyAddedTotal: number
+  totalTracks: number
+  notHeardBefore: Date
+}
+
+export const queryUserTracks = async (
+  userId: number,
   {
     stores = undefined,
     limits = { new: 20, heard: 20, recentlyAdded: 20 },
     offsets = { new: 0, heard: 0, recentlyAdded: 0 },
     notHeardBefore = undefined,
+  }: {
+    stores?: string[] | null
+    limits?: Record<UserTrackListName, number>
+    offsets?: Record<UserTrackListName, number>
+    notHeardBefore?: string | Date
   } = {},
 ) => {
   // language=PostgreSQL
@@ -674,7 +720,7 @@ module.exports.queryUserTracks = async (
   const res = await BPromise.using(pg.getTransaction(), async (tx) => {
     // language=PostgreSQL
     return tx
-      .queryRowsAsync(
+      .queryRowsAsync<UserTracksRow>(
         composableSql`-- queryUserTracks
 WITH
    stores AS (
@@ -1105,10 +1151,10 @@ WITH
          , recently_added_tracks_with_details
          , user_tracks_meta`,
       )
-      .then(R.head)
+      .then((rows) => R.head(rows) as UserTracksRow)
   })
 
-  const lists = {}
+  const lists = {} as Record<UserTrackListName, { tracks: UserListTrack[]; page: { offset: number; limit: number; total: number } }>
   for (const list of USER_TRACK_LISTS) {
     const tracks = R.uniqBy(R.prop('track_id'), res.tracks[list])
     if (tracks.length < res.tracks[list].length) {
@@ -1116,15 +1162,15 @@ WITH
     }
     lists[list] = {
       tracks,
-      page: { offset: Number(offsets[list]), limit: Number(limits[list]), total: res[`${list}Total`] },
+      page: { offset: Number(offsets[list]), limit: Number(limits[list]), total: res[`${list}Total` as 'newTotal' | 'heardTotal' | 'recentlyAddedTotal'] },
     }
   }
 
   return { lists, meta: { totalTracks: res.totalTracks, notHeardBefore: res.notHeardBefore } }
 }
 
-module.exports.addArtistOnLabelToIgnore = (tx, artistId, labelId, userId) =>
-  tx.queryRowsAsync(
+export const addArtistOnLabelToIgnore = (tx: Tx, artistId: number, labelId: number, userId: number) =>
+  tx.queryRowsAsync<{ user__artist__label_ignore_id: number }>(
     // language=PostgreSQL
     sql`-- addArtistOnLabelToIgnore
 INSERT INTO user__artist__label_ignore
@@ -1137,7 +1183,7 @@ RETURNING user__artist__label_ignore_id
 `,
   )
 
-module.exports.deleteArtistsOnLabelsIgnores = async (artistsOnLabelsIgnoreIds) =>
+export const deleteArtistsOnLabelsIgnores = async (artistsOnLabelsIgnoreIds: number[]) =>
   pg.queryAsync(
     // language=PostgreSQL
     sql`-- removeArtistsOnLabelsIgnores
@@ -1149,7 +1195,7 @@ WHERE
 `,
   )
 
-module.exports.addArtistsToIgnore = async (tx, artistIds, userId) => {
+export const addArtistsToIgnore = async (tx: Tx, artistIds: Array<number | string>, userId: number) => {
   for (const artistId of artistIds) {
     await tx.queryAsync(
       // language=PostgreSQL
@@ -1164,7 +1210,7 @@ ON CONFLICT ON CONSTRAINT user__artist_ignore_artist_id_meta_account_user_id_key
   }
 }
 
-module.exports.addLabelsToIgnore = async (tx, labelIds, userId) => {
+export const addLabelsToIgnore = async (tx: Tx, labelIds: Array<number | string>, userId: number) => {
   for (const labelId of labelIds) {
     await tx.queryAsync(
       // language=PostgreSQL
@@ -1179,7 +1225,7 @@ ON CONFLICT ON CONSTRAINT user__label_ignore_label_id_meta_account_user_id_key D
   }
 }
 
-module.exports.addReleasesToIgnore = async (tx, releaseIds, userId) => {
+export const addReleasesToIgnore = async (tx: Tx, releaseIds: Array<number | string>, userId: number) => {
   for (const releaseId of releaseIds) {
     await tx.queryAsync(
       // language=PostgreSQL
@@ -1194,8 +1240,8 @@ ON CONFLICT ON CONSTRAINT user__release_ignore_release_id_meta_account_user_id_k
   }
 }
 
-module.exports.artistOnLabelInIgnore = async (tx, userId, artists, labelId) => {
-  const [{ isIgnored }] = await tx.queryRowsAsync(sql`--artistOnLabelInIgnore
+export const artistOnLabelInIgnore = async (tx: Tx, userId: number, artists: Array<{ id: number }>, labelId: number) => {
+  const [{ isIgnored }] = await tx.queryRowsAsync<{ isIgnored: boolean }>(sql`--artistOnLabelInIgnore
 SELECT EXISTS(
                SELECT user__artist__label_ignore_id
                from user__artist__label_ignore
@@ -1208,7 +1254,7 @@ SELECT EXISTS(
   return isIgnored
 }
 
-module.exports.removeReleasesFromUser = (userId, releases) => {
+export const removeReleasesFromUser = (userId: number, releases: number[]) => {
   logger.debug('removeReleasesFromUser', { userId, releases })
   return pg.queryRowsAsync(
     // language=PostgreSQL
@@ -1225,7 +1271,7 @@ WHERE
   )
 }
 
-module.exports.setTrackHeard = async (trackId, userId, heard) => {
+export const setTrackHeard = async (trackId: number | string, userId: number, heard: boolean) => {
   logger.debug('setTrackHeard', { trackId, userId, heard })
   const now = heard ? new Date() : null
   await pg.queryAsync(sql`-- setTrackHeard
@@ -1245,7 +1291,7 @@ WHERE track_id = ${trackId}
   return { heardAt: now ? now.toISOString() : null }
 }
 
-module.exports.setAllHeard = async (userId, heard, interval) => {
+export const setAllHeard = async (userId: number, heard: boolean, interval?: string | null) => {
   const now = heard ? new Date() : null
   const result = await pg.queryAsync(sql`-- setAllHeard
 UPDATE user__track SET user__track_heard = ${now}
@@ -1259,17 +1305,19 @@ WHERE track_id IN (
   return { heardAt: now ? now.toISOString() : null, count: result.rowCount }
 }
 
-module.exports.deleteHeardSince = (userId, since) =>
+export const deleteHeardSince = (userId: number, since: string | Date) =>
   pg.queryAsync(sql`-- deleteHeardSince
 UPDATE user__track SET user__track_heard = NULL
 WHERE meta_account_user_id = ${userId} AND user__track_heard >= ${since}
 `)
 
-module.exports.queryHeardStatusForStoreIds = async (userId, storeUrl, storeTrackIds) => {
-  const result = Object.fromEntries(storeTrackIds.map((id) => [String(id), null]))
+export const queryHeardStatusForStoreIds = async (userId: number, storeUrl: string, storeTrackIds: Array<string | number>) => {
+  const result: Record<string, { trackId: number; heard: string | null } | null> = Object.fromEntries(
+    storeTrackIds.map((id) => [String(id), null]),
+  )
   if (storeTrackIds.length === 0) return result
   const ids = storeTrackIds.map(String)
-  const rows = await pg.queryRowsAsync(
+  const rows = await pg.queryRowsAsync<{ store_track_id: string; track_id: string | number; heard: Date | null }>(
     // language=PostgreSQL
     sql`-- queryHeardStatusForStoreIds
 SELECT store__track.store__track_store_id AS store_track_id
@@ -1293,7 +1341,7 @@ WHERE store.store_url = ${storeUrl}
   return result
 }
 
-module.exports.addTrackToUser = async (tx, userId, trackId, sourceId) => {
+export const addTrackToUser = async (tx: Tx, userId: number, trackId: number, sourceId: number | null | undefined) => {
   await tx.queryAsync(
     // language=PostgreSQL
     sql`--addTrackToUser
@@ -1306,7 +1354,7 @@ ON CONFLICT ON CONSTRAINT user__track_track_id_meta_account_user_id_key DO NOTHI
   )
 }
 
-module.exports.addTracksToUser = async (tx, userId, trackIds, sourceId) => {
+export const addTracksToUser = async (tx: Tx, userId: number, trackIds: number[], sourceId: number | null | undefined) => {
   await tx.queryAsync(
     // language=PostgreSQL
     sql`--addTracksToUser
@@ -1321,7 +1369,7 @@ ON CONFLICT ON CONSTRAINT user__track_track_id_meta_account_user_id_key DO NOTHI
   )
 }
 
-module.exports.deletePlaylistFollowFromUser = async (userId, playlistId) => {
+export const deletePlaylistFollowFromUser = async (userId: number, playlistId: number | string) => {
   pg.queryAsync(
     // language=PostgreSQL
     sql`-- deletePlaylistFollowFromUser
@@ -1333,8 +1381,8 @@ AND playlist_id = ${playlistId}`,
   )
 }
 
-module.exports.queryUserScoreWeights = async (userId) => {
-  return pg.queryRowsAsync(
+export const queryUserScoreWeights = async (userId: number) => {
+  return pg.queryRowsAsync<ScoreWeight>(
     // language=PostgreSQL
     sql`--queryUserScoreWeights
 SELECT user_track_score_weight_code       AS property,
@@ -1346,7 +1394,7 @@ ORDER BY user_track_score_weight_code
   )
 }
 
-module.exports.updateUserScoreWeights = async (userId, weights) => {
+export const updateUserScoreWeights = async (userId: number, weights: Array<{ property: string; weight: number }>) => {
   return pg.queryAsync(
     // language=PostgreSQL
     sql`--updateUserScoreWeights
@@ -1358,8 +1406,8 @@ WHERE user_track_score_weight_code = w.property
   )
 }
 
-module.exports.queryNotificationOwner = async (notificationId) => {
-  return pg.queryRowsAsync(
+export const queryNotificationOwner = async (notificationId: number) => {
+  return pg.queryRowsAsync<{ ownerUserId: number }>(
     // language=PostgreSQL
     sql`--queryNotificationOwner
 SELECT
@@ -1371,13 +1419,13 @@ WHERE
   )
 }
 
-const followTypeToTable = {
+const followTypeToTable: Record<FollowType, string> = {
   artists: 'store__artist_watch__user',
   labels: 'store__label_watch__user',
   playlists: 'user__playlist_watch',
 }
-module.exports.queryFollowOwner = async (type, followId) => {
-  return pg.queryRowsAsync(
+export const queryFollowOwner = async (type: FollowType, followId: number | string) => {
+  return pg.queryRowsAsync<{ ownerUserId: number }>(
     sql`--queryFollowOwner
 SELECT
   meta_account_user_id AS "ownerUserId"
@@ -1389,8 +1437,8 @@ FROM `
   )
 }
 
-module.exports.queryNotifications = async (userId, stores) =>
-  pg.queryRowsAsync(
+export const queryNotifications = async (userId: number, stores: string[] | null | undefined) =>
+  pg.queryRowsAsync<SearchNotification>(
     // language=PostgreSQL
     sql`--queryNotifications
 WITH notification_data AS (
@@ -1431,9 +1479,9 @@ LEFT JOIN label ON notification_data.label_id = label.label_id
 `,
   )
 
-module.exports.updateNotifications = async (tx, userId, operations) => {
+export const updateNotifications = async (tx: Tx, userId: number, operations: Array<{ op: 'add' | 'remove'; text: string; storeName: string }>) => {
   for (const { op, text, storeName } of operations) {
-    const [{ notificationId }] = await tx.queryRowsAsync(
+    const [{ notificationId }] = await tx.queryRowsAsync<{ notificationId: number }>(
       // language=PostgreSQL
       sql`--insertNotification user_search_notification
       INSERT INTO user_search_notification (meta_account_user_id, user_search_notification_string)
@@ -1467,7 +1515,7 @@ WHERE user_search_notification_id = ${notificationId}
         `,
       )
     }
-    const [{ subscriptionsExist }] = await tx.queryRowsAsync(
+    const [{ subscriptionsExist }] = await tx.queryRowsAsync<{ subscriptionsExist: boolean }>(
       // language=PostgreSQL
       sql`--deleteNotification search for store notifications
 SELECT EXISTS (SELECT 1
@@ -1490,7 +1538,7 @@ SELECT EXISTS (SELECT 1
   }
 }
 
-module.exports.getTracksWithIds = async (trackIds) =>
+export const getTracksWithIds = async (trackIds: number[]) =>
   pg.queryRowsAsync(
     // language=PostgreSQL
     sql`--getTracksWithIds
@@ -1498,7 +1546,7 @@ SELECT * FROM track_details(${trackIds})
 `,
   )
 
-module.exports.setFollowStarred = async (type, followId, starred) => {
+export const setFollowStarred = async (type: FollowType, followId: number | string, starred: boolean) => {
   return pg.queryRowsAsync(
     sql`--setFollowStarred
 UPDATE `
@@ -1512,8 +1560,8 @@ UPDATE `
   )
 }
 
-module.exports.queryUserSettings = async (userId) => {
-  const [settings] = await pg.queryRowsAsync(
+export const queryUserSettings = async (userId: number) => {
+  const [settings] = await pg.queryRowsAsync<UserSettings>(
     // language=PostgreSQL
     sql`SELECT COALESCE(s.email, d.email) AS email, COALESCE(s.emailVerified, d.emailVerified) AS "emailVerified"
 FROM (SELECT meta_account_email_address AS email, meta_account_email_verified AS emailVerified, 1 AS query_id
@@ -1526,8 +1574,8 @@ FROM (SELECT meta_account_email_address AS email, meta_account_email_verified AS
   return settings
 }
 
-module.exports.queryAuthorizations = async (userId) => {
-  const [{ authorizations }] = await pg.queryRowsAsync(
+export const queryAuthorizations = async (userId: number) => {
+  const [{ authorizations }] = await pg.queryRowsAsync<{ authorizations: StoreAuthorization[] }>(
     // language=PostgreSQL
     sql`WITH authorizations AS
                (SELECT JSON_AGG(
@@ -1547,7 +1595,7 @@ module.exports.queryAuthorizations = async (userId) => {
   return authorizations
 }
 
-module.exports.deleteAuthorization = async (userId, storeName) => {
+export const deleteAuthorization = async (userId: number, storeName: string) => {
   await pg.queryAsync(
     // language=PostgreSQL
     sql`DELETE
@@ -1560,7 +1608,7 @@ WHERE
   )
 }
 
-module.exports.upsertEmail = async (userId, email) =>
+export const upsertEmail = async (userId: number, email: string) =>
   pg.queryRowsAsync(
     // language=PostgreSQL
     sql`-- updateEmail
@@ -1573,8 +1621,8 @@ ON CONFLICT ON CONSTRAINT meta_account_email_meta_account_user_id_key
     `,
   )
 
-module.exports.getEmailVerificationCode = async (userId) => {
-  const [{ verificationCode }] = await pg.queryRowsAsync(
+export const getEmailVerificationCode = async (userId: number) => {
+  const [{ verificationCode }] = await pg.queryRowsAsync<{ verificationCode: string }>(
     // language=PostgreSQL
     sql`-- getEmailVerificationCode
     SELECT meta_account_email_verification_code AS "verificationCode"
@@ -1586,8 +1634,8 @@ module.exports.getEmailVerificationCode = async (userId) => {
   return verificationCode
 }
 
-module.exports.insertNotificationAudioSample = async (userId, bucketName, objectKey, url, fileSize, fileType, filename) => {
-  const [sample] = await pg.queryRowsAsync(
+export const insertNotificationAudioSample = async (userId: number, bucketName: string, objectKey: string, url: string, fileSize: number, fileType: string, filename: string) => {
+  const [sample] = await pg.queryRowsAsync<{ id: number }>(
     // language=PostgreSQL
     sql`-- insertNotificationAudioSample
     INSERT INTO user_notification_audio_sample (
@@ -1614,8 +1662,8 @@ module.exports.insertNotificationAudioSample = async (userId, bucketName, object
   return sample
 }
 
-module.exports.queryNotificationAudioSamples = async (userId) => {
-  return await pg.queryRowsAsync(
+export const queryNotificationAudioSamples = async (userId: number) => {
+  return await pg.queryRowsAsync<NotificationAudioSample>(
     // language=PostgreSQL
     sql`-- getNotificationAudioSamples
     SELECT
@@ -1643,7 +1691,7 @@ module.exports.queryNotificationAudioSamples = async (userId) => {
 }
 
 // Records the waveform image rendered from a sample and the sample's duration.
-module.exports.updateNotificationAudioSampleWaveform = async (sampleId, { waveformObjectKey, waveformUrl, durationMs }) => {
+export const updateNotificationAudioSampleWaveform = async (sampleId: number, { waveformObjectKey, waveformUrl, durationMs }: { waveformObjectKey: string; waveformUrl: string; durationMs: number }) => {
   await pg.queryAsync(
     // language=PostgreSQL
     sql`-- updateNotificationAudioSampleWaveform
@@ -1658,8 +1706,8 @@ module.exports.updateNotificationAudioSampleWaveform = async (sampleId, { wavefo
 
 // Samples (of all users) uploaded before waveforms were rendered at upload, for the backfill script.
 // Keyset paged on the id, so samples that cannot be decoded do not hold up the ones after them.
-module.exports.queryNotificationAudioSamplesWithoutWaveform = async (afterId, limit) =>
-  pg.queryRowsAsync(
+export const queryNotificationAudioSamplesWithoutWaveform = async (afterId: number, limit: number) =>
+  pg.queryRowsAsync<NotificationAudioSampleWithoutWaveform>(
     // language=PostgreSQL
     sql`-- queryNotificationAudioSamplesWithoutWaveform
     SELECT
@@ -1677,7 +1725,7 @@ module.exports.queryNotificationAudioSamplesWithoutWaveform = async (afterId, li
     `,
   )
 
-module.exports.deleteNotificationAudioSample = async (userId, sampleId) => {
+export const deleteNotificationAudioSample = async (userId: number, sampleId: number) => {
   await pg.queryAsync(
     // language=PostgreSQL
     sql`-- deleteNotificationAudioSample
