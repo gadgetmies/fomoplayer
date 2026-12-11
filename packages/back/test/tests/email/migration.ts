@@ -1,6 +1,4 @@
 import assert = require('assert')
-import fs = require('fs')
-import path = require('path')
 import { test } from 'cascade-test'
 import BPromise = require('bluebird')
 import shared = require('fomoplayer_shared')
@@ -8,10 +6,9 @@ const pg = shared.db.pg
 import sql from 'sql-template-strings'
 
 import { initDb } from '../../lib/db'
+import { migrationSql } from '../../lib/migrations'
 import { suppress, unsuppress } from '../../../services/email-unsubscribe'
 
-const SQL_DIR = path.resolve(__dirname, '../../../migrations/sqls')
-const readSql = (name: string) => fs.readFileSync(path.join(SQL_DIR, name), 'utf8')
 
 const columnNames = async (table: string) => {
   const rows = await pg.queryRowsAsync<{ name: string }>(
@@ -68,10 +65,10 @@ test({
       const ROLLBACK = new Error('__rollback__')
       try {
         await BPromise.using(pg.getTransaction(), async (tx) => {
-          await tx.queryAsync(readSql('20260922120100-add-email-queue-category-columns-down.sql'))
-          await tx.queryAsync(readSql('20260922120000-add-email-unsubscribe-down.sql'))
-          await tx.queryAsync(readSql('20260922120000-add-email-unsubscribe-up.sql'))
-          await tx.queryAsync(readSql('20260922120100-add-email-queue-category-columns-up.sql'))
+          await tx.queryAsync(migrationSql('20260922120100_add-email-queue-category-columns', 'down'))
+          await tx.queryAsync(migrationSql('20260922120000_add-email-unsubscribe', 'down'))
+          await tx.queryAsync(migrationSql('20260922120000_add-email-unsubscribe', 'up'))
+          await tx.queryAsync(migrationSql('20260922120100_add-email-queue-category-columns', 'up'))
           throw ROLLBACK
         })
       } catch (e) {

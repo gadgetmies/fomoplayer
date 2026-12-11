@@ -1,18 +1,14 @@
 import assert = require('assert')
-import fs = require('fs')
-import path = require('path')
 import { test, type TestContext } from 'cascade-test'
 import sql from 'sql-template-strings'
 
 import { pg } from '../../lib/db'
+import { migrationSql } from '../../lib/migrations'
 import { resolveTestUserId } from '../../lib/test-user'
 import { addBandcampTracks, teardownTracks } from '../../lib/tracks'
 
 // The migration has already run on the empty test database; run its statements again over seeded rows.
-const migrationSql = fs.readFileSync(
-  path.resolve(__dirname, '../../../migrations/sqls/20261114180000-storage-urls-to-api-paths-up.sql'),
-  'utf8',
-)
+const storageUrlsMigrationSql = migrationSql('20261114180000_storage-urls-to-api-paths', 'up')
 
 const MINIO = 'https://bucket-production.example.test'
 const BEATPORT_WAVEFORM = 'https://geo-media.beatport.com/image_size/1500x250/storage-urls-migration.png'
@@ -90,7 +86,7 @@ test({
     )
     const otherSampleId = await insertSample(userId, 'notification-samples/1/other.mp3', 'https://elsewhere.test/x.mp3')
 
-    await pg.queryAsync(migrationSql)
+    await pg.queryAsync(storageUrlsMigrationSql)
 
     return { ...seed, previewId, sampleIds: [minioSampleId, otherSampleId] }
   },
