@@ -34,7 +34,7 @@ The authoritative source of truth is the code:
   `AUTH_API_URL` with no `OIDC_HANDOFF_SECRET`). Fail-fast: the backend
   refuses to start instead of warning at runtime.
 - `packages/back/routes/shared/auth-handoff-jti.js` +
-  `migrations/sqls/20260331110000-add-auth-handoff-jti-up.sql` — Replay
+  `db/migrations/20260331110000_add-auth-handoff-jti.sql` — Replay
   protection (one-time-use `jti` table).
 - `packages/back/routes/shared/safe-redirect.js` — `isSafeHandoffTarget`
   validates that a handoff target's origin matches at least one of the
@@ -52,7 +52,7 @@ The authoritative source of truth is the code:
   JWKS or static public key). Used by the browser extension flow to issue
   short-lived bearer JWTs.
 - `packages/back/db/extension-refresh-token.js` +
-  `migrations/sqls/20260501100000-add-extension-refresh-token-up.sql` —
+  `db/migrations/20260501100000_add-extension-refresh-token.sql` —
   Hashed-and-rotated refresh-token store for the browser extension flow.
 - `packages/back/config.js` — Reads `AUTH_API_URL` (handoff URL is derived as `${AUTH_API_URL}/auth/login/google`), `OIDC_HANDOFF_SECRET`,
   `PREVIEW_ENV`, `GITHUB_ACTIONS_OIDC_REPO`, `EXTENSION_OAUTH_ALLOWED_IDS`,

@@ -88,6 +88,11 @@ The code uses `NATURAL JOIN` heavily, so every new table follows two rules:
 
 Use the `user_notification_audio_sample*` and `store__track*` tables as models.
 
+Schema changes are dbmate migrations: one SQL file in `packages/back/db/migrations/` with a `-- migrate:up` and a
+`-- migrate:down` section, created with `yarn workspace fomoplayer_back migration:new <name>`. The down section
+must undo the up section exactly. For the details, read
+[`packages/back/README.md`](packages/back/README.md#database-migrations).
+
 ## Bandcamp previews are full tracks
 
 On Bandcamp, a "preview" (in transforms, payloads and `tracks.previews`) streams
