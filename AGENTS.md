@@ -36,7 +36,7 @@ the test run.
 
 Write new code in TypeScript (`.ts`, `.tsx`), and run `yarn typecheck` before
 committing. JavaScript stays only in the files CI lists in
-`.github/scripts/no-new-javascript.test.js` (database migrations, the Safari
+`.github/scripts/no-new-javascript.test.js` (the Safari
 wrapper's page script and the CLI's two launcher scripts). Do not use `export default`
 in `back`, `cli` or `shared`. When types show a bug, leave the behaviour as it is
 and add a `// TODO(types):` comment. For the conversion rules and the pitfalls of
