@@ -97,7 +97,6 @@ compiled to an output directory: `tsc` only checks (`noEmit`).
 The list `.github/scripts/no-new-javascript.test.js` checks is the full one, each
 with its reason. In short:
 
-- `packages/back/migrations/**`: `db-migrate` loads them as `.js`.
 - Build scripts: `.github/scripts/**`, `cli/bin/*.js`.
 
 The `packages/shared` files (`config.ts`, `config.*.ts`, `resolveServiceURL.ts`, `theme.ts`) used to be JavaScript
@@ -117,7 +116,7 @@ The front-end's own scripts (`scripts/upload-sourcemaps.ts`) run with `node --im
 ## Lint
 
 `yarn lint` runs ESLint from the root with `eslint.config.ts` (ESLint loads the
-TypeScript config through `jiti`) and `eslint-rules/*.ts`. The config applies the
-migration `console.log` rule to the JavaScript migrations and a
+TypeScript config through `jiti`). The config applies an
 `eslint-config-react-app`-style rule set (typescript-eslint, react-hooks) to
-`packages/front/src/**/*.{ts,tsx}`.
+`packages/front/src/**/*.{ts,tsx}`. Database migrations are plain SQL files
+(`packages/back/db/migrations/`), so there is no JavaScript in them to lint.

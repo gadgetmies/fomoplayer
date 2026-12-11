@@ -170,8 +170,8 @@ def fetch_pairs(fomoplayer_bin):
         if "sample_match_eval_pair" in str(e) and "does not exist" in str(e):
             raise SystemExit(
                 f"sample_match_eval_pair does not exist. Apply the migration:\n"
-                f"  packages/back/migrations/sqls/"
-                f"20260528150000-add-sample-match-eval-pair-up.sql\n"
+                f"  packages/back/db/migrations/"
+                f"20260528150000_add-sample-match-eval-pair.sql\n"
                 f"underlying error: {e}"
             )
         raise

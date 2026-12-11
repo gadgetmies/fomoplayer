@@ -27,9 +27,9 @@ following shape:
 - PRIMARY KEY (`user_notification_audio_sample_id`,
   `store__track_preview_id`).
 
-The migration MUST ship as a forward (`-up.sql`) and backward
-(`-down.sql`) pair under `packages/back/migrations/sqls/`. The
-`-down.sql` MUST drop the table.
+The migration MUST ship as a migration file under
+`packages/back/db/migrations/` whose `-- migrate:down` section drops
+the table.
 
 No application code (no HTTP route, no scheduled job, no admin UI)
 SHALL read from or write to this table. Reads are exclusively done by
@@ -37,7 +37,7 @@ the Python eval via `fomoplayer query`.
 
 #### Scenario: Migration up creates the table with the documented columns and constraints
 
-- **WHEN** the `-up.sql` migration is applied to a clean database
+- **WHEN** the migration is applied to a clean database
 - **THEN** the `sample_match_eval_pair` table exists with the four
   columns above, the composite primary key, and both FKs with
   `ON DELETE CASCADE`
@@ -51,7 +51,7 @@ the Python eval via `fomoplayer query`.
 
 #### Scenario: Migration down drops the table
 
-- **WHEN** the `-down.sql` migration is applied
+- **WHEN** the migration is rolled back
 - **THEN** the `sample_match_eval_pair` table no longer exists in the
   schema
 

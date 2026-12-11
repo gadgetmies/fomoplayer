@@ -1,10 +1,8 @@
-import dbConfig = require('../../database.json')
 import createPgrm from 'pg-using-bluebird'
 import type { Pgrm } from 'pg-using-bluebird'
 import type BPromise = require('bluebird')
 import type { QueryConfig, QueryResult, QueryResultRow } from 'pg'
-
-console.log('Initializing db-migrate with config: ', JSON.stringify(dbConfig))
+import { migrate } from '../../scripts/migrate'
 
 const adminUserSubs = (process.env.ADMIN_USER_SUBS ?? '')
   .split(',')
@@ -35,23 +33,15 @@ const seedTestUserAdminOidcIdentity = async (pg: TestPgrm) => {
   )
 }
 
-const resolveDbMigrateEnv = () => {
-  const env = process.env.NODE_ENV
-  if (!env) {
+const testDatabaseUrl = () => {
+  if (!process.env.NODE_ENV || !process.env.DATABASE_URL) {
     throw new Error(
-      'NODE_ENV must be set when running the test driver. ' +
+      'NODE_ENV and DATABASE_URL must be set when running the test driver. ' +
         'Invoke via the package.json scripts (e.g. `yarn test`, `yarn ci:test`) ' +
         'so NODE_ENV and .env.<env> are loaded; do not run cascade-test directly.',
     )
   }
-  const isEnvEntry = (key: string) => key !== 'defaultEnv' && typeof (dbConfig as Record<string, unknown>)[key] === 'object'
-  if (!isEnvEntry(env) || !Object.prototype.hasOwnProperty.call(dbConfig, env)) {
-    const available = Object.keys(dbConfig).filter(isEnvEntry).join(', ')
-    throw new Error(
-      `NODE_ENV=${env} but database.json has no '${env}' entry. Available envs: ${available}.`,
-    )
-  }
-  return env
+  return process.env.DATABASE_URL
 }
 
 // Test queries read columns straight off the rows, so the row type defaults to `any` (the library defaults it to
@@ -70,27 +60,14 @@ export const pg: TestPgrm = createPgrm({
   statementTimeout: process.env.STATEMENT_TIMEOUT,
 })
 
-// The part of db-migrate (which ships no types) used here.
-interface DbMigrateInstance {
-  silence(value: boolean): void
-  reset(): Promise<void>
-  up(): Promise<void>
-}
-interface DbMigrateModule {
-  getInstance(isModule: boolean, options: { config: unknown; cwd: string; env: string }): DbMigrateInstance
-}
-
+// Starts from an empty schema and applies every migration, so each run also proves that the migrations apply in
+// order to an empty database. A migration that fails is named in the output.
 export const initDb = async () => {
-  const dbMigrate = (require('db-migrate') as DbMigrateModule).getInstance(true, {
-    config: dbConfig,
-    cwd: `${__dirname}/../../`,
-    env: resolveDbMigrateEnv(),
-  })
-  dbMigrate.silence(true)
+  const databaseUrl = testDatabaseUrl()
   console.log('Resetting database')
-  await dbMigrate.reset()
+  await pg.queryAsync('DROP SCHEMA public CASCADE; CREATE SCHEMA public')
   console.log('Initializing database')
-  await dbMigrate.up()
+  await migrate(databaseUrl, { quiet: true })
   await seedTestUserAdminOidcIdentity(pg)
   console.log('Database initialization done')
 }
