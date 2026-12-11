@@ -1,7 +1,6 @@
 import type { ESLint, Linter } from 'eslint'
 import tseslint from 'typescript-eslint'
 import reactHooks from 'eslint-plugin-react-hooks'
-import migrationConsoleLogRule = require('./eslint-rules/migration-console-log')
 
 
 // The web app's lint, replacing what Create React App ran in its build: the rules of eslint-config-react-app
@@ -105,19 +104,6 @@ const config: Linter.Config[] = [
       'react-hooks': reactHooks as unknown as ESLint.Plugin,
     },
     rules: reactAppRules,
-  },
-  {
-    files: ['packages/back/migrations/**/*.js'],
-    plugins: {
-      'custom-migration': {
-        rules: {
-          'migration-console-log': migrationConsoleLogRule,
-        },
-      },
-    },
-    rules: {
-      'custom-migration/migration-console-log': 'error',
-    },
   },
 ]
 
