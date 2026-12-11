@@ -59,7 +59,7 @@ export const spotifyAlbumTracksTransform = L.collect([
         published: releaseDateLens(release_date),
         release: R.always({ id, title: name, url: href, isrc }),
         isrc: ['external_ids', 'isrc'],
-        track_number: L.ifElse(R.propEq('disc_number', 1), 'track_number', R.always(i + 1)),
+        track_number: L.ifElse(R.propEq(1, 'disc_number'), 'track_number', R.always(i + 1)),
         // TODO: release, released, published from album
         // TODO: get from properties
         // key: ['key', L.reread(bpKey => spotifyKeysToCamelot[bpKey])],

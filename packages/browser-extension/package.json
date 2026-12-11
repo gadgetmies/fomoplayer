@@ -29,7 +29,7 @@
     "fomoplayer_shared": "1.0.0",
     "new-github-issue-url": "^1.0.0",
     "partial.lenses": "^14.17.0",
-    "ramda": "^0.27.1",
+    "ramda": "^0.32.0",
     "react": "^17.0.2",
     "react-dom": "^17.0.2",
     "typeface-lato": "^1.1.13",
