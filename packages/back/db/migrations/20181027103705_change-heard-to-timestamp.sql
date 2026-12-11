@@ -1,5 +1,4 @@
 -- migrate:up
-begin;
 alter table user__track
   add column temp timestamptz;
 update user__track
@@ -9,10 +8,8 @@ alter table user__track
   drop column user__track_heard;
 alter table user__track
   RENAME COLUMN temp to user__track_heard;
-commit;
 
 -- migrate:down
-begin;
 alter table user__track
   add column temp boolean;
 update user__track
@@ -22,4 +19,3 @@ alter table user__track
   drop column user__track_heard;
 alter table user__track
   RENAME COLUMN temp to user__track_heard;
-commit;

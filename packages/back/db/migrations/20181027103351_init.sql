@@ -108,10 +108,8 @@ CREATE TABLE user__artist__label_ignore (
 
 INSERT INTO store (store_name) VALUES ('Beatport');
 
-commit;
 
 -- migrate:down
-begin;
 DROP TABLE meta_account CASCADE;
 DROP TABLE meta_session CASCADE;
 DROP TABLE store CASCADE;
@@ -129,4 +127,3 @@ DROP TABLE user__artist__label_ignore CASCADE;
 DROP TYPE TRACK__ARTIST_ROLE;
 DROP TYPE PREVIEW_FORMAT;
 DROP EXTENSION "pgcrypto";
-commit;
