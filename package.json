@@ -62,7 +62,7 @@
   "resolutions": {
     "shell-quote": "^1.11.0",
     "serialize-javascript": "^7.1.5",
-    "**/editorconfig/minimatch": "^9.0.9",
+    "**/editorconfig/minimatch": "^11.0.12",
     "**/pm2/js-yaml": "^4.3.2",
     "uuid": "^14.0.2",
     "**/minio/stream-json": "^3.7.0",
@@ -70,6 +70,7 @@
     "**/test-exclude/glob": "^14.0.6",
     "**/test-exclude/minimatch": "^11.0.12",
     "**/cascade-test/minimatch": "^11.0.12",
-    "**/multimatch/minimatch": "^11.0.12"
+    "**/multimatch/minimatch": "^11.0.12",
+    "**/js-beautify/glob": "^14.0.6"
   }
 }
