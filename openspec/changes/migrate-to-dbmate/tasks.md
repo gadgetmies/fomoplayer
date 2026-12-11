@@ -23,7 +23,8 @@
   - The `migrate` script reads `.env.development`, as `db-migrate -e development` did.
 - [x] 3.4 Compare `pg_dump --schema-only --no-owner` of a database migrated by dbmate with the reference from 1.1; verify the only difference is the history table (`back_schema_migrations` in place of `migrations`).
   - The only difference is `back_schema_migrations` in place of `migrations` and its sequence.
-- [ ] 3.5 Add `RUN yarn workspace fomoplayer_back dbmate --version` to the Dockerfile after its `minio` check; verify the image build step passes locally with the production install from 3.1.
+- [x] 3.5 Add `RUN yarn workspace fomoplayer_back dbmate --version` to the Dockerfile after its `minio` check; verify the image build step passes locally with the production install from 3.1.
+  - Verified on the PR preview's Railway build: the step printed `dbmate version 2.39.0`.
 
 ## 4. Adopt the db-migrate history
 
@@ -37,7 +38,8 @@
 - [ ] 5.1 Change `initDb` in `packages/back/test/lib/db.ts` to drop and recreate the `public` schema and then run `migrate.ts`; verify the full back-end suite passes (814 tests) and the browser tests pass (26).
 - [x] 5.2 Add `test/tests/migrations/rollback.ts`: migrate a scratch database, roll back every migration with `dbmate rollback`, migrate again and compare the schema dumps, and check that versions are unique; verify it passes, and fails when a down section is emptied on purpose.
   - The check applies the migrations one at a time and rolls each back on its own, so it names the migration whose down section is wrong (emptying `add-cart-review`'s down section fails it, naming that file). The schema is compared with a catalog query instead of `pg_dump`: CI runs PostgreSQL 17 with the Debian `pg_dump` 15, which refuses a newer server. 16 migrations from 2020–2024 never rolled back exactly; they are listed as known exceptions in the test. `fingerprint-meta-version`'s down section now restores the column default it had.
-- [ ] 5.3 Update the CI workflows that create the test database if they call db-migrate (`node.js.yml`, `pr-demo-local.yml`); verify a CI run passes.
+- [x] 5.3 Update the CI workflows that create the test database if they call db-migrate (`node.js.yml`, `pr-demo-local.yml`); verify a CI run passes.
+  - Neither workflow calls db-migrate; they only create the empty test database, which stays. CI on the PR passed (test, browser-test, both demos).
 
 ## 6. Lint, docs and the JavaScript check
 
@@ -49,6 +51,7 @@
 
 - [ ] 7.1 Restore a copy of production's database into a scratch database and run `migrate.ts` against it; verify adoption records all 204 migrations, nothing runs, and the schema dump is unchanged.
 - [ ] 7.2 Deploy to a pull-request preview and read the pre-deploy log; verify it shows adoption and no SQL, and that the preview demo passes.
+  - Partly verified: the preview deploy succeeded, its pre-deploy log names each migration with its duration and holds no SQL, and the preview demo passed. Railway gave the PR a new, empty database, so all 204 migrations were applied and adoption did not run there; adoption is still to be shown on a database db-migrate migrated (see 7.1).
 
 ## Workflow follow-up
 
