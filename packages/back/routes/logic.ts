@@ -99,7 +99,7 @@ export const getEmbeddingImage = async (id: number | string, stream: Writable) =
     const embedding = await queryEmbedding(id)
     if (!embedding) return false
     const embeddingVector = JSON.parse(embedding)
-    const canvas = make(embeddingVector.length, 10, {})
+    const canvas = make(embeddingVector.length, 10)
     const ctx = canvas.getContext('2d')
     const max = Math.max(...embeddingVector)
     const min = Math.min(...embeddingVector)
