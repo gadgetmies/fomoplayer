@@ -51,7 +51,7 @@
     "minio": "^8.0.7",
     "morgan": "^1.12.1",
     "mpg123-decoder": "1.0.3",
-    "multer": "^2.4.0",
+    "multer": "^2.5.0",
     "node-schedule": "^2.1.1",
     "node-sql-parser": "^5.4.0",
     "partial.lenses": "^14.17.0",
