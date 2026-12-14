@@ -10,8 +10,6 @@ const root = path.resolve(__dirname, '../..')
 
 // Paths (exact) or directory prefixes (ending in /) that stay JavaScript.
 const ALLOWED = [
-  // Database migrations are loaded by db-migrate, which does not run TypeScript.
-  'packages/back/migrations/',
   // The Safari app wrapper's page script, copied into the Xcode project as is.
   'packages/browser-extension/Fomo Player/',
   // npm bin entries: plain node shims that register tsx and load the TypeScript source.

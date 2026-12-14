@@ -31,9 +31,9 @@ table with the following shape:
 - Secondary index on `user_notification_audio_sample_id` to support
   per-sample COUNT and the search-filter join.
 
-The migration MUST ship as a forward (`-up.sql`) and backward
-(`-down.sql`) pair under `packages/back/migrations/sqls/` with a
-matching `.js` driver file. The `-down.sql` MUST drop the table.
+The migration MUST ship as a migration file under
+`packages/back/db/migrations/` whose `-- migrate:down` section drops
+the table.
 
 No application code (no admin UI, no analyser writer in this change)
 SHALL read from or write to this table. Writes are out of scope for
