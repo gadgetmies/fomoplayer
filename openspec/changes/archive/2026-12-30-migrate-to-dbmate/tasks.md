@@ -35,7 +35,8 @@
 
 ## 5. Tests and checks
 
-- [ ] 5.1 Change `initDb` in `packages/back/test/lib/db.ts` to drop and recreate the `public` schema and then run `migrate.ts`; verify the full back-end suite passes (814 tests) and the browser tests pass (26).
+- [x] 5.1 Change `initDb` in `packages/back/test/lib/db.ts` to drop and recreate the `public` schema and then run `migrate.ts`; verify the full back-end suite passes (814 tests) and the browser tests pass (26).
+  - The suite passed with 832 tests (the 814 plus the 18 new migration tests), and the browser tests passed (26).
 - [x] 5.2 Add `test/tests/migrations/rollback.ts`: migrate a scratch database, roll back every migration with `dbmate rollback`, migrate again and compare the schema dumps, and check that versions are unique; verify it passes, and fails when a down section is emptied on purpose.
   - The check applies the migrations one at a time and rolls each back on its own, so it names the migration whose down section is wrong (emptying `add-cart-review`'s down section fails it, naming that file). The schema is compared with a catalog query instead of `pg_dump`: CI runs PostgreSQL 17 with the Debian `pg_dump` 15, which refuses a newer server. 16 migrations from 2020–2024 never rolled back exactly; they are listed as known exceptions in the test. `fingerprint-meta-version`'s down section now restores the column default it had.
 - [x] 5.3 Update the CI workflows that create the test database if they call db-migrate (`node.js.yml`, `pr-demo-local.yml`); verify a CI run passes.
@@ -49,14 +50,15 @@
 
 ## 7. Deploy
 
-- [ ] 7.1 Restore a copy of production's database into a scratch database and run `migrate.ts` against it; verify adoption records all 204 migrations, nothing runs, and the schema dump is unchanged.
-- [ ] 7.2 Deploy to a pull-request preview and read the pre-deploy log; verify it shows adoption and no SQL, and that the preview demo passes.
+- [x] 7.1 Restore a copy of production's database into a scratch database and run `migrate.ts` against it; verify adoption records all 204 migrations, nothing runs, and the schema dump is unchanged.
+  - Done on production itself instead of a copy, by the deploy of #500 (2026-12-30): the pre-deploy log reads `migrate: skipped db-migrate history entries that name no migration: 20210619094315-init` and `migrate: recorded the 205 migrations from db-migrate's history in back_schema_migrations`, and no migration ran. Production's schema was not compared with a dump: what `20210619094315-init` did is still unknown.
+- [x] 7.2 Deploy to a pull-request preview and read the pre-deploy log; verify it shows adoption and no SQL, and that the preview demo passes.
   - Partly verified: the preview deploy succeeded, its pre-deploy log names each migration with its duration and holds no SQL, and the preview demo passed. Railway gave the PR a new, empty database, so all 204 migrations were applied and adoption did not run there; adoption is still to be shown on a database db-migrate migrated (see 7.1).
   - After the merge, `preview_base` adopted its history (205 migrations). Production refused adoption because its history lists three entries that name no migration: `20210227210535-add-job-runs-up.sql`, `20210227130031-add-beatport-watches-up.sql` and `20210619094315-init`. Production kept running the previous deploy.
 - [x] 7.3 Teach adoption production's stray entries: each `-up.sql` entry counts as its migration, and `20210619094315-init` is skipped and named in the log; any other unknown entry is still refused. Verify with adoption tests, then with production's next deploy log.
-  - Three adoption tests cover it: the stray entries next to the migrations' own entries, the `-up.sql` entries in place of them, and the log line naming the skipped entry. An unknown entry is still refused. The back-end suite passes (836). Production's deploy log is still to be read after the merge.
+  - Three adoption tests cover it: the stray entries next to the migrations' own entries, the `-up.sql` entries in place of them, and the log line naming the skipped entry. An unknown entry is still refused. The back-end suite passes (836). Production's deploy log after the merge shows both lines, and no migration ran (see 7.1).
 
 ## Workflow follow-up
 
 - After a release cycle on dbmate in production, add a migration that drops db-migrate's `migrations` table and its sequence.
-- Archive the change once it is merged and deployed.
+- Archived on 2026-12-30, after production's deploy.
