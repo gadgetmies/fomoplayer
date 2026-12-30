@@ -34,7 +34,7 @@ jobs:
 
     steps:
       - name: Checkout master
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
         with:
           ref: master
           fetch-depth: 0
@@ -42,7 +42,7 @@ jobs:
       # ── Read the triage issue ────────────────────────────────────────────
       - name: Load triage issue
         id: issue
-        uses: actions/github-script@v7
+        uses: actions/github-script@v9
         with:
           script: |
             const issueNumber = parseInt(core.getInput('issue_number') || context.payload.inputs.issue_number, 10)
@@ -70,7 +70,7 @@ jobs:
       # `per_file_byte_budget` bytes per file) into the agent prompt.
       - name: Assemble agent prompt
         id: prompt
-        uses: actions/github-script@v7
+        uses: actions/github-script@v9
         with:
           script: |
             const fs = require('fs')
@@ -159,7 +159,7 @@ jobs:
       # workflow.
       - name: Run coding agent
         id: agent
-        uses: anthropics/claude-code-action@v1.0.74
+        uses: anthropics/claude-code-action@v1.0.298
         continue-on-error: true
         with:
           prompt_file: ${{ steps.prompt.outputs.prompt_path }}
@@ -177,7 +177,7 @@ jobs:
       # counting toward `maxInFlight` until a human resolves it.
       - name: Comment on issue if no PR was opened
         if: steps.agent.outcome != 'success' || steps.agent.outputs.pr_number == ''
-        uses: actions/github-script@v7
+        uses: actions/github-script@v9
         with:
           script: |
             const issueNumber = parseInt(process.env.issue_number, 10)

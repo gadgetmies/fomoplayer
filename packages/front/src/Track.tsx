@@ -427,7 +427,6 @@ class Track extends Component<TrackProps, TrackState> {
     const swipeTransition = swiping ? 'none' : 'transform 200ms ease, width 200ms ease'
     return (
       <tr
-        ref={'row'}
         data-track-id={this.props.id}
         style={{
           display: 'flex',

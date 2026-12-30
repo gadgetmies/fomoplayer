@@ -1,5 +1,5 @@
-import React from 'react'
-import ReactDOM from 'react-dom'
+import React, { act } from 'react'
+import { createRoot } from 'react-dom/client'
 import { vi } from 'vitest'
 import App from './App'
 
@@ -10,7 +10,7 @@ vi.mock('./request-json-with-credentials', () => ({
   requestWithCredentials: vi.fn(() => new Promise(() => {})),
 }))
 
-it('renders without crashing', () => {
+it('renders without crashing', async () => {
   const div = document.createElement('div')
-  ReactDOM.render(<App />, div)
+  await act(async () => createRoot(div).render(<App />))
 })

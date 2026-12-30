@@ -1,6 +1,5 @@
-import React from 'react'
+import React, { act } from 'react'
 import { createRoot, Root } from 'react-dom/client'
-import { act } from 'react-dom/test-utils'
 import { library } from '@fortawesome/fontawesome-svg-core'
 import { fas } from '@fortawesome/free-solid-svg-icons'
 import GlobalSearchBar from './GlobalSearchBar'

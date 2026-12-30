@@ -178,6 +178,7 @@ const safePropEq = (prop: string, value: unknown) => R.pipe(R.defaultTo({}), R.p
 
 class Preview extends Component<PreviewProps, PreviewState> {
   _playPauseSource: string | undefined
+  playerRef = React.createRef<HTMLAudioElement>()
   // Seconds to seek to once the newly loaded source can play (where a sample match starts)
   _pendingSeek: number | null
   failedPreviewIds: Set<number | string>
@@ -256,7 +257,7 @@ class Preview extends Component<PreviewProps, PreviewState> {
   }
 
   getPlayer() {
-    return this.refs['player0'] as HTMLAudioElement
+    return this.playerRef.current as HTMLAudioElement
   }
 
   async updateTrack(track: PreviewTrack, preview: PreviewItem) {
@@ -1381,7 +1382,7 @@ class Preview extends Component<PreviewProps, PreviewState> {
     // The one audio element of the app's player, inside the panel's waveform block (hidden when docked)
     const audioElement = (
       <audio
-        ref="player0"
+        ref={this.playerRef}
         onEnded={async () => {
           try {
             navigator.mediaSession.playbackState = 'paused'

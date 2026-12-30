@@ -33,9 +33,9 @@ interface CartDropdownState {
 }
 
 export default class CartDropdown extends React.Component<CartDropdownProps, CartDropdownState> {
-  declare rootRef: React.RefObject<HTMLDivElement>
-  declare listRef: React.RefObject<HTMLUListElement>
-  declare toggleRef: React.RefObject<HTMLButtonElement>
+  declare rootRef: React.RefObject<HTMLDivElement | null>
+  declare listRef: React.RefObject<HTMLUListElement | null>
+  declare toggleRef: React.RefObject<HTMLButtonElement | null>
   declare listboxId: string
 
   constructor(props: CartDropdownProps) {

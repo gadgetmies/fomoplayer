@@ -9,7 +9,7 @@
 
 import * as React from 'karet'
 import * as U from 'karet.util'
-import { render } from 'react-dom'
+import { createRoot } from 'react-dom/client'
 import mybp from './mybp'
 import * as L from 'partial.lenses'
 import * as R from 'ramda'
@@ -84,4 +84,4 @@ const App = ({ state }: { state: any }) => {
   )
 }
 
-render(<App state={state} />, document.getElementById('root'))
+createRoot(document.getElementById('root') as HTMLElement).render(<App state={state} />)

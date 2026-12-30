@@ -1,7 +1,7 @@
 import sql from 'sql-template-strings'
 import shared = require('fomoplayer_shared')
 const pg = shared.db.pg
-import { scheduleJob, type Job } from 'node-schedule'
+import { Cron } from 'croner'
 import fetchBeatportWatches = require('./jobs/watches/fetch-beatport-watches')
 import fetchSpotifyWatches = require('./jobs/watches/fetch-spotify-watches')
 import createFetchBandcampWatches = require('./jobs/watches/fetch-bandcamp-watches')
@@ -48,7 +48,7 @@ WHERE job_run_ended IS NULL
 }
 
 interface ScheduledJob {
-  task: Job
+  task: Cron
   enabled: boolean
   schedule: string
 }
@@ -61,6 +61,19 @@ interface JobResult {
 type JobFn = (jobRun: { id: number; name: string }) => Promise<JobResult>
 
 let scheduled: Record<string, ScheduledJob> = {}
+
+// Starts a cron job. Returns null for a schedule that cannot be parsed or that never fires.
+const scheduleJob = (schedule: string, run: () => void | Promise<void>): Cron | null => {
+  let task: Cron
+  try {
+    task = new Cron(schedule, run)
+  } catch {
+    return null
+  }
+  if (task.nextRun() !== null) return task
+  task.stop()
+  return null
+}
 
 const runJob = async (jobName: string) => {
   logger.info(`Running job ${jobName}`)
@@ -157,7 +170,7 @@ SELECT job_name AS name, job_schedule AS schedule, job_enabled AS enabled FROM j
     for (const scheduledName of Object.keys(scheduled)) {
       if (!jobSchedules.find(({ name }) => name === scheduledName)) {
         logger.info(`Removing schedule of job '${scheduledName}'`)
-        scheduled[scheduledName].task.cancel()
+        scheduled[scheduledName].task.stop()
         delete scheduled[scheduledName]
       }
     }
@@ -168,9 +181,9 @@ SELECT job_name AS name, job_schedule AS schedule, job_enabled AS enabled FROM j
           continue
         } else {
           logger.info(`Updating schedule of job '${name}' to ${schedule}`)
-          // node-schedule jobs are cancelled, not stopped. Drop the entry too, or a
-          // disabled job would be "updated" (and cancelled again) on every reload.
-          scheduled[name].task.cancel()
+          // Drop the entry too, or a disabled job would be "updated" (and stopped
+          // again) on every reload.
+          scheduled[name].task.stop()
           delete scheduled[name]
         }
       } else {
@@ -190,8 +203,7 @@ SELECT job_name AS name, job_schedule AS schedule, job_enabled AS enabled FROM j
         return runJob(name)
       })
 
-      // node-schedule returns null for a schedule it cannot parse or that never
-      // fires again. Leave such a job unscheduled rather than storing a null task
+      // Leave a job with an unusable schedule out rather than storing a null task
       // that would break the next reload.
       if (!task) {
         logger.error(`Not scheduling job '${name}': schedule '${schedule}' is invalid or never fires`)
@@ -238,7 +250,7 @@ SELECT job_name AS name, job_schedule AS schedule, job_enabled AS enabled FROM j
 // Cancel every scheduled job so a process (such as a test run) can exit.
 const cancelAll = () => {
   for (const name of Object.keys(scheduled)) {
-    scheduled[name].task.cancel()
+    scheduled[name].task.stop()
     delete scheduled[name]
   }
 }
