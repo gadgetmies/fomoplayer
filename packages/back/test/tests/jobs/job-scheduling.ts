@@ -30,7 +30,7 @@ test({
     await setEnabled(false)
     await updateJobs()
     assert.strictEqual(getScheduled()[JOB], undefined)
-    assert.strictEqual(task.nextInvocation(), null, 'the node-schedule job no longer fires')
+    assert.ok(task.isStopped(), 'the job no longer fires')
   },
 
   'a reload with the job still disabled does not throw': async () => {
@@ -42,7 +42,7 @@ test({
     await setEnabled(true)
     await updateJobs()
     assert.ok(getScheduled()[JOB])
-    assert.notStrictEqual(getScheduled()[JOB].task.nextInvocation(), null)
+    assert.ok(getScheduled()[JOB].task.isRunning())
   },
 
   'changing the schedule replaces the running job': async () => {
@@ -52,16 +52,22 @@ test({
     const after = getScheduled()[JOB]
     assert.strictEqual(after.schedule, '0 1 1 1 *')
     assert.notStrictEqual(after.task, before)
-    assert.strictEqual(before.nextInvocation(), null, 'the replaced node-schedule job is cancelled')
-    assert.notStrictEqual(after.task.nextInvocation(), null)
+    assert.ok(before.isStopped(), 'the replaced job no longer fires')
+    assert.ok(after.task.isRunning())
   },
 
   'a schedule that can never fire is skipped instead of breaking the reload': async () => {
-    await setSchedule('0 0 31 2 *') // 31 February: node-schedule returns null for it
+    await setSchedule('0 0 31 2 *') // 31 February
     await updateJobs()
     assert.strictEqual(getScheduled()[JOB], undefined)
     await setSchedule('0 1 1 1 *')
     await updateJobs()
     assert.ok(getScheduled()[JOB], 'a later valid schedule is picked up again')
+  },
+
+  'a schedule that cannot be parsed is skipped instead of breaking the reload': async () => {
+    await setSchedule('not a schedule')
+    await updateJobs()
+    assert.strictEqual(getScheduled()[JOB], undefined)
   },
 })
