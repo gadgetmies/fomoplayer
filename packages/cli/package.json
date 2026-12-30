@@ -7,14 +7,14 @@
   },
   "main": "./bin/fomoplayer.js",
   "dependencies": {
-    "@sentry/node": "^11.4.0",
-    "conf": "^15.1.0",
+    "@sentry/node": "^11.27.0",
+    "conf": "^16.0.0",
     "open": "^11.0.4",
     "tsx": "^4",
     "yargs": "^18.2.0"
   },
   "devDependencies": {
-    "@modelcontextprotocol/sdk": "^1.0.0",
+    "@modelcontextprotocol/sdk": "^1.32.2",
     "@types/yargs": "^17.0.35",
     "cascade-test": "^0.4.1",
     "chai": "^6.3.0"

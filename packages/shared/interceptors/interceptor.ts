@@ -113,11 +113,11 @@ export function init({ proxies, mocks, name, regex }: InterceptorInit): Intercep
 
   logger.info(`Enabling development / test http request interceptors for ${name}`)
 
-  // In v0.41, nodeInterceptors is a plain array (no .default wrapper).
+  // The node preset is an ES module; its default export is the array of interceptors.
   // It already includes FetchInterceptor — do not add another one.
   const interceptor = new BatchInterceptor({
     name: `${name}Interceptor`,
-    interceptors: [...nodeInterceptors],
+    interceptors: [...nodeInterceptors.default],
   })
 
   interceptor.apply()
