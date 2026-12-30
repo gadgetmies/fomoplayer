@@ -62,7 +62,9 @@ its migrations are numbered, applied and listed without regard to another servic
 ### Requirement: An existing database adopts its earlier history
 When the back end first migrates a database whose history the previous migration tool recorded, it SHALL record each
 migration found there as already applied, without running it again. It SHALL refuse a database whose earlier history
-lacks migrations that come before the newest one it recorded, and name them.
+lacks migrations that come before the newest one it recorded, and name them. It SHALL also refuse, naming them, entries
+that match no migration, except those on a list of known stray entries in production's history. Each listed entry
+SHALL either count as the migration it stands for or be skipped, and each skipped entry SHALL be named in the log.
 
 #### Scenario: Production's first deploy after the switch
 - **WHEN** the back end migrates a database whose earlier history lists all 204 migrations
@@ -71,6 +73,16 @@ lacks migrations that come before the newest one it recorded, and name them.
 #### Scenario: A database with a gap in its earlier history
 - **WHEN** the earlier history lacks a migration older than the newest one it lists
 - **THEN** migrating stops before any change, and the error names the missing migrations
+
+#### Scenario: Production's stray history entries
+- **WHEN** the earlier history also lists `20210227210535-add-job-runs-up.sql`, `20210227130031-add-beatport-watches-up.sql`
+  and `20210619094315-init`, which name no migration
+- **THEN** the two `-up.sql` entries count as `add-job-runs` and `add-beatport-watches`, `20210619094315-init` is
+  skipped and named in the log, and adoption goes ahead
+
+#### Scenario: An unknown entry in the earlier history
+- **WHEN** the earlier history lists an entry that matches no migration and is not a known stray entry
+- **THEN** migrating stops before any change, and the error names the entry
 
 #### Scenario: A preview database behind production
 - **WHEN** the earlier history lists the first 200 migrations, in order

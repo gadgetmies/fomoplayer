@@ -52,6 +52,8 @@
 - [ ] 7.1 Restore a copy of production's database into a scratch database and run `migrate.ts` against it; verify adoption records all 204 migrations, nothing runs, and the schema dump is unchanged.
 - [ ] 7.2 Deploy to a pull-request preview and read the pre-deploy log; verify it shows adoption and no SQL, and that the preview demo passes.
   - Partly verified: the preview deploy succeeded, its pre-deploy log names each migration with its duration and holds no SQL, and the preview demo passed. Railway gave the PR a new, empty database, so all 204 migrations were applied and adoption did not run there; adoption is still to be shown on a database db-migrate migrated (see 7.1).
+  - After the merge, `preview_base` adopted its history (205 migrations). Production refused adoption because its history lists three entries that name no migration: `20210227210535-add-job-runs-up.sql`, `20210227130031-add-beatport-watches-up.sql` and `20210619094315-init`. Production kept running the previous deploy.
+- [ ] 7.3 Teach adoption production's stray entries: each `-up.sql` entry counts as its migration, and `20210619094315-init` is skipped and named in the log; any other unknown entry is still refused. Verify with adoption tests, then with production's next deploy log.
 
 ## Workflow follow-up
 
