@@ -61,10 +61,29 @@ const clientSsl = () =>
 
 export class AdoptionRefused extends Error {}
 
+// Entries in production's db-migrate history that name no migration file. Each stands for the migration named here,
+// or for none (null): it is then skipped and named in the log. Any other unknown entry still refuses adoption.
+export const STRAY_HISTORY_ENTRIES: Record<string, string | null> = {
+  // The SQL files of these two migrations were also recorded under their own names, in 2021.
+  '20210227210535-add-job-runs-up.sql': '20210227210535-add-job-runs',
+  '20210227130031-add-beatport-watches-up.sql': '20210227130031-add-beatport-watches',
+  // A migration that was run in production but never committed.
+  '20210619094315-init': null,
+}
+
+export interface AdoptionPlan {
+  versions: string[]
+  skipped: string[]
+}
+
 // Plans the copy of db-migrate's history: the versions to record, or why the history cannot be adopted.
-export const planAdoption = (recordedNames: string[], migrations: Migration[] = listMigrations()) => {
+export const planAdoption = (recordedNames: string[], migrations: Migration[] = listMigrations()): AdoptionPlan => {
   const byName = new Map(migrations.map((migration) => [migration.dbMigrateName, migration]))
-  const names = recordedNames.map((name) => name.replace(/^\//, ''))
+  const stripped = recordedNames.map((name) => name.replace(/^\//, ''))
+  const skipped = stripped.filter((name) => STRAY_HISTORY_ENTRIES[name] === null)
+  const names = stripped
+    .filter((name) => STRAY_HISTORY_ENTRIES[name] !== null)
+    .map((name) => STRAY_HISTORY_ENTRIES[name] ?? name)
   const unknown = names.filter((name) => !byName.has(name))
   if (unknown.length > 0) {
     throw new AdoptionRefused(
@@ -80,7 +99,7 @@ export const planAdoption = (recordedNames: string[], migrations: Migration[] = 
         `Apply these with the previous release first: ${missing.map((m) => m.dbMigrateName).join(', ')}`,
     )
   }
-  return migrations.slice(0, newest + 1).map((migration) => migration.version)
+  return { versions: migrations.slice(0, newest + 1).map((migration) => migration.version), skipped }
 }
 
 // Copies db-migrate's history into back_schema_migrations. Does nothing when back_schema_migrations exists or
@@ -104,11 +123,14 @@ export const adoptDbMigrateHistory = async (databaseUrl: string, log: (line: str
       return 0
     }
     const { rows } = await client.query<{ name: string }>(`SELECT name FROM public.${DB_MIGRATE_TABLE}`)
-    const versions = planAdoption(rows.map((row) => row.name))
+    const { versions, skipped } = planAdoption(rows.map((row) => row.name))
     // The layout dbmate creates for its history table.
     await client.query(`CREATE TABLE public.${MIGRATIONS_TABLE} (version varchar PRIMARY KEY)`)
     await client.query(`INSERT INTO public.${MIGRATIONS_TABLE} (version) SELECT unnest($1::varchar[])`, [versions])
     await client.query('COMMIT')
+    if (skipped.length > 0) {
+      log(`migrate: skipped db-migrate history entries that name no migration: ${skipped.join(', ')}`)
+    }
     log(`migrate: recorded the ${versions.length} migrations from db-migrate's history in ${MIGRATIONS_TABLE}`)
     return versions.length
   } catch (error) {
