@@ -39,7 +39,7 @@ jobs:
           fi
 
       - name: Replay unresolved Sentry issues through the triage webhook
-        uses: actions/github-script@v7
+        uses: actions/github-script@v9
         with:
           script: |
             const crypto = require('crypto')
