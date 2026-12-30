@@ -1,5 +1,3 @@
-import fs = require('fs')
-import path = require('path')
 import { randomUUID } from 'crypto'
 import BPromise = require('bluebird')
 import { expect } from 'chai'
@@ -7,6 +5,7 @@ import sql from 'sql-template-strings'
 import { test } from 'cascade-test'
 import type { Connection } from 'pg-using-bluebird'
 import { initDb, pg } from '../../lib/db'
+import { migrationSql } from '../../lib/migrations'
 import { startServer } from '../../lib/server'
 import { createTestApiKey } from '../../lib/api-key'
 import { createApiKey } from '../../../db/api-key'
@@ -15,8 +14,6 @@ import { addBandcampTracks, addNewBeatportTracksToDb, teardownTracks } from '../
 // Cart review: each cart track is to review (no decision), accepted or rejected, and each cart has a review switch.
 // Only the cart's owner sees or changes them. The fixture cart holds three Bandcamp tracks and two Beatport tracks.
 
-const readMigration = (name: string) =>
-  fs.readFileSync(path.resolve(__dirname, '../../../migrations/sqls', name), 'utf8')
 
 const bandcampTrack = (index: number) => ({
   id: String(920000200 + index),
@@ -179,8 +176,8 @@ test({
     const ROLLBACK = new Error('__rollback__')
     try {
       await BPromise.using(pg.getTransaction(), async (tx: Connection) => {
-        await tx.queryAsync(readMigration('20261125160000-add-cart-review-down.sql'))
-        await tx.queryAsync(readMigration('20261125160000-add-cart-review-up.sql'))
+        await tx.queryAsync(migrationSql('20261125160000_add-cart-review', 'down'))
+        await tx.queryAsync(migrationSql('20261125160000_add-cart-review', 'up'))
         const states = await tx.queryRowsAsync(
           sql`SELECT DISTINCT track__cart_review_state AS state FROM track__cart WHERE cart_id = ${cart.id}`,
         )

@@ -1,6 +1,6 @@
 import type { StoreCode, StoreName } from './store'
 
-/** Artist or remixer on a track: `authors`/`remixers` CTEs of the `track_details()` SQL function (back/migrations). */
+/** Artist or remixer on a track: `authors`/`remixers` CTEs of the `track_details()` SQL function (back/db/migrations). */
 export interface TrackArtist {
   id: number
   name: string

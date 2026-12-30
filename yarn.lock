@@ -193,6 +193,41 @@
     enabled "2.0.x"
     kuler "^2.0.0"
 
+"@dbmate/darwin-arm64@2.39.0":
+  version "2.39.0"
+  resolved "https://registry.yarnpkg.com/@dbmate/darwin-arm64/-/darwin-arm64-2.39.0.tgz#720c77c258f0a6608ced391e3c093fd5d64f933d"
+  integrity sha512-+XFR3jqGCzFHbbS3xGhFkXmQC+TdVomZXRj/HjFX//NFi5y3VzdUqQrA5IoULW6/BRDP84kcUDgsMw2BKUjjaQ==
+
+"@dbmate/darwin-x64@2.39.0":
+  version "2.39.0"
+  resolved "https://registry.yarnpkg.com/@dbmate/darwin-x64/-/darwin-x64-2.39.0.tgz#700ced4a1e5e9fab50ad5e033d29cf6c0a1e9bcf"
+  integrity sha512-WyS/fZ670qGqhNzR2MfWZ1+RRKTvuRYY/TbQBSkqvpZMh9ei5ItYDEsZs3XlSCWcx0KSWt/r6xfpVBlA9su3BA==
+
+"@dbmate/linux-arm64@2.39.0":
+  version "2.39.0"
+  resolved "https://registry.yarnpkg.com/@dbmate/linux-arm64/-/linux-arm64-2.39.0.tgz#f4c8741737c875fc053721bd84a608e926cc4a8a"
+  integrity sha512-Fk4mnvIsCAtcHYaUE2Zxcpcp2sDyEEV2eNhnln/PMNR5Xw2XIbVUpQHj6u88RMF3iMhjpj93RSHJIXRcquAzsQ==
+
+"@dbmate/linux-arm@2.39.0":
+  version "2.39.0"
+  resolved "https://registry.yarnpkg.com/@dbmate/linux-arm/-/linux-arm-2.39.0.tgz#49265c054896cec5ec1102bb671a11ae27336344"
+  integrity sha512-hCAzgU6F3BMUj82QAsfYimI9FVREpe7LIXVjzeQia9sJxeLBTLpO4ZHZ8IObywSwN+3YMwbktPpJtEnD+lpQMQ==
+
+"@dbmate/linux-ia32@2.39.0":
+  version "2.39.0"
+  resolved "https://registry.yarnpkg.com/@dbmate/linux-ia32/-/linux-ia32-2.39.0.tgz#2096ee415a82265f3e548c5e78c86a9284e91e7b"
+  integrity sha512-VrUGZijuwkffmpWt58w9EJzfeKIuYfGbkEflgKQWJsWp+JC3aJc+318ll67zen1aTZoUYPup7ZqaeZuf8buNHQ==
+
+"@dbmate/linux-x64@2.39.0":
+  version "2.39.0"
+  resolved "https://registry.yarnpkg.com/@dbmate/linux-x64/-/linux-x64-2.39.0.tgz#0a9c46a04e9b3e325d3b9ed3e3a85b29c564ad20"
+  integrity sha512-XcoMtU2UnWvKxxe6MQX49fzUsueKNU4pirUZt3ZdGALdm8mTnOJ8jzYRqWQO8zZ/Sks82BpY2NPGQBCItcMa2w==
+
+"@dbmate/win32-x64@2.39.0":
+  version "2.39.0"
+  resolved "https://registry.yarnpkg.com/@dbmate/win32-x64/-/win32-x64-2.39.0.tgz#03b7b5460df7174186a4f9125f6995f8f1718920"
+  integrity sha512-mKggJ09K7Kp2YrvsIi2fdJvAIw2LvQdtFJ71+7rnfNmxUHVrGEjmjhWusokkkl7Kq1Bw0ruquCLOzNRkGZZuPA==
+
 "@devicefarmer/adbkit-logcat@^3.0.0":
   version "3.0.0"
   resolved "https://registry.yarnpkg.com/@devicefarmer/adbkit-logcat/-/adbkit-logcat-3.0.0.tgz#e5d398b3b9e438dbdac597e0b107eefb7e4580a1"
@@ -2491,7 +2526,7 @@ block-stream2@^2.1.0:
   dependencies:
     readable-stream "^3.4.0"
 
-bluebird@^3.1.1, bluebird@^3.7.2:
+bluebird@^3.7.2:
   version "3.7.2"
   resolved "https://registry.yarnpkg.com/bluebird/-/bluebird-3.7.2.tgz#9f229c15be272454ffa973ace0dbee79a1b0c36f"
   integrity sha512-XpNj6GDQzdfW+r2Wnn7xiSAd7TM3jzkxGXBGTtWKuSXv1xUV+azxAm8jdWZN06QTQk+2N2XB9jRDkvbmQmcRtg==
@@ -3217,43 +3252,18 @@ dayjs@1.11.15:
   resolved "https://registry.yarnpkg.com/dayjs/-/dayjs-1.11.15.tgz#fd7fd2db6fc92f08ffe4adc306756d45db00ada3"
   integrity sha512-MC+DfnSWiM9APs7fpiurHGCoeIx0Gdl6QZBy+5lu8MbYKN5FZEXqOgrundfibdfhGZ15o9hzmZ2xJjZnbvgKXQ==
 
-db-migrate-base@^2.5.0:
-  version "2.5.1"
-  resolved "https://registry.yarnpkg.com/db-migrate-base/-/db-migrate-base-2.5.1.tgz#2cb1cdc516042007a5c3177d75012447870efc98"
-  integrity sha512-CsDOwzbGzNjMMVpnxEcY1jOgSpkZH7X1RCihmJXfQCUI+yHb+XyVZt2OSgvp/+K/UVsmrQ2ish84K9b60+QM7g==
-  dependencies:
-    bluebird "^3.1.1"
-
-db-migrate-pg@^1.7.1:
-  version "1.7.1"
-  resolved "https://registry.yarnpkg.com/db-migrate-pg/-/db-migrate-pg-1.7.1.tgz#e7b8de2570638fe10d7689aa6b3ef831a77659bc"
-  integrity sha512-s8oXQfQiOCTmJi/dilc4p+83lwMI4tq4G/YvtFEBSOGrRajbdccDeuEWb+SpC/Zx2I8Q6W2QDbg5fz7WMhhwfQ==
-  dependencies:
-    bluebird "^3.1.1"
-    db-migrate-base "^2.5.0"
-    pg "^8.11.2"
-    semver "^7.5.4"
-
-db-migrate-shared@^1.2.0:
-  version "1.2.1"
-  resolved "https://registry.yarnpkg.com/db-migrate-shared/-/db-migrate-shared-1.2.1.tgz#48d40318c5d38625de43968cc4ba1d3c368eeacf"
-  integrity sha512-1KvkTktUmenRCsyZf5+Ddr4wCmDaTx2e9vH2JpsTCoCUpgDQcRn5693anjvFvgljtwustaBf61fMMRn6TMG3NA==
-
-db-migrate@^1.9.0:
-  version "1.9.0"
-  resolved "https://registry.yarnpkg.com/db-migrate/-/db-migrate-1.9.0.tgz#8c3bff3f12c9b1b9b286e31d731fc2ef42da093a"
-  integrity sha512-LZj44KGi4Py9tkbGQtMIdTFo0Ovr05SwJKCEa3DG1iCSlNZQfb0juaAUTE805RYx3uPe4/JtjZzxNtiSj5ccAg==
-  dependencies:
-    bluebird "^3.7.2"
-    db-migrate-shared "^1.2.0"
-    deep-extend "^0.6.0"
-    dotenv "^16.3.1"
-    final-fs "^1.6.0"
-    inflection "^1.10.0"
-    parse-database-url "~0.3.0"
-    rc "^1.2.8"
-    resolve "^1.19.0"
-    yargs "^17.5.1"
+dbmate@^2.39.0:
+  version "2.39.0"
+  resolved "https://registry.yarnpkg.com/dbmate/-/dbmate-2.39.0.tgz#18367aa416e00e5edbcf3099988de9fec6477031"
+  integrity sha512-eijLWUF4TWxxaqccI99WiyGOZBgxhh7z6RsslIXFezwtlT+YnxzKKQ0RAxsQ73erVpenJ0mjM3GyjBmK+kCMIA==
+  optionalDependencies:
+    "@dbmate/darwin-arm64" "2.39.0"
+    "@dbmate/darwin-x64" "2.39.0"
+    "@dbmate/linux-arm" "2.39.0"
+    "@dbmate/linux-arm64" "2.39.0"
+    "@dbmate/linux-ia32" "2.39.0"
+    "@dbmate/linux-x64" "2.39.0"
+    "@dbmate/win32-x64" "2.39.0"
 
 debounce-fn@^6.0.0:
   version "6.0.0"
@@ -3492,7 +3502,7 @@ dotenv-expand@^12.0.0:
   dependencies:
     dotenv "^16.4.5"
 
-dotenv@^16.3.1, dotenv@^16.4.5:
+dotenv@^16.4.5:
   version "16.6.1"
   resolved "https://registry.yarnpkg.com/dotenv/-/dotenv-16.6.1.tgz#773f0e69527a8315c7285d5ee73c4459d20a8020"
   integrity sha512-uBq4egWHTcTt33a72vpSG0z3HnPuIl6NqYcTrKEg2azoEyl2hpW0zqlxysq2pK9HlDIHyHyakeYaYnSAwd8bow==
@@ -4103,14 +4113,6 @@ filter-obj@^1.1.0:
   resolved "https://registry.yarnpkg.com/filter-obj/-/filter-obj-1.1.0.tgz#9b311112bc6c6127a16e016c6c5d7f19e0805c5b"
   integrity sha512-8rXg1ZnX7xzy2NGDVkBVaAy+lSlPNwad13BtgSlLuxfIslyt5Vg64U7tFcCt4WS1R0hvtnQybT/IyCkGZ3DpXQ==
 
-final-fs@^1.6.0:
-  version "1.6.1"
-  resolved "https://registry.yarnpkg.com/final-fs/-/final-fs-1.6.1.tgz#d6dcd92ef6fe4fe8c07abd568c7135610ede3236"
-  integrity sha512-r5dgz23H8qh1LxKVJK84zet2PhWSWkIOgbLVUd5PlNFAULD/kCDBH9JEMwJt9dpdTnLsSD4rEqS56p2MH7Wbvw==
-  dependencies:
-    node-fs "~0.1.5"
-    when "~2.0.1"
-
 finalhandler@^2.1.0:
   version "2.1.1"
   resolved "https://registry.yarnpkg.com/finalhandler/-/finalhandler-2.1.1.tgz#a2c517a6559852bcdb06d1f8bd7f51b68fad8099"
@@ -4702,11 +4704,6 @@ infestines@^0.4.10, infestines@^0.4.11:
   resolved "https://registry.yarnpkg.com/infestines/-/infestines-0.4.11.tgz#1d0d164ff1831ffcbafbd02f53bc60140dd52197"
   integrity sha512-09nHagZLOYUaXKHqdV+nxEaYaD0hRlKyhQMhgTMwfbvWpMkowXf4XLZzAkLq6Y90wZ7Wqm6aMoL2trBsNNKGeg==
 
-inflection@^1.10.0:
-  version "1.13.4"
-  resolved "https://registry.yarnpkg.com/inflection/-/inflection-1.13.4.tgz#65aa696c4e2da6225b148d7a154c449366633a32"
-  integrity sha512-6I/HUDeYFfuNCVS3td055BaXBwKYuzw7K3ExVMStBowKo9oOAMJIXIHvdyR3iboTCp1b+1i5DSkIZTcwIktuDw==
-
 inherits@2.0.3:
   version "2.0.3"
   resolved "https://registry.yarnpkg.com/inherits/-/inherits-2.0.3.tgz#633c2c83e3da42a502f52466022480f4208261de"
@@ -4766,13 +4763,6 @@ is-binary-path@2.1.0:
   integrity sha512-ZMERYes6pDydyuGidse7OsHxtbI7WVeUEozgR/g7rd0xUimYNlvZRE/K2MgZTjWy725IfelLeVcEM97mmtRGXw==
   dependencies:
     binary-extensions "^2.0.0"
-
-is-core-module@^2.18.0:
-  version "2.19.0"
-  resolved "https://registry.yarnpkg.com/is-core-module/-/is-core-module-2.19.0.tgz#181922432570a56330f1773900db99ee2875224b"
-  integrity sha512-9RFA8t3DI4yJRmG7MC+rbUmT7pRwW+YdIUdHqSmXgsjNdFNRqqWmlZm8iVxqL6SvuGXFK+MUhGZVPa68KUbZHw==
-  dependencies:
-    hasown "^2.0.4"
 
 is-decimal@^2.0.0:
   version "2.0.1"
@@ -5679,11 +5669,6 @@ moment@^2.22.1:
   resolved "https://registry.yarnpkg.com/moment/-/moment-2.31.0.tgz#6e19184e8005a9dfc61c9351263d4d6ea2ace7aa"
   integrity sha512-0acOTfMiWOheYS4eoWb80yYMb/JLvVv9SHbs2PehaDzfUG0Bw855SKyk0IKTnPGa5+U2bmi3W68l1+sGLX/pvw==
 
-"mongodb-uri@>= 0.9.7":
-  version "0.9.7"
-  resolved "https://registry.yarnpkg.com/mongodb-uri/-/mongodb-uri-0.9.7.tgz#0f771ad16f483ae65f4287969428e9fbc4aa6181"
-  integrity sha512-s6BdnqNoEYfViPJgkH85X5Nw5NpzxN8hoflKLweNa7vBxt2V7kaS06d74pAtqDxde8fn4r9h4dNdLiFGoNV0KA==
-
 morgan@^1.12.1:
   version "1.12.1"
   resolved "https://registry.yarnpkg.com/morgan/-/morgan-1.12.1.tgz#a6b29a9db7edf55256c560a1ae614c1c03619217"
@@ -5782,11 +5767,6 @@ node-forge@^1.4.2:
   version "1.6.0"
   resolved "https://registry.yarnpkg.com/node-forge/-/node-forge-1.6.0.tgz#ab62720b52dc853e5540ddb7af88d29c5229bf4a"
   integrity sha512-MB+160A8MGJsG0/G+C7SGrCWEsgVwEjEREP5IVhzAQjXZjOkxAffAI3PkS7ZzWgwR3goxvSmh+AC7udl/1T0dA==
-
-node-fs@~0.1.5:
-  version "0.1.7"
-  resolved "https://registry.yarnpkg.com/node-fs/-/node-fs-0.1.7.tgz#32323cccb46c9fbf0fc11812d45021cc31d325bb"
-  integrity sha512-XqDBlmUKgDGe76+lZ/0sRBF3XW2vVcK07+ZPvdpUTK8jrvtPahUd0aBqJ9+ZjB01ANjZLuvK3O/eoMVmz62rpA==
 
 node-releases@^2.0.70:
   version "2.0.71"
@@ -5999,13 +5979,6 @@ parent-module@^1.0.0:
   dependencies:
     callsites "^3.0.0"
 
-parse-database-url@~0.3.0:
-  version "0.3.0"
-  resolved "https://registry.yarnpkg.com/parse-database-url/-/parse-database-url-0.3.0.tgz#369666321e927c9ade63cdfc1aaaf6fb37453d0d"
-  integrity sha512-YRxDoVBAUk3ksGF9pud+aqWwXmThZzhX9Z1PPxKU03BB3/gu2RcgyMA4rktMYhkIJ9KxwW7lIj00U+TSNz80wg==
-  dependencies:
-    mongodb-uri ">= 0.9.7"
-
 parse-json@8.3.0:
   version "8.3.0"
   resolved "https://registry.yarnpkg.com/parse-json/-/parse-json-8.3.0.tgz#88a195a2157025139a2317a4f2f9252b61304ed5"
@@ -6152,11 +6125,6 @@ path-key@^3.1.0:
   resolved "https://registry.yarnpkg.com/path-key/-/path-key-3.1.1.tgz#581f6ade658cbba65a0d3380de7753295054f375"
   integrity sha512-ojmeN0qd+y0jszEtoY48r0Peq5dwMEkIlCOu6Q5f41lfkswXuKtYrhgoTpLnyIcHm24Uhqx+5Tqm2InSwLhE6Q==
 
-path-parse@^1.0.7:
-  version "1.0.7"
-  resolved "https://registry.yarnpkg.com/path-parse/-/path-parse-1.0.7.tgz#fbc114b60ca42b30d9daf5858e4bd68bbedb6735"
-  integrity sha512-LDJzPVEEEPR+y48z93A0Ed0yXb8pAByGWo/k5YYdYgpY2/2EsOsksJrq7lOHxryrVOn1ejG6oAp8ahvOIQD8sw==
-
 path-scurry@^3.0.0:
   version "3.0.3"
   resolved "https://registry.yarnpkg.com/path-scurry/-/path-scurry-3.0.3.tgz#c62767ea4ee5ed008105041b93586d4df7f288b6"
@@ -6234,7 +6202,7 @@ pg-using-bluebird@^4.0.1:
     lodash "^4.17.20"
     pg "^8.3.3"
 
-pg@^8.11.2, pg@^8.12.0, pg@^8.3.3:
+pg@^8.12.0, pg@^8.3.3:
   version "8.23.1"
   resolved "https://registry.yarnpkg.com/pg/-/pg-8.23.1.tgz#e4848051a04aa2f968fd5671d075f89e5e7918b9"
   integrity sha512-aL96AHANtWjPLDOLqnhx+ngp9+UK7ETEU8VJrDCGvsSSi/mGLcWYsS6Herg7lmaBJe4uwrfqsa7gTEFaSizDoQ==
@@ -6600,7 +6568,7 @@ raw-body@^3.0.0, raw-body@^3.0.2:
     iconv-lite "~0.7.0"
     unpipe "~1.0.0"
 
-rc@1.2.8, rc@^1.2.8:
+rc@1.2.8:
   version "1.2.8"
   resolved "https://registry.yarnpkg.com/rc/-/rc-1.2.8.tgz#cd924bf5200a075b83c188cd6b9e211b7fc0d3ed"
   integrity sha512-y3bGgqKj3QBdxLbLkomlohkvsA8gdAiUQlSBJnBhfn+BPxg4bc62d8TcBW15wavDfgexCgccckhcZvywyQYPOw==
@@ -6789,16 +6757,6 @@ resolve-pkg-maps@^1.0.0:
   version "1.0.0"
   resolved "https://registry.yarnpkg.com/resolve-pkg-maps/-/resolve-pkg-maps-1.0.0.tgz#616b3dc2c57056b5588c31cdf4b3d64db133720f"
   integrity sha512-seS2Tj26TBVOC2NIc2rOe2y2ZO7efxITtLZcGSOnHHNOQ7CkiUBfw0Iw2ck6xkIhPwLhKNLS8BO+hEpngQlqzw==
-
-resolve@^1.19.0:
-  version "1.22.14"
-  resolved "https://registry.yarnpkg.com/resolve/-/resolve-1.22.14.tgz#302388cd2d7731a100db1dedce7b050f74ba38f7"
-  integrity sha512-1ZjYvR9sbkiwC5+9QHetqW5HmA2pHRMaoupD01t2HlYnV/vydC2zPwLixhsMieSWVZt0JJRg5LVIk0Ow1D/TrA==
-  dependencies:
-    es-errors "^1.3.0"
-    is-core-module "^2.18.0"
-    path-parse "^1.0.7"
-    supports-preserve-symlinks-flag "^1.0.0"
 
 rettime@^0.11.12:
   version "0.11.13"
@@ -7387,11 +7345,6 @@ supports-color@^8.0.0:
   integrity sha512-MpUEN2OodtUzxvKQl72cUF7RQ5EiHsGvSsVG0ia9c5RbWGL2CI4C7EpPS8UTBIplnlzZiNuV56w+FuNxy3ty2Q==
   dependencies:
     has-flag "^4.0.0"
-
-supports-preserve-symlinks-flag@^1.0.0:
-  version "1.0.0"
-  resolved "https://registry.yarnpkg.com/supports-preserve-symlinks-flag/-/supports-preserve-symlinks-flag-1.0.0.tgz#6eda4bd344a3c94aea376d4cc31bc77311039e09"
-  integrity sha512-ot0WnXS9fgdkgIcePe6RHNk1WA8+muPa6cSjeR3V8K27q9BB1rTE3R1p7Hv0z1ZyAc8s6Vvv8DIyWf681MAt0w==
 
 tagged-tag@^1.0.0:
   version "1.0.0"
@@ -8020,11 +7973,6 @@ when-exit@^2.1.4:
   resolved "https://registry.yarnpkg.com/when-exit/-/when-exit-2.1.5.tgz#53fa4ffa2ba4c792213fb6617eb7d08f0dcb1a9f"
   integrity sha512-VGkKJ564kzt6Ms1dbgPP/yuIoQCrsFAnRbptpC5wOEsDaNsbCB2bnfnaA8i/vRs5tjUSEOtIuvl9/MyVsvQZCg==
 
-when@~2.0.1:
-  version "2.0.1"
-  resolved "https://registry.yarnpkg.com/when/-/when-2.0.1.tgz#8d872fe15e68424c91b4b724e848e0807dab6642"
-  integrity sha512-h0l57vFJ4YQe1/U+C+oqBfAoopxXABUm6VqWM0x2gg4pARru4IUWo/PAxyawWgbGtndXrZbA41EzsfxacZVEXQ==
-
 which@^2.0.1:
   version "2.0.2"
   resolved "https://registry.yarnpkg.com/which/-/which-2.0.2.tgz#7c6a8dd0a636a0327e10b59c9286eee93f3f51b1"
@@ -8225,7 +8173,7 @@ yargs-parser@^22.0.0:
   resolved "https://registry.yarnpkg.com/yargs-parser/-/yargs-parser-22.0.1.tgz#5cdb7e15335e4d6f0cc31e5c5b0bbc220bd81547"
   integrity sha512-gkUDz4TQOR0uDZku22nSnyeaCEpfoKlTKLGH1T5dpNU25rDX185GjC0y2xupfLAX0V+cxwjAoqREmh9XWqv5vQ==
 
-yargs@17.7.3, yargs@^17.5.1, yargs@^17.7.2:
+yargs@17.7.3, yargs@^17.7.2:
   version "17.7.3"
   resolved "https://registry.yarnpkg.com/yargs/-/yargs-17.7.3.tgz#779dffe6bcafec596a7172e983289a588647faaa"
   integrity sha512-GZtjxm/J/4TSxuL3FNYjCmLktBTnIw/rVmKSIyKeYAZpmJB2ig9VauCC5xsa82GNKVKDAqpOn3KVzNt0zmrU0g==

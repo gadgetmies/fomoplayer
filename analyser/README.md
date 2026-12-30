@@ -716,7 +716,7 @@ audio duration. Fix landed in this change; existing production
 fingerprint rows have positions inflated by the same factor, which
 was latent (matcher pre-fix ignored positions). A one-shot operator
 migration ships at
-`packages/back/migrations/manual/scale-fingerprint-positions.sql` —
+`packages/back/db/manual/scale-fingerprint-positions.sql` —
 run exactly once after deploying the analyser update.
 
 ### Production follow-up (2026-10-11): why the uploaded recordings still didn't match
@@ -733,7 +733,7 @@ them in the hermetic fixtures' happy path:
    its correct preview; with positions rescaled the same pair peaks
    at 29. The original blanket script is now UNSAFE (the corpus is
    mixed-scale) — run the selective successor instead, exactly once:
-   `packages/back/migrations/manual/rescale-pre-fix-fingerprint-positions.sql`.
+   `packages/back/db/manual/rescale-pre-fix-fingerprint-positions.sql`.
 2. **`SAMPLE_MATCH_BUCKET_SECONDS` 0.05 s was too tight for acoustic
    recordings.** Clock drift splits a true peak across neighbouring
    buckets (observed: 8+6 and 8+7 in adjacent 0.05 s buckets). The

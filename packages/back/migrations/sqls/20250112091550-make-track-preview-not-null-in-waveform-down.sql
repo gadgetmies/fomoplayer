@@ -1,1 +1,0 @@
-ALTER TABLE store__track_preview_waveform ALTER COLUMN store__track_preview_id DROP NOT NULL;

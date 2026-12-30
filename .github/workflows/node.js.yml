@@ -76,7 +76,7 @@ jobs:
       - name: Type-check
         run: yarn typecheck
 
-      # ESLint over the migrations and the web app's source (eslint.config.ts).
+      # ESLint over the web app's source (eslint.config.ts).
       - name: Lint
         run: yarn lint
 
