@@ -2,8 +2,8 @@ import './sentry'
 import '../css/popup.css'
 import '../css/shared.css'
 import React from 'react'
-import { render } from 'react-dom'
+import { createRoot } from 'react-dom/client'
 import Root from './popup/Root'
 import 'typeface-lato'
 
-render(React.createElement(Root, {}), window.document.getElementById('popup-container'))
+createRoot(window.document.getElementById('popup-container')!).render(React.createElement(Root, {}))

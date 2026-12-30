@@ -9,8 +9,8 @@ if (typeof window !== 'undefined' && new URLSearchParams(window.location.search)
 import '../css/options.css'
 import '../css/shared.css'
 import React from 'react'
-import { render } from 'react-dom'
+import { createRoot } from 'react-dom/client'
 import Root from './options/Root'
 import 'typeface-lato'
 
-render(React.createElement(Root, {}), window.document.getElementById('options-container'))
+createRoot(window.document.getElementById('options-container')!).render(React.createElement(Root, {}))

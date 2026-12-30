@@ -1,7 +1,6 @@
 import { vi, type Mock } from 'vitest'
-import React from 'react'
+import React, { act } from 'react'
 import { createRoot, type Root } from 'react-dom/client'
-import { act } from 'react-dom/test-utils'
 import { MemoryRouter } from 'react-router-dom'
 import { library } from '@fortawesome/fontawesome-svg-core'
 import { fas } from '@fortawesome/free-solid-svg-icons'

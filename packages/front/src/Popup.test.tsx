@@ -1,7 +1,6 @@
 import { vi } from 'vitest'
-import React from 'react'
+import React, { act } from 'react'
 import { createRoot, type Root } from 'react-dom/client'
-import { act } from 'react-dom/test-utils'
 import Popup from './Popup'
 
 // A popup opened from a track row is rendered inside that row, and on a phone the row slides and marks the track
