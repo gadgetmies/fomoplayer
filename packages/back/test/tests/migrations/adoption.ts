@@ -1,7 +1,7 @@
 import assert = require('assert')
 import { test, type TestContext } from 'cascade-test'
 
-import { AdoptionRefused, listMigrations, migrate, runDbmate } from '../../../scripts/migrate'
+import { AdoptionRefused, adoptDbMigrateHistory, listMigrations, migrate, runDbmate } from '../../../scripts/migrate'
 import { createScratchDatabase, query, schemaSnapshot, type ScratchDatabase } from '../../lib/migrations'
 
 // A database that db-migrate migrated keeps its history in `migrations`. The first run of the migrate script copies
@@ -155,6 +155,63 @@ test({
     'is left unchanged': async ({ database, before }: TestContext) => {
       assert.strictEqual(await historyTableExists(database.url), false)
       assert.strictEqual(await schemaSnapshot(database.url, { withHistory: true }), before)
+    },
+  },
+
+  // Production's history lists the SQL files of two migrations next to, or instead of, the migrations themselves, and a
+  // migration that was never committed.
+  'a database whose history has production\'s stray entries': {
+    setup: async (parent: TestContext) => {
+      const { template } = parent
+      const withBoth = await createScratchDatabase(template)
+      await asDbMigrateDatabase(withBoth, [
+        ...dbMigrateNames(),
+        '/20210227210535-add-job-runs-up.sql',
+        '/20210227130031-add-beatport-watches-up.sql',
+        '/20210619094315-init',
+      ])
+      const log: string[] = []
+      await adoptDbMigrateHistory(withBoth.url, (line) => log.push(line))
+      const withBothOutput = await migrate(withBoth.url, { quiet: true })
+
+      const filesOnly = await createScratchDatabase(template)
+      await asDbMigrateDatabase(filesOnly, [
+        ...dbMigrateNames().filter(
+          (name) => name !== '/20210227210535-add-job-runs' && name !== '/20210227130031-add-beatport-watches',
+        ),
+        '/20210227210535-add-job-runs-up.sql',
+        '/20210227130031-add-beatport-watches-up.sql',
+      ])
+      const filesOnlyOutput = await migrate(filesOnly.url, { quiet: true })
+      return { ...parent, withBoth, withBothOutput, log, filesOnly, filesOnlyOutput }
+    },
+    teardown: async ({ withBoth, filesOnly }: TestContext = {}) => {
+      await withBoth?.drop()
+      await filesOnly?.drop()
+    },
+
+    'is adopted, recording every migration and applying none': async ({ withBoth, withBothOutput }: TestContext) => {
+      assert.deepStrictEqual(
+        await recordedVersions(withBoth.url),
+        listMigrations().map((migration) => migration.version),
+      )
+      assert.deepStrictEqual(appliedFiles(withBothOutput), [])
+    },
+
+    'names the skipped entry in the log': ({ log }: TestContext) => {
+      assert.ok(
+        log.some((line: string) => /skipped .*20210619094315-init/.test(line)),
+        `expected a line naming the skipped entry, got ${JSON.stringify(log)}`,
+      )
+    },
+
+    'counts an -up.sql entry as its migration': async ({ filesOnly, filesOnlyOutput, schema }: TestContext) => {
+      assert.deepStrictEqual(
+        await recordedVersions(filesOnly.url),
+        listMigrations().map((migration) => migration.version),
+      )
+      assert.deepStrictEqual(appliedFiles(filesOnlyOutput), [])
+      assert.strictEqual(await schemaSnapshot(filesOnly.url), schema)
     },
   },
 
