@@ -1,7 +1,6 @@
 import { Configuration, DefinePlugin, EnvironmentPlugin } from 'webpack'
 import path = require('path')
 import fs = require('fs')
-import { CleanWebpackPlugin } from 'clean-webpack-plugin'
 import CopyWebpackPlugin = require('copy-webpack-plugin')
 import HtmlWebpackPlugin = require('html-webpack-plugin')
 import createSharedConfig = require('fomoplayer_shared/config')
@@ -72,6 +71,8 @@ const options: Configuration = {
   output: {
     path: path.join(__dirname, 'build', browser),
     filename: '[name].bundle.js',
+    // Empty the output folder before each emit (replaces clean-webpack-plugin).
+    clean: true,
   },
   module: {
     rules: [
@@ -112,7 +113,6 @@ const options: Configuration = {
     extensions: fileExtensions.map((extension) => '.' + extension).concat(['.tsx', '.ts', '.jsx', '.js', '.css']),
   },
   plugins: [
-    new CleanWebpackPlugin(),
     new DefinePlugin({ ...config, BROWSER: JSON.stringify(browser) }),
     new EnvironmentPlugin({
       ...sharedConfigForEnv,

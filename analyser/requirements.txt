@@ -4,15 +4,14 @@ wavio==0.0.9
 track-embedding @ git+https://github.com/gadgetmies/track-embedding@v1.0.1
 samplerate==0.2.4
 onnxruntime==1.32.0
-requests==2.33.0
-python-dotenv==1.2.2
+requests==2.34.2
+python-dotenv==1.2.5
 numpy==1.26.4
-psycopg2-binary==2.9.10
-pytaglib==3.1.0
-spotipy==2.25.2
-wave==0.0.2
-matplotlib==3.10.0
+psycopg2-binary==2.9.13
+pytaglib==4.0.1
+spotipy==2.26.1
+matplotlib==3.11.2
 scipy==1.16.3
 requests_oauthlib==2.0.0
-minio==7.2.14
+minio==7.2.20
 uuid==1.30

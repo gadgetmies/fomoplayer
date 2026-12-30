@@ -157,7 +157,7 @@ class Tracks extends Component<TracksProps, TracksState> {
   lastScrollTop: number
   trackHeight: number
   overscan: number
-  tbodyRef: React.RefObject<HTMLTableSectionElement>
+  tbodyRef: React.RefObject<HTMLTableSectionElement | null>
   trackHeights: Map<string, number>
   resizeTimeout: ReturnType<typeof setTimeout> | null
   scrollTimeout: ReturnType<typeof setTimeout> | undefined

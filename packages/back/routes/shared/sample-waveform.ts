@@ -178,7 +178,7 @@ export const renderWaveformPng = async (
   { height = WAVEFORM_HEIGHT, color = WAVEFORM_COLOR }: { height?: number; color?: string } = {},
 ) => {
   const width = columns.length
-  const canvas = make(width, height, undefined) // pureimage types require the options argument
+  const canvas = make(width, height)
   const ctx = canvas.getContext('2d')
   // pureimage starts with opaque black: the image must be transparent, as the player uses it as a mask too
   ctx.clearRect(0, 0, width, height)

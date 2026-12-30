@@ -1,6 +1,5 @@
-import React, { ComponentProps } from 'react'
+import React, { act, ComponentProps } from 'react'
 import { createRoot, Root } from 'react-dom/client'
-import { act } from 'react-dom/test-utils'
 import { MemoryRouter } from 'react-router-dom'
 import { CartDropDownButton } from './CartDropDownButton'
 

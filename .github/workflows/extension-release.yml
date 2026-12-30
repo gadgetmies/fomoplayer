@@ -35,10 +35,10 @@ jobs:
       EXTENSION_KEY: ${{ vars.EXTENSION_KEY }}
     steps:
       - name: Check out repository
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
 
       - name: Set up Node.js
-        uses: actions/setup-node@v4
+        uses: actions/setup-node@v7
         with:
           node-version: 22.x
           cache: yarn
@@ -81,21 +81,21 @@ jobs:
                    "$(basename "$staging")" )
 
       - name: Upload Chrome archive
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: fomo-player-extension-chrome-${{ env.VERSION }}
           path: artifacts/fomo-player-extension-chrome-${{ env.VERSION }}.zip
           if-no-files-found: error
 
       - name: Upload Firefox archive
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: fomo-player-extension-firefox-${{ env.VERSION }}
           path: artifacts/fomo-player-extension-firefox-${{ env.VERSION }}.zip
           if-no-files-found: error
 
       - name: Upload Safari source archive
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: fomo-player-extension-safari-source-${{ env.VERSION }}
           path: artifacts/fomo-player-extension-safari-source-${{ env.VERSION }}.zip
@@ -111,7 +111,7 @@ jobs:
       VERSION: ${{ needs.version.outputs.value }}
     steps:
       - name: Download all archives
-        uses: actions/download-artifact@v4
+        uses: actions/download-artifact@v8
         with:
           path: downloaded
           merge-multiple: true
@@ -120,7 +120,7 @@ jobs:
         run: ls -la downloaded/
 
       - name: Publish GitHub Release
-        uses: softprops/action-gh-release@v2
+        uses: softprops/action-gh-release@v3
         with:
           tag_name: ${{ github.ref_name }}
           name: Fomo Player ${{ env.VERSION }}

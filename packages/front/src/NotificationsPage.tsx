@@ -527,7 +527,9 @@ class NotificationsPage extends Component<NotificationsPageProps, NotificationsP
         {this.props.emailVerified ? null : this.renderEmailRequired('Sample uploads')}
         {/* A real button, so it takes the buttons' own disabled style; it opens the hidden file input */}
         <input
-          ref={(input) => (this.fileInput = input)}
+          ref={(input) => {
+            this.fileInput = input
+          }}
           type="file"
           accept=".wav,.mp3,audio/wav,audio/mpeg"
           style={{ display: 'none' }}
@@ -1032,7 +1034,9 @@ class NotificationsPage extends Component<NotificationsPageProps, NotificationsP
         {hasSubscriptions ? (
           <div
             className="notifications-subscription-filter"
-            ref={(el) => (this.subscriptionFilterContainer = el)}
+            ref={(el) => {
+              this.subscriptionFilterContainer = el
+            }}
             onKeyDown={(e) => e.key === 'Escape' && this.closeSubscriptionFilter()}
             // An empty field turns back into the pill once focus leaves it (not when it moves within, e.g. to clear)
             onBlur={(e) => {

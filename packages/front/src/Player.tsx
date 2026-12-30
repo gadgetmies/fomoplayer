@@ -120,7 +120,7 @@ interface PlayerState {
 
 class Player extends Component<PlayerProps, PlayerState> {
   consecutivePlaybackFailures: number
-  preview: React.RefObject<Preview>
+  preview: React.RefObject<Preview | null>
   _playPauseDoubleClickStarted?: boolean
   _playPauseDoubleClickTimer?: ReturnType<typeof setTimeout>
 
